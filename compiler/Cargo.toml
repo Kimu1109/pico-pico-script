@@ -1,0 +1,8 @@
+[package]
+name = "tsc"
+version = "0.0.0"
+edition = "2021"
+description = "tinyscript compiler (.tsl -> .tsb)"
+publish = false
+
+[dependencies]
