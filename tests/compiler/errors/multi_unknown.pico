@@ -1,0 +1,7 @@
+// 複数入力：もう一方のファイルに無い名前はエラー（位置は最初のファイル）
+// with: inc/dup.pico
+// error: 6:5: unknown function 'missing'
+
+fn f() {
+    missing()
+}

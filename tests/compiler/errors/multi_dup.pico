@@ -1,0 +1,5 @@
+// 複数入力：別のファイルの宣言と同じ名前はエラー。位置は2つめのファイル
+// with: inc/dup.pico
+// error: inc/dup.pico:3:4: 'helper' is already declared
+
+fn helper() { }

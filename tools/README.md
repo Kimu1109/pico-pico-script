@@ -28,7 +28,7 @@ cargo run -q -p ppstools --bin ppsdis -- /tmp/call.ppb
 1 行に 1 つ、ディレクティブか命令を書きます。`;` から行末まではコメントです。オペランドは空白かカンマで区切ります。
 
 ```
-.native print_i32 1 0          ; ネイティブ関数（名前 引数の数 戻り値の数）。宣言順に番号 0, 1, ...
+.native print_i32 1 0          ; ネイティブ関数（名前 引数の数 戻り値の数 [sig]）。宣言順に番号 0, 1, ...
 .globals 16                    ; globals_size（バイト、4 の倍数）
 .str msg "hi\n"                ; ROM 文字列（u16 長さ＋本体＋NUL）。msg は長さフィールドの位置
 .bytes tbl 1 2 0xFF            ; ROM の生バイト列
@@ -51,7 +51,7 @@ loop:                          ; コードラベル（関数内で有効）
 | --- | --- |
 | `.flags N` | ヘッダの flags を指定する。省略時は f32 命令を使っていれば bit0 を立てる |
 | `.globals N` | globals_size |
-| `.native NAME NARGS NRET` | ネイティブ表のエントリ。名前は FNV-1a でハッシュする |
+| `.native NAME NARGS NRET [SIG]` | ネイティブ表のエントリ。名前は FNV-1a でハッシュする。SIG は型シグネチャ（spec/bytecode.md §6、省略時 0 = 照合しない）。逆アセンブラは 0 でないときだけ出す |
 | `.str LABEL "..."` | ROM 文字列。エスケープは `\n \t \r \\ \" \0 \xHH`。各項目は 2 バイト境界から置く |
 | `.bytes LABEL B...` | ROM の生バイト列 |
 | `.func NAME NARGS NLOCALS NRET [export]` | 関数を始める。`export` を付けると同名でエクスポートする |

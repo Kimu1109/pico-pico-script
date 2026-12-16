@@ -1,0 +1,3 @@
+// multi_dup.pico と一緒にコンパイルする
+
+fn helper() { }

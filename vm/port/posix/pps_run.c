@@ -106,6 +106,9 @@ int main(int argc, char **argv)
 #ifdef PPS_TRUSTED_BYTECODE
         fputs("trusted ", stdout);
 #endif
+#ifdef PPS_RUN_BIND
+        fputs("bind ", stdout);
+#endif
         fputs("vm\n", stdout);
         return 0;
     }
@@ -137,10 +140,16 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    memset(&cfg, 0, sizeof(cfg));
     cfg.stack = stack;               cfg.stack_cells = STACK_CELLS;
     cfg.frames = frames;             cfg.max_frames = MAX_FRAMES;
     cfg.ram = ram;                   cfg.ram_size = ram_size;
     cfg.natives = pps_posix_natives(&cfg.n_natives);
+    cfg.natives_sorted = 1;
+    if (cfg.natives == NULL) {
+        free(mod);
+        return 2;
+    }
     cfg.native_slots = slots;        cfg.max_slots = MAX_SLOTS;
     cfg.verify_buf = verify_buf;     cfg.verify_buf_size = verify_size;
 

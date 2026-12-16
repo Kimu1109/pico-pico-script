@@ -1,7 +1,7 @@
 ; ppb version=0 flags=0x0000 globals=0 rom=0 code=49
-.native read_u8 0 1    ; #0
-.native read_i16 0 1    ; #1
-.native log2 2 0    ; #2
+.native read_u8 0 1 0x58be    ; #0
+.native read_i16 0 1 0x57df    ; #1
+.native log2 2 0 0x720c    ; #2
 .export main -> func 2
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init

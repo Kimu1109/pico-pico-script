@@ -48,7 +48,8 @@ pub fn disassemble_with(m: &Module, names: &Names, func_names: &[String]) -> Str
         m.code.len()
     );
     for (i, n) in m.natives.iter().enumerate() {
-        let _ = writeln!(s, ".native {} {} {}    ; #{i}", names.show(n.name_hash), n.n_args, n.n_ret);
+        let sig = if n.sig != 0 { format!(" {:#06x}", n.sig) } else { String::new() };
+        let _ = writeln!(s, ".native {} {} {}{sig}    ; #{i}", names.show(n.name_hash), n.n_args, n.n_ret);
     }
     for e in &m.exports {
         let _ = writeln!(s, ".export {} -> func {}", names.show(e.name_hash), e.func);

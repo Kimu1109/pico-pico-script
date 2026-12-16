@@ -6,10 +6,15 @@ opcode 表・`.ppb` の書き出し・max_stack の計算・逆アセンブラ�
 ```sh
 cargo run -q -p ppsc -- prog.pico -o prog.ppb            # コンパイル
 cargo run -q -p ppsc -- prog.pico --disasm               # 逆アセンブル結果を表示（-o と併用可）
+cargo run -q -p ppsc -- main.pico gpio.pico -o prog.ppb  # 複数入力（宣言を指定順につなげて1つのモジュールに、§5）
 build/vm/pps_run prog.ppb                                # 実行（export fn main を呼ぶ）
+cargo run -q -p ppsc --bin ppsbind -- gpio.pico -o gpio_bind.c --table gpio_natives [--header gpio_bind.h]
+                                                         # extern fn の宣言から C のバインドを生成（bind/README.md）
 ```
 
 エラーは `file:line:col: error: ...` の形で、最初の1つで止まります。
+
+ネイティブ表には、宣言の型から計算した型シグネチャ `sig`（spec/bytecode.md §6）を入れます。
 
 ## 構成
 
@@ -20,6 +25,7 @@ build/vm/pps_run prog.ppb                                # 実行（export fn ma
 | `src/compile.rs` | 名前の収集・構造体レイアウト・定数の評価・グローバルの配置・型検査・コード生成・モジュールの組み立て |
 | `src/types.rs` | 型と、VM と同じ規則の定数畳み込み |
 | `src/emit.rs` | 命令列・仮ラベル・到達可能性・ジャンプの短縮（rel8 で届けば `*_S`、収束するまで繰り返す） |
+| `src/bind.rs`, `src/bin/ppsbind.rs` | C のバインドの生成器 ppsbind（DESIGN.md §6.1、使い方は `bind/README.md`） |
 | `src/testing.rs`, `src/bin/ppsctest.rs` | テストランナー（下記） |
 
 コード生成は文ごとに「式を型付きの木にする（このとき定数を畳み込む）→ スタックコードを出す」の順で行います。
@@ -35,7 +41,14 @@ build/vm/pps_run prog.ppb                                # 実行（export fn ma
 | `tests/e2e/NAME.pico` | コンパイルして `pps_run` で実行し、`// expect:` 行と標準出力を比べる | `ppsctest e2e --pps-run PATH --work DIR FILE` |
 
 e2e の指示：`// expect: TEXT`（標準出力の1行）、`// trap: NAME`（そのトラップで止まること。`BOUNDS` `DIV0` など）、
-`// entry: NAME`（呼ぶエクスポート。省略時は `main`）、`// requires: f32` / `!f32`。
+`// load: NAME`（ロードでそのエラーになること。sig の不一致の `BADMOD` など）、
+`// entry: NAME`（呼ぶエクスポート。省略時は `main`）、`// requires: f32` / `!f32` / `bind`。
+`bind` は C・C++・Rust でバインドしたテスト用のネイティブ（`tests/bind/`）が pps_run に入っていること
+（CMake の `PPS_BIND_TESTS`、既定 ON）。
+
+どのテストでも `// with: FILE` で入力ファイルを足せます（複数入力。パスはテストのファイルからの相対）。
+`tests/*/inc/` に置いたファイルはテストとして登録されません。型エラーの位置が2つめ以降のファイルにあるときは
+`// error: FILE:LINE:COL: MESSAGE` と書きます（FILE は `// with:` に書いたとおり）。
 
 `ctest` はこの3種類をファイルごとに `compiler.golden.*`・`compiler.error.*`・`e2e.*` として登録します。
 `cargo test` でもゴールデンと型エラーを回し、さらに全テストのソースを切り詰めたり1文字壊したりしたものを
@@ -58,3 +71,7 @@ e2e の指示：`// expect: TEXT`（標準出力の1行）、`// trap: NAME`（�
   参照することはできません（型が決まっていないため）。
 - `{ ... }` だけのブロック文を書けます。`else` は `}` の次の行に書いてもかまいません。
 - 式・ブロックの入れ子は 256 段まで（二項演算子の連なりも1つ1段と数えます）。
+- 複数入力で同じファイルを2回指定すると、宣言が重なるので「already declared」のエラーになります。
+- `ppsbind` の C 側の名前：サンクは `ppsb_TABLE_NAME`（`static`）、表は `TABLE` と `TABLE_count` です。
+  宣言の1行目の末尾の `// ppsbind: CNAME` で呼ぶ C の関数名を変え、`// ppsbind: -> pps_status`
+  （`// ppsbind: CNAME -> pps_status` も可）で、戻り値のない関数を `pps_status` を返す C の関数に結びます。

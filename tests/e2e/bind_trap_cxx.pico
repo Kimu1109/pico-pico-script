@@ -1,0 +1,14 @@
+// C++（pps_bind.hpp）：pps_status を返す関数が PPS_OK 以外を返すと、スクリプトはそのコードで止まる
+// requires: bind
+// with: ../bind/cxx.pico
+// expect: 1
+// trap: BOUNDS
+
+extern fn print_i32(v: i32)
+
+export fn main() {
+    cxx_check(0)
+    print_i32(1)
+    cxx_check(-1)
+    print_i32(2)
+}

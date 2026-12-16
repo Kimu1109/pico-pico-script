@@ -1,0 +1,11 @@
+// 複数入力（DESIGN.md §5）：宣言を指定順につなげて1つの名前空間にする。
+// グローバルの初期化はファイルの指定順（count、blinks の順）。
+// with: inc/gpio.pico
+
+const BASE = 10
+var count: i32 = BASE
+
+export fn main() {
+    var on = toggle(true)
+    print_i32(blinks + count)
+}

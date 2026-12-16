@@ -1,0 +1,21 @@
+// 3つの言語でバインドした f32 の引数・戻り値（DESIGN.md §6.1）
+// requires: bind
+// requires: f32
+// with: ../bind/c.pico
+// with: ../bind/cxx.pico
+// with: ../bind/rs.pico
+// expect: -5
+// expect: -5
+// expect: -5
+
+extern fn print_i32(v: i32)
+extern fn assert(c: bool)
+
+export fn main() {
+    assert(c_mul(1.5, 4.0) == 6.0)
+    assert(cxx_mul(1.5, 4.0) == 6.0)
+    assert(rs_mul(1.5, 4.0) == 6.0)
+    print_i32(c_mul(2.5, -2.0) as i32)
+    print_i32(cxx_mul(2.5, -2.0) as i32)
+    print_i32(rs_mul(2.5, -2.0) as i32)
+}

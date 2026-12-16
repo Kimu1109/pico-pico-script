@@ -26,10 +26,11 @@ typedef struct pps_vm pps_vm;
 typedef pps_status (*pps_native_fn)(pps_vm *vm, const uint32_t *args, uint32_t *ret);
 
 typedef struct {
-    const char  *name;       /* 登録時にハッシュを計算してもよいが、事前計算を推奨 */
+    const char  *name;       /* 表示・デバッグ用。VM は使わないので NULL でよい */
     uint32_t     name_hash;  /* FNV-1a 32bit（pps_fnv1a(name)） */
     uint8_t      n_args;     /* 0〜8 */
     uint8_t      n_ret;      /* 0 か 1 */
+    uint16_t     sig;        /* 型シグネチャ（spec/bytecode.md §6）。0 なら照合しない */
     pps_native_fn fn;
 } pps_native_def;
 
@@ -40,6 +41,7 @@ typedef struct {
     const pps_native_def *natives; uint16_t n_natives;     /* ホストが提供する関数 */
     pps_native_fn *native_slots; uint16_t max_slots;       /* モジュール内番号→関数の対応表（RAM） */
     uint8_t      *verify_buf;   uint32_t verify_buf_size; /* 検証用の作業領域（TRUSTED なら NULL 可） */
+    uint8_t       natives_sorted; /* 1 なら natives は name_hash の狭義の昇順（ロード時に二分探索） */
 } pps_config;
 
 /* 呼び出しスタック 1 フレームのバイト数（戻り pc u32、fp u16、関数番号 u16） */

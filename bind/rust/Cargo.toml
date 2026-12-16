@@ -1,0 +1,8 @@
+[package]
+name = "pps-native"
+version = "0.0.0"
+edition = "2021"
+description = "pico-pico-script: bind Rust functions as VM native functions (no_std)"
+publish = false
+
+[dependencies]

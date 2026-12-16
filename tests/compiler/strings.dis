@@ -1,5 +1,5 @@
 ; ppb version=0 flags=0x0000 globals=0 rom=20 code=22
-.native print_str 1 0    ; #0
+.native print_str 1 0 0x81d4    ; #0
 .export main -> func 1
 ; rom 0000: 05 00 68 65 6c 6c 6f 00 03 00 6f 64 64 00 00 00  ..hello...odd...
 ; rom 0010: 00 00 00 00                                      ....

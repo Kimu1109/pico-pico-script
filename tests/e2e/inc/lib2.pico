@@ -1,0 +1,4 @@
+// multi.pico と一緒にコンパイルする3つめのファイル
+export fn report() {
+    print_i32(add(1))
+}

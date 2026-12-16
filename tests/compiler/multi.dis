@@ -1,0 +1,32 @@
+; ppb version=0 flags=0x0000 globals=8 rom=0 code=43
+.native print_i32 1 0 0x852d    ; #0
+.native gpio_write 2 0 0x53a6    ; #1
+.export main -> func 1
+
+.func 0 args=0 locals=0 max_stack=1 ret=0    ; __init
+  0000  PUSH_I8 10
+  0002  STG 0
+  0005  PUSH_I8 11
+  0007  STG 1
+  000a  RET
+
+.func 1 args=0 locals=1 max_stack=2 ret=0    ; main (export)
+  000b  PUSH_1
+  000c  CALL 2    ; toggle
+  000f  STL 0
+  0011  LDG 1
+  0014  LDG 0
+  0017  ADD
+  0018  CALLN 0    ; print_i32
+  001a  RET
+
+.func 2 args=1 locals=1 max_stack=2 ret=1    ; toggle
+  001b  PUSH_I8 25
+  001d  LDL0
+  001e  CALLN 1    ; gpio_write
+  0020  LDG 1
+  0023  ADDI8 1
+  0025  STG 1
+  0028  LDL0
+  0029  EQZ
+  002a  RET1

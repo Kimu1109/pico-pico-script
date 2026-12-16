@@ -4,6 +4,8 @@ use std::fmt;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Pos {
+    /// 入力ファイルの番号（コマンドラインの指定順、0 から）
+    pub file: u16,
     pub line: u32,
     pub col: u32,
 }
@@ -19,8 +21,9 @@ impl Diag {
         Diag { pos, msg: msg.into() }
     }
 
-    /// `file:line:col: error: msg`
-    pub fn render(&self, file: &str) -> String {
+    /// `file:line:col: error: msg`。`files` は入力ファイル名（`Pos::file` で引く）
+    pub fn render<S: AsRef<str>>(&self, files: &[S]) -> String {
+        let file = files.get(self.pos.file as usize).map_or("?", |f| f.as_ref());
         format!("{file}:{}:{}: error: {}", self.pos.line, self.pos.col, self.msg)
     }
 }

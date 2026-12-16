@@ -28,16 +28,20 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-CMake のオプション：`PPS_ENABLE_F32`（既定 ON）、`PPS_USE_COMPUTED_GOTO`（既定 ON、GCC/Clang のみ）、`PPS_TRUSTED_BYTECODE`（既定 OFF）、`PPS_SANITIZE`（ASan＋UBSan、既定 OFF）、`PPS_BUILD_TOOLS`（Rust のツールと VM テスト、既定 ON）。
+CMake のオプション：`PPS_ENABLE_F32`（既定 ON）、`PPS_USE_COMPUTED_GOTO`（既定 ON、GCC/Clang のみ）、`PPS_TRUSTED_BYTECODE`（既定 OFF）、`PPS_SANITIZE`（ASan＋UBSan、既定 OFF）、`PPS_BUILD_TOOLS`（Rust のツールと VM テスト、既定 ON）、`PPS_BIND_TESTS`（C・C++・Rust でバインドしたテスト用ネイティブ `tests/bind/` を pps_run に入れる。C++ コンパイラが要る。既定 ON）。
 
-Rust（ルートの Cargo workspace：`tools/` と `compiler/`）：
+Rust（ルートの Cargo workspace：`tools/`、`compiler/`、`bind/rust/`、`tests/bind/rust/`）：
 
 ```sh
 cargo build && cargo test
 cargo run -q -p ppstools --bin ppsasm -- in.ppsa -o out.ppb
 cargo run -q -p ppstools --bin ppsdis -- out.ppb
-cargo run -q -p ppsc -- prog.pico -o prog.ppb [--disasm]
+cargo run -q -p ppsc -- prog.pico [more.pico...] -o prog.ppb [--disasm]
+cargo run -q -p ppsc --bin ppsbind -- decl.pico -o bind.c --table NAME [--header bind.h]
+sh bind/size/measure.sh   # バインドの Flash 使用量（ARM、要 rustup target add thumbv8m.main-none-eabi）
 ```
+
+ネイティブ関数のバインド（C の `ppsbind`・C++ の `vm/include/pps_bind.hpp`・Rust の `bind/rust/`＝`pps-native`）の使い方とサイズは `bind/README.md` にあります。
 
 アセンブリの構文と VM テストの書き方は `tools/README.md`、コンパイラのテスト（`tests/compiler/` のゴールデン、`tests/compiler/errors/` の型エラー、`tests/e2e/` の実行テスト）と、仕様に書かれていない点の扱いは `compiler/README.md` にあります。ゴールデンの期待値は `PPS_BLESS=1 cargo test -p ppsc --test compiler_tests` で書き直せますが、差分を必ず読んで正しいことを確かめてください。
 
@@ -49,4 +53,4 @@ cmake --build build-fuzz --target fuzz_load
 build-fuzz/tests/fuzz_load -max_total_time=60 tests/fuzz/corpus
 ```
 
-CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust を回します。
+CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust、バインドのサイズ計測（ARM）を回します。

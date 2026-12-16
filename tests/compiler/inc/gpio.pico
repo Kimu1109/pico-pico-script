@@ -1,0 +1,12 @@
+// multi.pico と一緒にコンパイルする宣言ファイル（複数入力、DESIGN.md §5）
+extern fn gpio_write(pin: u8, on: bool)
+extern fn print_i32(v: i32)
+
+const LED: u8 = 25
+var blinks: i32 = BASE + 1     // 先のファイルの定数を参照できる
+
+fn toggle(on: bool) -> bool {
+    gpio_write(LED, on)
+    blinks += 1
+    return !on
+}

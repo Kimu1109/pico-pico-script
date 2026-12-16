@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use ppstools::module::{fnv1a, Export, Func, Module, Native, FLAG_F32};
+use ppstools::module::{fnv1a, sig, Export, Func, Module, Native, FLAG_F32};
 use ppstools::opcodes::{self, op};
 use ppstools::stack;
 
@@ -20,6 +20,17 @@ pub struct Output {
     pub func_names: Vec<String>,
     pub native_names: Vec<String>,
     pub export_names: Vec<String>,
+    /// 宣言されたすべての `extern fn`（使われないものも。宣言順）。ppsbind が使う
+    pub externs: Vec<ExternDecl>,
+}
+
+/// 型を解決した `extern fn` 宣言
+#[derive(Clone, Debug)]
+pub struct ExternDecl {
+    pub name: String,
+    pub pos: Pos,
+    pub params: Vec<Ty>,
+    pub ret: Option<Ty>,
 }
 
 #[derive(Clone, Copy)]
@@ -166,6 +177,13 @@ pub struct Compiler<'a> {
 
 fn kw_type_name(n: &str) -> bool {
     Ty::from_name(n).is_some()
+}
+
+/// ネイティブ関数の型シグネチャ（spec/bytecode.md §6）。ppsbind も使う。
+pub fn native_sig(params: &[Ty], ret: Option<&Ty>) -> u16 {
+    let mut codes = vec![ret.map_or(0, Ty::code)];
+    codes.extend(params.iter().map(Ty::code));
+    sig(&codes)
 }
 
 pub fn compile(decls: &[Decl]) -> Res<Output> {
@@ -368,7 +386,13 @@ impl<'a> Compiler<'a> {
         for &e in &self.natives {
             let x = &self.externs[e];
             let name = &decls[x.decl].name;
-            m.natives.push(Native { name_hash: fnv1a(name), n_args: x.params.len() as u8, n_ret: x.ret.is_some() as u8 });
+            let sig = native_sig(&x.params, x.ret.as_ref());
+            m.natives.push(Native {
+                name_hash: fnv1a(name),
+                n_args: x.params.len() as u8,
+                n_ret: x.ret.is_some() as u8,
+                sig,
+            });
             native_names.push(name.clone());
         }
         let mut hashes: Vec<u32> = m.natives.iter().map(|n| n.name_hash).collect();
@@ -405,7 +429,17 @@ impl<'a> Compiler<'a> {
                 }
             })?;
         }
-        Ok(Output { module: m, func_names, native_names, export_names })
+        let externs = self
+            .externs
+            .iter()
+            .map(|e| ExternDecl {
+                name: self.decls[e.decl].name.clone(),
+                pos: self.decls[e.decl].pos,
+                params: e.params.clone(),
+                ret: e.ret.clone(),
+            })
+            .collect();
+        Ok(Output { module: m, func_names, native_names, export_names, externs })
     }
 
     // ---- 型 ----

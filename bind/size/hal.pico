@@ -1,0 +1,7 @@
+// バインドのサイズ計測用（bind/size/measure.sh）。どの言語も同じ5関数をバインドする。
+// ppsbind-include: "hal.h"
+extern fn gpio_write(pin: u8, on: bool)
+extern fn millis() -> u32
+extern fn add(a: i32, b: i32) -> i32
+extern fn slen(s: str) -> u32
+extern fn check(v: i32)   // ppsbind: -> pps_status

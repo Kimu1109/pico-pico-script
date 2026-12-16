@@ -7,6 +7,33 @@ pub const ENTRY_SIZE: usize = 8;
 pub const FLAG_F32: u16 = 0x0001;
 
 /// FNV-1a 32bit（offset basis 2166136261、prime 16777619）
+/// 型コード（spec/bytecode.md §6 の sig）
+pub mod tcode {
+    pub const VOID: u8 = 0;
+    pub const BOOL: u8 = 1;
+    pub const I8: u8 = 2;
+    pub const U8: u8 = 3;
+    pub const I16: u8 = 4;
+    pub const U16: u8 = 5;
+    pub const I32: u8 = 6;
+    pub const U32: u8 = 7;
+    pub const F32: u8 = 8;
+    pub const STR: u8 = 9;
+}
+
+/// 型シグネチャ：codes[0] が戻り値の型コード、残りが引数の型コード。0 にはならない。
+pub fn sig(codes: &[u8]) -> u16 {
+    let mut h: u32 = 2166136261;
+    for &c in codes {
+        h ^= c as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    match ((h >> 16) ^ (h & 0xFFFF)) as u16 {
+        0 => 1,
+        s => s,
+    }
+}
+
 pub fn fnv1a(s: &str) -> u32 {
     let mut h: u32 = 2166136261;
     for b in s.bytes() {
@@ -18,6 +45,8 @@ pub fn fnv1a(s: &str) -> u32 {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Native {
+    /// 型シグネチャ（spec/bytecode.md §6）。0 は照合しない。
+    pub sig: u16,
     pub name_hash: u32,
     pub n_args: u8,
     pub n_ret: u8,
@@ -78,7 +107,7 @@ impl Module {
             out.extend_from_slice(&n.name_hash.to_le_bytes());
             out.push(n.n_args);
             out.push(n.n_ret);
-            out.extend_from_slice(&[0, 0]);
+            out.extend_from_slice(&n.sig.to_le_bytes());
         }
         for e in &self.exports {
             out.extend_from_slice(&e.name_hash.to_le_bytes());
@@ -123,7 +152,7 @@ impl Module {
         }
         let mut o = HEADER_SIZE;
         for _ in 0..n_natives {
-            m.natives.push(Native { name_hash: rd32(b, o), n_args: b[o + 4], n_ret: b[o + 5] });
+            m.natives.push(Native { name_hash: rd32(b, o), n_args: b[o + 4], n_ret: b[o + 5], sig: rd16(b, o + 6) });
             o += ENTRY_SIZE;
         }
         for _ in 0..n_exports {
@@ -162,6 +191,15 @@ impl Module {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn sig_known_values() {
+        // tests/unit/test_api.c と tests/vm/native_sig.ppsa の値と同じ
+        assert_eq!(sig(&[tcode::VOID, tcode::I32]), 0x852d);
+        assert_eq!(sig(&[tcode::I32, tcode::I32, tcode::I32]), 0xc283);
+        assert_eq!(sig(&[tcode::VOID, tcode::BOOL]), 0x864c);
+    }
+
     use super::*;
 
     #[test]
@@ -176,7 +214,7 @@ mod tests {
         let m = Module {
             flags: 1,
             globals_size: 8,
-            natives: vec![Native { name_hash: 1, n_args: 2, n_ret: 1 }],
+            natives: vec![Native { name_hash: 1, n_args: 2, n_ret: 1, sig: 0x1234 }],
             exports: vec![Export { name_hash: 7, func: 0 }],
             funcs: vec![Func { code_off: 0, n_args: 0, n_locals: 1, max_stack: 2, n_ret: 0 }],
             rom: vec![1, 0, b'x', 0],

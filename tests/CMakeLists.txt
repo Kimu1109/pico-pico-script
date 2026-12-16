@@ -15,13 +15,48 @@ if(PPS_BUILD_TOOLS)
         message(FATAL_ERROR "cargo が見つかりません。Rust を入れるか -DPPS_BUILD_TOOLS=OFF を指定してください")
     endif()
     set(PPS_CARGO_DIR ${CMAKE_BINARY_DIR}/cargo)
+    set(PPS_CARGO_PACKAGES -p ppstools -p ppsc)
+    set(PPS_BIND_RUST_LIB ${PPS_CARGO_DIR}/debug/libpps_bind_test.a)
+    if(PPS_BIND_TESTS)
+        list(APPEND PPS_CARGO_PACKAGES -p pps-bind-test)
+    endif()
     add_custom_target(ppstools ALL
-        COMMAND ${CARGO} build --quiet -p ppstools -p ppsc --target-dir ${PPS_CARGO_DIR}
+        COMMAND ${CARGO} build --quiet ${PPS_CARGO_PACKAGES} --target-dir ${PPS_CARGO_DIR}
+        BYPRODUCTS ${PPS_BIND_RUST_LIB}
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-        COMMENT "Building Rust tools (ppsasm, ppsdis, ppstest, ppsc, ppsctest)"
+        COMMENT "Building Rust tools (ppsasm, ppsdis, ppstest, ppsc, ppsctest, ppsbind)"
         USES_TERMINAL)
     set(PPSTEST ${PPS_CARGO_DIR}/debug/ppstest)
     set(PPSCTEST ${PPS_CARGO_DIR}/debug/ppsctest)
+    set(PPSBIND ${PPS_CARGO_DIR}/debug/ppsbind)
+
+    # バインド（DESIGN.md §6.1）：C（ppsbind が生成）・C++（pps_bind.hpp）・Rust（pps-native）でバインドした
+    # tests/bind/ の関数を pps_run に結合する（PPS_RUN_BIND）。e2e の `// requires: bind` のテストが呼ぶ。
+    if(PPS_BIND_TESTS)
+        set(PPS_BIND_GEN ${CMAKE_BINARY_DIR}/bind)
+        add_custom_command(
+            OUTPUT ${PPS_BIND_GEN}/c_bind.c ${PPS_BIND_GEN}/c_bind.h
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${PPS_BIND_GEN}
+            COMMAND ${PPSBIND} ${CMAKE_CURRENT_SOURCE_DIR}/bind/c.pico -o ${PPS_BIND_GEN}/c_bind.c
+                    --header ${PPS_BIND_GEN}/c_bind.h --table pps_test_c_natives
+            DEPENDS ppstools ${CMAKE_CURRENT_SOURCE_DIR}/bind/c.pico
+            COMMENT "ppsbind tests/bind/c.pico")
+        add_library(pps_bind_tests STATIC
+            ${PPS_BIND_GEN}/c_bind.c
+            ${CMAKE_CURRENT_SOURCE_DIR}/bind/c_impl.c
+            ${CMAKE_CURRENT_SOURCE_DIR}/bind/cxx_natives.cpp)
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/bind/cxx_natives.cpp
+            PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fno-rtti")
+        target_include_directories(pps_bind_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/bind ${PPS_BIND_GEN})
+        # Rust の staticlib は std を含むので、そのシステムライブラリも要る（cargo rustc -- --print native-static-libs）
+        find_package(Threads REQUIRED)
+        target_link_libraries(pps_bind_tests PUBLIC ppsvm ${PPS_BIND_RUST_LIB} ppsvm Threads::Threads ${CMAKE_DL_LIBS} m)
+        add_dependencies(pps_bind_tests ppstools)
+        target_link_libraries(pps_run PRIVATE pps_bind_tests)
+        target_compile_definitions(pps_run PRIVATE PPS_RUN_BIND)
+        set_target_properties(pps_run PROPERTIES LINKER_LANGUAGE CXX)
+        add_dependencies(pps_run ppstools)
+    endif()
 
     file(GLOB PPS_VM_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vm/*.ppsa)
     foreach(t IN LISTS PPS_VM_TESTS)

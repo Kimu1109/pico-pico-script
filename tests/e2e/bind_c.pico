@@ -1,0 +1,42 @@
+// C（ppsbind） でバインドした関数を呼ぶ（DESIGN.md §6.1）：全型の引数・戻り値、8 引数、str、戻り値なし、
+// 狭い整数型の戻り値の拡張。f32 は bind_f32.pico、エラーを返す関数は bind_trap_c.pico。
+// requires: bind
+// with: ../bind/c.pico
+// expect: -6
+// expect: 127
+// expect: 0
+// expect: 8
+// expect: 32767
+// expect: -101
+// expect: 0
+// expect: -2
+// expect: 4294967295
+// expect: 5
+// expect: 159912
+// expect: -42
+// expect: -2
+
+extern fn print_i32(v: i32)
+extern fn print_u32(v: u32)
+extern fn assert(c: bool)
+
+export fn main() {
+    assert(c_not(false))
+    assert(!c_not(true))
+    print_i32(c_i8(5) as i32)
+    print_i32(c_i8(-128) as i32)
+    print_i32(c_u8(255) as i32)
+    print_i32(c_u8(7) as i32)
+    print_i32(c_i16(-32768) as i32)
+    print_i32(c_i16(100) as i32)
+    print_i32(c_u16(65535) as i32)
+    print_i32(c_sub(5, 7))
+    print_u32(c_inv(0))
+    print_u32(c_len("hello"))
+    print_i32(c_mix(-1, 200, -300, 60000, 100000, 0x30000, true, "abc"))
+    c_store(-42)
+    c_check(1)
+    print_i32(c_load())
+    var x: i8 = c_i8(0)          // 戻り値 -1 が i8 として拡張されている
+    print_i32(x as i32 * 2)
+}

@@ -38,6 +38,23 @@ impl Ty {
         })
     }
 
+    /// 型コード（spec/bytecode.md §6 の sig）。ネイティブ関数に使える型だけ。
+    pub fn code(&self) -> u8 {
+        use ppstools::module::tcode;
+        match self {
+            Ty::Bool => tcode::BOOL,
+            Ty::I8 => tcode::I8,
+            Ty::U8 => tcode::U8,
+            Ty::I16 => tcode::I16,
+            Ty::U16 => tcode::U16,
+            Ty::I32 => tcode::I32,
+            Ty::U32 => tcode::U32,
+            Ty::F32 => tcode::F32,
+            Ty::Str => tcode::STR,
+            Ty::Arr(..) | Ty::Struct(_) => unreachable!("aggregate in native signature"),
+        }
+    }
+
     pub fn is_int(&self) -> bool {
         matches!(self, Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::I32 | Ty::U32)
     }

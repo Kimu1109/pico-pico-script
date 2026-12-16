@@ -26,14 +26,42 @@ pps_status pps_vm_init(pps_vm *vm, const pps_config *cfg)
         return PPS_E_BADMOD;
     }
 #endif
+    if (cfg->natives_sorted > 1u) {
+        return PPS_E_BADMOD;
+    }
+    if (cfg->natives_sorted != 0u) {
+        /* 二分探索の前提（狭義の昇順）を確かめる。重複もここで拒否される。 */
+        uint16_t i;
+        for (i = 1u; i < cfg->n_natives; i++) {
+            if (cfg->natives[i - 1u].name_hash >= cfg->natives[i].name_hash) {
+                return PPS_E_BADMOD;
+            }
+        }
+    }
     vm->cfg = *cfg;
     return PPS_OK;
 }
 
-/* ホストの登録表から名前ハッシュで探す */
+/* ホストの登録表から名前ハッシュで探す（natives_sorted なら二分探索） */
 static const pps_native_def *find_native(const pps_vm *vm, uint32_t hash)
 {
     uint16_t i;
+    if (vm->cfg.natives_sorted != 0u) {
+        uint16_t lo = 0u, hi = vm->cfg.n_natives; /* [lo, hi) */
+        while (lo < hi) {
+            uint16_t mid = (uint16_t)(lo + (uint16_t)((hi - lo) / 2u));
+            uint32_t h = vm->cfg.natives[mid].name_hash;
+            if (h == hash) {
+                return &vm->cfg.natives[mid];
+            }
+            if (h < hash) {
+                lo = (uint16_t)(mid + 1u);
+            } else {
+                hi = mid;
+            }
+        }
+        return NULL;
+    }
     for (i = 0; i < vm->cfg.n_natives; i++) {
         if (vm->cfg.natives[i].name_hash == hash) {
             return &vm->cfg.natives[i];
@@ -98,7 +126,9 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
     for (i = 0; i < n_natives; i++) {
         const uint8_t *e = vm->ntab + i * PPS_ENTRY_SIZE;
         const pps_native_def *d = find_native(vm, pps_rd32(e));
-        if (d == NULL || d->fn == NULL || d->n_args != e[4] || d->n_ret != e[5]) {
+        uint16_t sig = pps_rd16(e + 6);
+        if (d == NULL || d->fn == NULL || d->n_args != e[4] || d->n_ret != e[5] ||
+            (sig != 0u && d->sig != 0u && sig != d->sig)) {
             return PPS_E_BADMOD;
         }
         vm->cfg.native_slots[i] = d->fn;

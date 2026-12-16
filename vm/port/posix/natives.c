@@ -3,11 +3,16 @@
  *              test_add（戻り値のあるネイティブ呼び出しのテスト用）
  *
  * ポート側なので stdio を使ってよい（VM 本体では禁止）。
+ *
+ * PPS_RUN_BIND を定義したビルドでは、テスト用に C（ppsbind）・C++（pps_bind.hpp）・Rust（pps-native）で
+ * バインドした表（tests/bind/）も結合する。各表が name_hash 順に並んでいることを確かめてから
+ * 1つの表にまとめて並べ替え、natives_sorted = 1 で使う（DESIGN.md §6.1）。
  */
 #include <inttypes.h>
 #include <stdio.h>
 
 #include "natives.h"
+#include "pps_bind.h"
 
 static pps_status n_print_i32(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
@@ -62,20 +67,85 @@ static pps_status n_test_add(pps_vm *vm, const uint32_t *args, uint32_t *ret)
     return PPS_OK;
 }
 
-static pps_native_def natives[] = {
-    { "print_i32", 0, 1, 0, n_print_i32 },
-    { "print_u32", 0, 1, 0, n_print_u32 },
-    { "print_str", 0, 1, 0, n_print_str },
-    { "assert",    0, 1, 0, n_assert    },
-    { "test_add",  0, 2, 1, n_test_add  },
+/* 手書きの表。name_hash と sig は起動時に計算する（types[0] は戻り値、残りは引数の型コード）。 */
+static const struct {
+    const char *name;
+    uint8_t n_args, n_ret;
+    uint8_t types[3];
+    pps_native_fn fn;
+} base[] = {
+    { "print_i32", 1, 0, { PPS_T_VOID, PPS_T_I32 },           n_print_i32 },
+    { "print_u32", 1, 0, { PPS_T_VOID, PPS_T_U32 },           n_print_u32 },
+    { "print_str", 1, 0, { PPS_T_VOID, PPS_T_STR },           n_print_str },
+    { "assert",    1, 0, { PPS_T_VOID, PPS_T_BOOL },          n_assert    },
+    { "test_add",  2, 1, { PPS_T_I32, PPS_T_I32, PPS_T_I32 }, n_test_add  },
 };
+
+#define N_BASE (sizeof(base) / sizeof(base[0]))
+
+#ifdef PPS_RUN_BIND
+extern const pps_native_def pps_test_c_natives[];
+extern const uint16_t pps_test_c_natives_count;
+extern const pps_native_def *const pps_test_cxx_natives; /* C++ の表は pps::sorted の戻り値（.data()） */
+extern const uint16_t pps_test_cxx_natives_count;
+extern const pps_native_def pps_test_rust_natives[];
+extern const uint16_t pps_test_rust_natives_count;
+#define MAX_NATIVES 128
+#else
+#define MAX_NATIVES N_BASE
+#endif
+
+static pps_native_def merged[MAX_NATIVES];
+static uint16_t n_merged;
+
+#ifdef PPS_RUN_BIND
+static int add_table(const char *what, const pps_native_def *t, uint16_t n)
+{
+    uint16_t i;
+    for (i = 0; i < n; i++) {
+        if (i > 0 && t[i - 1].name_hash >= t[i].name_hash) {
+            fprintf(stderr, "%s: native table is not sorted by name_hash\n", what);
+            return 0;
+        }
+        if (n_merged >= MAX_NATIVES) {
+            fprintf(stderr, "too many natives\n");
+            return 0;
+        }
+        merged[n_merged++] = t[i];
+    }
+    return 1;
+}
+#endif
 
 const pps_native_def *pps_posix_natives(uint16_t *n)
 {
-    size_t i;
-    for (i = 0; i < sizeof(natives) / sizeof(natives[0]); i++) {
-        natives[i].name_hash = pps_fnv1a(natives[i].name);
+    size_t i, j;
+    n_merged = 0;
+    for (i = 0; i < N_BASE; i++) {
+        pps_native_def d;
+        d.name = base[i].name;
+        d.name_hash = pps_fnv1a(base[i].name);
+        d.n_args = base[i].n_args;
+        d.n_ret = base[i].n_ret;
+        d.sig = pps_sig(base[i].types, (size_t)base[i].n_args + 1u);
+        d.fn = base[i].fn;
+        merged[n_merged++] = d;
     }
-    *n = (uint16_t)(sizeof(natives) / sizeof(natives[0]));
-    return natives;
+#ifdef PPS_RUN_BIND
+    if (!add_table("C (ppsbind)", pps_test_c_natives, pps_test_c_natives_count) ||
+        !add_table("C++ (pps_bind.hpp)", pps_test_cxx_natives, pps_test_cxx_natives_count) ||
+        !add_table("Rust (pps-native)", pps_test_rust_natives, pps_test_rust_natives_count)) {
+        return NULL;
+    }
+#endif
+    /* 挿入ソート（name_hash の昇順）。重複は pps_vm_init が拒否する */
+    for (i = 1; i < n_merged; i++) {
+        pps_native_def d = merged[i];
+        for (j = i; j > 0 && merged[j - 1].name_hash > d.name_hash; j--) {
+            merged[j] = merged[j - 1];
+        }
+        merged[j] = d;
+    }
+    *n = n_merged;
+    return merged;
 }

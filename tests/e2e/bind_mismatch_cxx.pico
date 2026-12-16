@@ -1,0 +1,10 @@
+// C++（pps_bind.hpp）：スクリプト側の宣言の型がホストの関数と違うと、ネイティブ表の sig の照合で
+// ロード時に BADMOD になる（spec/bytecode.md §6 手順2、DESIGN.md §6.1）。ホストは cxx_i8(x: i8) -> i8
+// requires: bind
+// load: BADMOD
+
+extern fn cxx_i8(x: u8) -> i8
+
+export fn main() {
+    var x = cxx_i8(1)
+}

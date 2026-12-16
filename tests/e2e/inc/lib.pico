@@ -1,0 +1,10 @@
+// multi.pico と一緒にコンパイルするライブラリ（複数入力、DESIGN.md §5）
+extern fn print_i32(v: i32)
+extern fn test_add(a: i32, b: i32) -> i32
+
+var total: i32 = START * 2       // 先のファイルの定数を参照できる
+
+fn add(v: i32) -> i32 {
+    total = test_add(total, v)
+    return total
+}

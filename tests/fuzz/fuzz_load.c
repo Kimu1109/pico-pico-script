@@ -72,14 +72,14 @@ static pps_status n_reenter(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 }
 
 static pps_native_def natives[] = {
-    { "print_i32", 0, 1, 0, n_none },
-    { "print_u32", 0, 1, 0, n_none },
-    { "print_str", 0, 1, 0, n_str },
-    { "assert",    0, 1, 0, n_assert },
-    { "test_add",  0, 2, 1, n_add },
-    { "sum8",      0, 8, 1, n_sum8 },
-    { "reenter",   0, 0, 0, n_reenter },
-    { "tick",      0, 0, 0, n_none },
+    { "print_i32", 0, 1, 0, 0, n_none },
+    { "print_u32", 0, 1, 0, 0, n_none },
+    { "print_str", 0, 1, 0, 0, n_str },
+    { "assert",    0, 1, 0, 0, n_assert },
+    { "test_add",  0, 2, 1, 0, n_add },
+    { "sum8",      0, 8, 1, 0, n_sum8 },
+    { "reenter",   0, 0, 0, 0, n_reenter },
+    { "tick",      0, 0, 0, 0, n_none },
 };
 #define N_NATIVES (sizeof(natives) / sizeof(natives[0]))
 

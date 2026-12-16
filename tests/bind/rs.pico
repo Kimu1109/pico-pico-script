@@ -1,0 +1,20 @@
+// Rust（pps-native） でバインドするテスト用のネイティブ関数の宣言（DESIGN.md §6.1）。
+// 実装は tests/bind/rust/src/lib.rs。
+// e2e テスト（tests/e2e/bind_*.pico）が `// with:` でこのファイルを一緒にコンパイルする。
+// どの言語も同じ動作：
+//   not: !b   i8 / i16 / u32 の inv: ~x   u8 / u16: x + 1（ラップ）   sub: a - b   mul: a * b
+//   len: 文字列のバイト数   mix: a + b + c + d + e + (f >> 16) + (g ? 7 : 0) + len(s)
+//   store / load: 値を1つ覚える   check: v < 0 なら PPS_E_BOUNDS を返してスクリプトを止める
+extern fn rs_not(b: bool) -> bool
+extern fn rs_i8(x: i8) -> i8
+extern fn rs_u8(x: u8) -> u8
+extern fn rs_i16(x: i16) -> i16
+extern fn rs_u16(x: u16) -> u16
+extern fn rs_sub(a: i32, b: i32) -> i32
+extern fn rs_inv(x: u32) -> u32
+extern fn rs_mul(a: f32, b: f32) -> f32
+extern fn rs_len(s: str) -> u32
+extern fn rs_mix(a: i8, b: u8, c: i16, d: u16, e: i32, f: u32, g: bool, s: str) -> i32
+extern fn rs_store(v: i32)
+extern fn rs_load() -> i32
+extern fn rs_check(v: i32)

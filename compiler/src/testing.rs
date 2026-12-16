@@ -4,6 +4,8 @@
 //!   環境変数 `PPS_BLESS=1` で期待値を書き直す。
 //! - 型エラー：`tests/compiler/errors/NAME.pico` の `// error: LINE:COL: MESSAGE` と、
 //!   コンパイラのエラーが一致すること。
+//! - どちらも（e2e も）`// with: FILE` で入力ファイルを足せる（複数入力、DESIGN.md §5）。
+//!   型エラーでは、エラーの位置が2つめ以降のファイルなら `// error: FILE:LINE:COL: MESSAGE` と書く。
 
 use std::path::Path;
 
@@ -20,9 +22,24 @@ pub fn directives(src: &str, key: &str) -> Vec<String> {
         .collect()
 }
 
-pub fn check_golden(pico: &Path, bless: bool) -> Result<(), String> {
+/// `pico` と、その `// with: FILE` 行で挙げたファイル（`pico` と同じディレクトリからの相対パス）を
+/// この順に読み、複数入力としてコンパイルする（DESIGN.md §5）。戻り値の文字列は `pico` のソース。
+pub fn compile_with(pico: &Path) -> Result<(String, crate::Output), String> {
     let src = read(pico)?;
-    let out = crate::compile_str(&src).map_err(|d| d.render(&pico.display().to_string()))?;
+    let dir = pico.parent().unwrap_or(Path::new("."));
+    let mut names = vec![pico.display().to_string()];
+    let mut srcs = vec![src.clone()];
+    for w in directives(&src, "with") {
+        let p = dir.join(&w);
+        srcs.push(read(&p)?);
+        names.push(p.display().to_string());
+    }
+    let out = crate::compile_sources(&srcs).map_err(|d| d.render(&names))?;
+    Ok((src, out))
+}
+
+pub fn check_golden(pico: &Path, bless: bool) -> Result<(), String> {
+    let (_, out) = compile_with(pico)?;
     let got = crate::disasm(&out);
     let dis = pico.with_extension("dis");
     if bless {
@@ -53,11 +70,20 @@ pub fn check_error(pico: &Path) -> Result<(), String> {
     let [want] = want.as_slice() else {
         return Err(format!("{}: needs exactly one '// error: LINE:COL: MESSAGE' line", pico.display()));
     };
-    match crate::compile_str(&src) {
+    let with = directives(&src, "with");
+    let mut srcs = vec![src.clone()];
+    for w in &with {
+        srcs.push(read(&pico.parent().unwrap_or(Path::new(".")).join(w))?);
+    }
+    match crate::compile_sources(&srcs) {
         Ok(_) => Err(format!("{}: compiled without error (expected: {want})", pico.display())),
         Err(d) => {
             let got = d.to_string(); // LINE:COL: error: MESSAGE
             let got = got.replacen(": error: ", ": ", 1);
+            let got = match d.pos.file {
+                0 => got,
+                f => format!("{}:{got}", with[f as usize - 1]),
+            };
             if got == *want {
                 Ok(())
             } else {

@@ -1,0 +1,26 @@
+; ネイティブ表の sig（spec/bytecode.md §6 手順2）：
+; 正しい sig なら通り、食い違えば BADMOD。0 は照合しない。
+; 値は tools の module::sig と同じ計算（test_add は i32(i32, i32)、print_i32 は void(i32)）。
+.native test_add 2 1 0xc283
+.native print_i32 1 0 0x852d
+
+.func main 0 0 0 export
+    PUSH_I8 40
+    PUSH_I8 2
+    CALLN test_add
+    CALLN print_i32
+    RET
+
+; expect: 42
+
+; entry: main
+; patch: natives+6 0x2e 0x85
+; load: BADMOD
+
+; entry: main
+; patch: natives+8+6 0x2d 0x86
+; load: BADMOD
+
+; entry: main
+; patch: natives+6 0 0
+; expect: 42

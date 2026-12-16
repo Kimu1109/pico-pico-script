@@ -76,6 +76,11 @@ pub struct Token {
 }
 
 pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
+    lex_file(src, 0)
+}
+
+/// `file` は位置（`Pos::file`）に入れる入力ファイルの番号
+pub fn lex_file(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
     let chars: Vec<char> = src.chars().collect();
     let mut out: Vec<Token> = Vec::new();
     let mut i = 0;
@@ -98,7 +103,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
 
     while i < chars.len() {
         let c = chars[i];
-        let pos = Pos { line, col };
+        let pos = Pos { file, line, col };
         if c == '\n' {
             push_newline(&mut out, depth, pos);
             i += 1;
@@ -192,8 +197,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
         i += p.len();
         col += p.len() as u32;
     }
-    push_newline(&mut out, 0, Pos { line, col });
-    out.push(Token { tok: Tok::Eof, pos: Pos { line, col } });
+    push_newline(&mut out, 0, Pos { file, line, col });
+    out.push(Token { tok: Tok::Eof, pos: Pos { file, line, col } });
     Ok(out)
 }
 

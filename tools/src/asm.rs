@@ -209,14 +209,20 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                 globals_size = int_in(&args[0], ln, 0, 0xFFFF, ".globals")? as u16;
             }
             ".native" => {
-                nargs(3)?;
+                if args.len() != 3 && args.len() != 4 {
+                    return err(ln, ".native needs NAME NARGS NRET [SIG]");
+                }
                 let name = word(&args[0], ln)?.to_string();
                 if natives.iter().any(|(n, _)| *n == name) {
                     return err(ln, format!("native `{name}` declared twice"));
                 }
                 let n_args = int_in(&args[1], ln, 0, 255, "native n_args")? as u8;
                 let n_ret = int_in(&args[2], ln, 0, 255, "native n_ret")? as u8;
-                natives.push((name.clone(), Native { name_hash: fnv1a(&name), n_args, n_ret }));
+                let sig = match args.get(3) {
+                    Some(a) => int_in(a, ln, 0, 0xFFFF, "native sig")? as u16,
+                    None => 0,
+                };
+                natives.push((name.clone(), Native { name_hash: fnv1a(&name), n_args, n_ret, sig }));
             }
             ".str" | ".bytes" => {
                 if args.is_empty() {

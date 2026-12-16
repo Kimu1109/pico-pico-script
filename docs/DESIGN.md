@@ -328,6 +328,7 @@ extern fn millis() -> u32
 
 `ppsbind gpio.pico -o gpio_bind.c --table gpio_natives` で、サンク（`static` 関数）と、並べ替え済みの
 `const pps_native_def gpio_natives[]` および個数の定数を出力します。`// ppsbind: NAME` で C 側の関数名を変えられます（省略時は同じ名前）。
+戻り値のない関数を `pps_status` を返す C の関数に結ぶときは `// ppsbind: -> pps_status`（名前と併せて `// ppsbind: NAME -> pps_status`）と書きます。
 C のサンクの型変換には、共通のヘッダ `vm/include/pps_bind.h`（C99、`static inline` の変換ヘルパー）を使います。C++ ヘッダもこれを使います。
 
 #### 入れないもの（v1 候補、§9）
