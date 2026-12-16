@@ -1,57 +1,57 @@
 /*
  * fuzz_load.c — ローダ・検証器・インタプリタのファジング対象（libFuzzer）
  *
- * 入力をモジュールとして ts_load し、通ったら全関数を引数0で呼ぶ。
+ * 入力をモジュールとして pps_load し、通ったら全関数を引数0で呼ぶ。
  * 検証を通ったモジュールは、どう動いてもホストのメモリを壊してはいけない（DESIGN.md §1）ので、
  * ASan・UBSan で何も検出されないことを確かめる。
- * VM は TS_STEP_LIMIT 付きでビルドする（無限ループで止まらないように）。
+ * VM は PPS_STEP_LIMIT 付きでビルドする（無限ループで止まらないように）。
  */
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
-#include "ts_vm.h"
+#include "pps_vm.h"
 
-static ts_status n_none(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_none(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
     (void)args;
     (void)ret;
-    return TS_OK;
+    return PPS_OK;
 }
 
-static ts_status n_str(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_str(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     uint16_t len = 0;
-    const char *s = ts_rom_str(vm, args[0], &len);
+    const char *s = pps_rom_str(vm, args[0], &len);
     volatile char sink = 0;
     uint16_t i;
     (void)ret;
     if (s == NULL) {
-        return TS_E_MEM;
+        return PPS_E_MEM;
     }
     for (i = 0; i <= len; i++) { /* NUL まで読めること */
         sink ^= s[i];
     }
     (void)sink;
-    return TS_OK;
+    return PPS_OK;
 }
 
-static ts_status n_assert(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_assert(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
     (void)ret;
-    return args[0] != 0u ? TS_OK : TS_E_TRAP;
+    return args[0] != 0u ? PPS_OK : PPS_E_TRAP;
 }
 
-static ts_status n_add(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_add(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
     *ret = args[0] + args[1];
-    return TS_OK;
+    return PPS_OK;
 }
 
-static ts_status n_sum8(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_sum8(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     uint32_t s = 0;
     int i;
@@ -60,18 +60,18 @@ static ts_status n_sum8(ts_vm *vm, const uint32_t *args, uint32_t *ret)
         s += args[i];
     }
     *ret = s;
-    return TS_OK;
+    return PPS_OK;
 }
 
-/* ts_call の再入が拒否されること */
-static ts_status n_reenter(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+/* pps_call の再入が拒否されること */
+static pps_status n_reenter(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)args;
     (void)ret;
-    return ts_call(vm, 0, NULL, 0, NULL) == TS_E_BADMOD ? TS_OK : TS_E_TRAP;
+    return pps_call(vm, 0, NULL, 0, NULL) == PPS_E_BADMOD ? PPS_OK : PPS_E_TRAP;
 }
 
-static ts_native_def natives[] = {
+static pps_native_def natives[] = {
     { "print_i32", 0, 1, 0, n_none },
     { "print_u32", 0, 1, 0, n_none },
     { "print_str", 0, 1, 0, n_str },
@@ -84,9 +84,9 @@ static ts_native_def natives[] = {
 #define N_NATIVES (sizeof(natives) / sizeof(natives[0]))
 
 static uint32_t     stack[256];
-static uint8_t      frames[16 * TS_FRAME_SIZE];
+static uint8_t      frames[16 * PPS_FRAME_SIZE];
 static uint8_t      ram[1024];
-static ts_native_fn slots[256];
+static pps_native_fn slots[256];
 static uint8_t      verify_buf[1024];
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
@@ -95,15 +95,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     static int initialized;
     static const uint32_t zeros[255];
-    ts_vm vm;
-    ts_config cfg;
+    pps_vm vm;
+    pps_config cfg;
     uint16_t f;
     uint32_t ret;
 
     if (!initialized) {
         size_t i;
         for (i = 0; i < N_NATIVES; i++) {
-            natives[i].name_hash = ts_fnv1a(natives[i].name);
+            natives[i].name_hash = pps_fnv1a(natives[i].name);
         }
         initialized = 1;
     }
@@ -118,18 +118,18 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     cfg.natives = natives;       cfg.n_natives = (uint16_t)N_NATIVES;
     cfg.native_slots = slots;    cfg.max_slots = 256;
     cfg.verify_buf = verify_buf; cfg.verify_buf_size = sizeof(verify_buf);
-    if (ts_vm_init(&vm, &cfg) != TS_OK) {
+    if (pps_vm_init(&vm, &cfg) != PPS_OK) {
         return 0;
     }
-    if (ts_load(&vm, data, (uint32_t)size) != TS_OK) {
+    if (pps_load(&vm, data, (uint32_t)size) != PPS_OK) {
         return 0;
     }
     /* 全関数を呼ぶ（引数の数はモジュールの関数表から）。トラップしてもよい。 */
     for (f = 0; f < vm.n_funcs; f++) {
         uint8_t n_args = vm.funcs[(uint32_t)f * 8u + 4u];
-        (void)ts_call(&vm, f, zeros, n_args, &ret);
-        ts_arena_reset(&vm);
+        (void)pps_call(&vm, f, zeros, n_args, &ret);
+        pps_arena_reset(&vm);
     }
-    (void)ts_find_export(&vm, "main");
+    (void)pps_find_export(&vm, "main");
     return 0;
 }

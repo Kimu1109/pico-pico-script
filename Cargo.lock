@@ -3,9 +3,9 @@
 version = 4
 
 [[package]]
-name = "tsc"
+name = "ppsc"
 version = "0.0.0"
 
 [[package]]
-name = "tstools"
+name = "ppstools"
 version = "0.0.0"

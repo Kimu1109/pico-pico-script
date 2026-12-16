@@ -1,7 +1,7 @@
 /*
  * interp.c — ディスパッチループ（spec/bytecode.md §2〜§5）
  *
- * ディスパッチは TS_USE_COMPUTED_GOTO なら computed goto（GCC/Clang 拡張）、なければ switch。
+ * ディスパッチは PPS_USE_COMPUTED_GOTO なら computed goto（GCC/Clang 拡張）、なければ switch。
  * 命令の実装は CASE()/NEXT マクロで両方に共通にしている。
  *
  * 規則：
@@ -13,42 +13,42 @@
  */
 #include <string.h>
 
-#include "ts_internal.h"
+#include "pps_internal.h"
 
-#if defined(TS_USE_COMPUTED_GOTO) && !(defined(__GNUC__) || defined(__clang__))
-#undef TS_USE_COMPUTED_GOTO
+#if defined(PPS_USE_COMPUTED_GOTO) && !(defined(__GNUC__) || defined(__clang__))
+#undef PPS_USE_COMPUTED_GOTO
 #endif
 
-#define TS_HOST_RET 0xFFFFFFFFu /* ホストから呼ばれたフレームの戻り pc */
+#define PPS_HOST_RET 0xFFFFFFFFu /* ホストから呼ばれたフレームの戻り pc */
 
 /* 符号付きのオペランド（8/16bit）を int32_t に。実装定義の変換を使わない。 */
-static inline int32_t ts_s8(uint8_t v)
+static inline int32_t pps_s8(uint8_t v)
 {
     return (int32_t)v - (int32_t)((v & 0x80u) << 1);
 }
 
-static inline int32_t ts_s16(uint16_t v)
+static inline int32_t pps_s16(uint16_t v)
 {
     return (int32_t)v - (int32_t)(((uint32_t)v & 0x8000u) << 1);
 }
 
 /* 32bit 値の下位 8/16bit を符号拡張 */
-static inline uint32_t ts_sext8(uint32_t v)
+static inline uint32_t pps_sext8(uint32_t v)
 {
     return ((v & 0xFFu) ^ 0x80u) - 0x80u;
 }
 
-static inline uint32_t ts_sext16(uint32_t v)
+static inline uint32_t pps_sext16(uint32_t v)
 {
     return ((v & 0xFFFFu) ^ 0x8000u) - 0x8000u;
 }
 
 /* 符号付き比較：符号ビットを反転すると符号なし比較に帰着できる */
-#define TS_SLT(a, b) (((a) ^ 0x80000000u) < ((b) ^ 0x80000000u))
+#define PPS_SLT(a, b) (((a) ^ 0x80000000u) < ((b) ^ 0x80000000u))
 
 /* 符号付き除算・剰余（b != 0）。大きさで計算し、符号を付け直す。
    INT32_MIN / -1 は INT32_MIN、INT32_MIN % -1 は 0 になる。 */
-static inline uint32_t ts_div_s(uint32_t a, uint32_t b)
+static inline uint32_t pps_div_s(uint32_t a, uint32_t b)
 {
     uint32_t na = a >> 31, nb = b >> 31;
     uint32_t ma = na ? 0u - a : a, mb = nb ? 0u - b : b;
@@ -56,7 +56,7 @@ static inline uint32_t ts_div_s(uint32_t a, uint32_t b)
     return (na ^ nb) ? 0u - q : q;
 }
 
-static inline uint32_t ts_rem_s(uint32_t a, uint32_t b)
+static inline uint32_t pps_rem_s(uint32_t a, uint32_t b)
 {
     uint32_t na = a >> 31, nb = b >> 31;
     uint32_t ma = na ? 0u - a : a, mb = nb ? 0u - b : b;
@@ -65,21 +65,21 @@ static inline uint32_t ts_rem_s(uint32_t a, uint32_t b)
 }
 
 /* 算術右シフト（負数の >> は処理系定義なので、符号ビットを明示的に埋める） */
-static inline uint32_t ts_sar(uint32_t a, uint32_t n)
+static inline uint32_t pps_sar(uint32_t a, uint32_t n)
 {
     n &= 31u;
     return (a & 0x80000000u) ? ~((~a) >> n) : (a >> n);
 }
 
-#ifdef TS_ENABLE_F32
-static inline float ts_u2f(uint32_t u)
+#ifdef PPS_ENABLE_F32
+static inline float pps_u2f(uint32_t u)
 {
     float f;
     memcpy(&f, &u, sizeof(f));
     return f;
 }
 
-static inline uint32_t ts_f2u(float f)
+static inline uint32_t pps_f2u(float f)
 {
     uint32_t u;
     memcpy(&u, &f, sizeof(u));
@@ -87,7 +87,7 @@ static inline uint32_t ts_f2u(float f)
 }
 
 /* F2I：0方向へ切り捨て。NaN は 0、範囲外は INT32_MIN/MAX に飽和 */
-static inline uint32_t ts_f2i(float f)
+static inline uint32_t pps_f2i(float f)
 {
     if (f != f) {
         return 0u;
@@ -102,7 +102,7 @@ static inline uint32_t ts_f2i(float f)
 }
 
 /* I2F：u32 を i32 として解釈して float に */
-static inline float ts_i2f(uint32_t a)
+static inline float pps_i2f(uint32_t a)
 {
     if (a & 0x80000000u) {
         return -(float)(0u - a);
@@ -112,24 +112,24 @@ static inline float ts_i2f(uint32_t a)
 #endif
 
 /* フレームの読み書き（戻り pc u32、fp u16、関数番号 u16） */
-static inline void ts_push_frame(uint8_t *fr, uint32_t ret_pc, uint32_t fp, uint32_t func)
+static inline void pps_push_frame(uint8_t *fr, uint32_t ret_pc, uint32_t fp, uint32_t func)
 {
-    ts_wr32(fr, ret_pc);
-    ts_wr16(fr + 4, fp);
-    ts_wr16(fr + 6, func);
+    pps_wr32(fr, ret_pc);
+    pps_wr16(fr + 4, fp);
+    pps_wr16(fr + 6, func);
 }
 
 /*
- * TS_STEP_LIMIT：ファジング専用。1 回の ts_call で実行する命令数の上限で、超えると TS_E_TRAP。
+ * PPS_STEP_LIMIT：ファジング専用。1 回の pps_call で実行する命令数の上限で、超えると PPS_E_TRAP。
  * 無限ループするモジュールでファザが止まらないようにする。通常のビルドでは定義しない。
  */
-#ifdef TS_STEP_LIMIT
-#define STEP_CHECK if (++steps > (uint32_t)(TS_STEP_LIMIT)) { st = TS_E_TRAP; ip++; goto trap; }
+#ifdef PPS_STEP_LIMIT
+#define STEP_CHECK if (++steps > (uint32_t)(PPS_STEP_LIMIT)) { st = PPS_E_TRAP; ip++; goto trap; }
 #else
 #define STEP_CHECK
 #endif
 
-#ifdef TS_USE_COMPUTED_GOTO
+#ifdef PPS_USE_COMPUTED_GOTO
 /* computed goto は GCC/Clang の拡張なので、-Wpedantic の警告をこのファイルの残りで止める */
 #pragma GCC diagnostic ignored "-Wpedantic"
 #ifdef __clang__
@@ -138,11 +138,11 @@ static inline void ts_push_frame(uint8_t *fr, uint32_t ret_pc, uint32_t fp, uint
 #pragma GCC diagnostic ignored "-Woverride-init"
 #endif
 #define CASE(name)     L_##name:
-#define NEXT           do { STEP_CHECK goto *ts_dispatch[*ip++]; } while (0)
+#define NEXT           do { STEP_CHECK goto *pps_dispatch[*ip++]; } while (0)
 #define DISPATCH_BEGIN NEXT;
 #define DISPATCH_END
 #else
-#define CASE(name)     case TS_OP_##name:
+#define CASE(name)     case PPS_OP_##name:
 #define NEXT           continue
 #define DISPATCH_BEGIN STEP_CHECK switch (*ip++) {
 #define DISPATCH_END   default: goto bad_op; }
@@ -151,32 +151,32 @@ static inline void ts_push_frame(uint8_t *fr, uint32_t ret_pc, uint32_t fp, uint
 /* トラップ：命令の先頭は ip - 1（オペランドを読んでも ip を進める前に呼ぶこと） */
 #define TRAP(status) do { st = (status); goto trap; } while (0)
 
-static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
+static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret)
 {
-#ifdef TS_USE_COMPUTED_GOTO
-    static const void *const ts_dispatch[256] = {
+#ifdef PPS_USE_COMPUTED_GOTO
+    static const void *const pps_dispatch[256] = {
         [0 ... 255] = &&L_BAD,
-#define TS_X_LABEL(name, code, opd, pops, pushes) [code] = &&L_##name,
-        TS_OPCODES_CORE(TS_X_LABEL)
-#ifdef TS_ENABLE_F32
-        TS_OPCODES_F32(TS_X_LABEL)
+#define PPS_X_LABEL(name, code, opd, pops, pushes) [code] = &&L_##name,
+        PPS_OPCODES_CORE(PPS_X_LABEL)
+#ifdef PPS_ENABLE_F32
+        PPS_OPCODES_F32(PPS_X_LABEL)
 #endif
-#undef TS_X_LABEL
+#undef PPS_X_LABEL
     };
 #endif
     const uint8_t *const code = vm->code;
     uint32_t *const stack = vm->cfg.stack;
     uint8_t *const frames = vm->cfg.frames;
-    const uint8_t *fe = ts_func_entry(vm, func);
-    const uint8_t *ip = code + ts_rd32(fe);
+    const uint8_t *fe = pps_func_entry(vm, func);
+    const uint8_t *ip = code + pps_rd32(fe);
     uint32_t *fp = stack;
     uint32_t *sp = stack + fe[5];
-    uint32_t nf = 1u; /* ホストのフレーム（ts_call が積んだ） */
+    uint32_t nf = 1u; /* ホストのフレーム（pps_call が積んだ） */
     uint32_t cur = func;
     uint32_t a = 0u;
     int has_ret = 0;
-    ts_status st;
-#ifdef TS_STEP_LIMIT
+    pps_status st;
+#ifdef PPS_STEP_LIMIT
     uint32_t steps = 0u;
 #endif
 
@@ -188,7 +188,7 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
         } NEXT;
         CASE(TRAP) {
             vm->trap_arg = ip[0];
-            TRAP(TS_E_TRAP);
+            TRAP(PPS_E_TRAP);
         }
         CASE(DUP) {
             sp[0] = sp[-1];
@@ -209,19 +209,19 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
             *sp++ = 1u;
         } NEXT;
         CASE(PUSH_I8) {
-            *sp++ = ts_sext8(ip[0]);
+            *sp++ = pps_sext8(ip[0]);
             ip += 1;
         } NEXT;
         CASE(PUSH_I16) {
-            *sp++ = ts_sext16(ts_rd16(ip));
+            *sp++ = pps_sext16(pps_rd16(ip));
             ip += 2;
         } NEXT;
         CASE(PUSH_I32) {
-            *sp++ = ts_rd32(ip);
+            *sp++ = pps_rd32(ip);
             ip += 4;
         } NEXT;
         CASE(PUSH_ROM) {
-            *sp++ = TS_REF_ROM | ts_rd16(ip);
+            *sp++ = PPS_REF_ROM | pps_rd16(ip);
             ip += 2;
         } NEXT;
 
@@ -251,19 +251,19 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
             *sp++ = fp[3];
         } NEXT;
         CASE(INCL) {
-            fp[ip[0]] += (uint32_t)ts_s8(ip[1]);
+            fp[ip[0]] += (uint32_t)pps_s8(ip[1]);
             ip += 2;
         } NEXT;
         CASE(LDG) {
-            *sp++ = ts_rd32(vm->cfg.ram + (uint32_t)ts_rd16(ip) * 4u);
+            *sp++ = pps_rd32(vm->cfg.ram + (uint32_t)pps_rd16(ip) * 4u);
             ip += 2;
         } NEXT;
         CASE(STG) {
-            ts_wr32(vm->cfg.ram + (uint32_t)ts_rd16(ip) * 4u, *--sp);
+            pps_wr32(vm->cfg.ram + (uint32_t)pps_rd16(ip) * 4u, *--sp);
             ip += 2;
         } NEXT;
         CASE(GADDR) {
-            *sp++ = ts_rd16(ip);
+            *sp++ = pps_rd16(ip);
             ip += 2;
         } NEXT;
 
@@ -282,28 +282,28 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
         } NEXT;
         CASE(DIV_S) {
             if (sp[-1] == 0u) {
-                TRAP(TS_E_DIV0);
+                TRAP(PPS_E_DIV0);
             }
             sp--;
-            sp[-1] = ts_div_s(sp[-1], sp[0]);
+            sp[-1] = pps_div_s(sp[-1], sp[0]);
         } NEXT;
         CASE(DIV_U) {
             if (sp[-1] == 0u) {
-                TRAP(TS_E_DIV0);
+                TRAP(PPS_E_DIV0);
             }
             sp--;
             sp[-1] /= sp[0];
         } NEXT;
         CASE(REM_S) {
             if (sp[-1] == 0u) {
-                TRAP(TS_E_DIV0);
+                TRAP(PPS_E_DIV0);
             }
             sp--;
-            sp[-1] = ts_rem_s(sp[-1], sp[0]);
+            sp[-1] = pps_rem_s(sp[-1], sp[0]);
         } NEXT;
         CASE(REM_U) {
             if (sp[-1] == 0u) {
-                TRAP(TS_E_DIV0);
+                TRAP(PPS_E_DIV0);
             }
             sp--;
             sp[-1] %= sp[0];
@@ -332,14 +332,14 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
         } NEXT;
         CASE(SHR_S) {
             sp--;
-            sp[-1] = ts_sar(sp[-1], sp[0]);
+            sp[-1] = pps_sar(sp[-1], sp[0]);
         } NEXT;
         CASE(SHR_U) {
             sp--;
             sp[-1] >>= (sp[0] & 31u);
         } NEXT;
         CASE(ADDI8) {
-            sp[-1] += (uint32_t)ts_s8(ip[0]);
+            sp[-1] += (uint32_t)pps_s8(ip[0]);
             ip += 1;
         } NEXT;
 
@@ -354,19 +354,19 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
         } NEXT;
         CASE(LT_S) {
             sp--;
-            sp[-1] = TS_SLT(sp[-1], sp[0]);
+            sp[-1] = PPS_SLT(sp[-1], sp[0]);
         } NEXT;
         CASE(LE_S) {
             sp--;
-            sp[-1] = !TS_SLT(sp[0], sp[-1]);
+            sp[-1] = !PPS_SLT(sp[0], sp[-1]);
         } NEXT;
         CASE(GT_S) {
             sp--;
-            sp[-1] = TS_SLT(sp[0], sp[-1]);
+            sp[-1] = PPS_SLT(sp[0], sp[-1]);
         } NEXT;
         CASE(GE_S) {
             sp--;
-            sp[-1] = !TS_SLT(sp[-1], sp[0]);
+            sp[-1] = !PPS_SLT(sp[-1], sp[0]);
         } NEXT;
         CASE(LT_U) {
             sp--;
@@ -388,13 +388,13 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
             sp[-1] = sp[-1] == 0u;
         } NEXT;
         CASE(SEXT8) {
-            sp[-1] = ts_sext8(sp[-1]);
+            sp[-1] = pps_sext8(sp[-1]);
         } NEXT;
         CASE(ZEXT8) {
             sp[-1] &= 0xFFu;
         } NEXT;
         CASE(SEXT16) {
-            sp[-1] = ts_sext16(sp[-1]);
+            sp[-1] = pps_sext16(sp[-1]);
         } NEXT;
         CASE(ZEXT16) {
             sp[-1] &= 0xFFFFu;
@@ -402,39 +402,39 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
 
         /* ---- 0x40 制御 ---- */
         CASE(JMP) {
-            ip += 2 + ts_s16(ts_rd16(ip));
+            ip += 2 + pps_s16(pps_rd16(ip));
         } NEXT;
         CASE(JZ) {
-            ip += 2 + (*--sp == 0u ? ts_s16(ts_rd16(ip)) : 0);
+            ip += 2 + (*--sp == 0u ? pps_s16(pps_rd16(ip)) : 0);
         } NEXT;
         CASE(JNZ) {
-            ip += 2 + (*--sp != 0u ? ts_s16(ts_rd16(ip)) : 0);
+            ip += 2 + (*--sp != 0u ? pps_s16(pps_rd16(ip)) : 0);
         } NEXT;
         CASE(JMP_S) {
-            ip += 1 + ts_s8(ip[0]);
+            ip += 1 + pps_s8(ip[0]);
         } NEXT;
         CASE(JZ_S) {
-            ip += 1 + (*--sp == 0u ? ts_s8(ip[0]) : 0);
+            ip += 1 + (*--sp == 0u ? pps_s8(ip[0]) : 0);
         } NEXT;
         CASE(JNZ_S) {
-            ip += 1 + (*--sp != 0u ? ts_s8(ip[0]) : 0);
+            ip += 1 + (*--sp != 0u ? pps_s8(ip[0]) : 0);
         } NEXT;
         CASE(TSWITCH) {
             uint32_t n = ip[0];
             const uint8_t *end = ip + 3u + 2u * n;
             a = *--sp;
-            ip = end + ts_s16(ts_rd16(a < n ? ip + 3u + 2u * a : ip + 1));
+            ip = end + pps_s16(pps_rd16(a < n ? ip + 3u + 2u * a : ip + 1));
         } NEXT;
         CASE(CALL) {
-            uint32_t callee = ts_rd16(ip);
-            const uint8_t *g = ts_func_entry(vm, callee);
+            uint32_t callee = pps_rd16(ip);
+            const uint8_t *g = pps_func_entry(vm, callee);
             uint32_t used = (uint32_t)(sp - stack);
             uint32_t extra = (uint32_t)g[5] - g[4]; /* 引数以外のローカル */
             if (nf >= vm->cfg.max_frames ||
                 extra + g[6] > (uint32_t)vm->cfg.stack_cells - used) {
-                TRAP(TS_E_STACK);
+                TRAP(PPS_E_STACK);
             }
-            ts_push_frame(frames + nf * TS_FRAME_SIZE, (uint32_t)(ip + 2 - code),
+            pps_push_frame(frames + nf * PPS_FRAME_SIZE, (uint32_t)(ip + 2 - code),
                           (uint32_t)(fp - stack), cur);
             nf++;
             fp = sp - g[4];
@@ -442,16 +442,16 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
                 *sp++ = 0u;
             }
             cur = callee;
-            ip = code + ts_rd32(g);
+            ip = code + pps_rd32(g);
         } NEXT;
         CASE(CALLN) {
-            const uint8_t *ne = vm->ntab + (uint32_t)ip[0] * TS_ENTRY_SIZE;
+            const uint8_t *ne = vm->ntab + (uint32_t)ip[0] * PPS_ENTRY_SIZE;
             uint32_t r = 0u;
             sp -= ne[4];
-            vm->state |= TS_ST_IN_NATIVE;
+            vm->state |= PPS_ST_IN_NATIVE;
             st = vm->cfg.native_slots[ip[0]](vm, sp, &r);
-            vm->state &= (uint8_t)~TS_ST_IN_NATIVE;
-            if (st != TS_OK) {
+            vm->state &= (uint8_t)~PPS_ST_IN_NATIVE;
+            if (st != PPS_OK) {
                 TRAP(st);
             }
             if (ne[5] != 0u) {
@@ -471,88 +471,88 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
 
         /* ---- 0x50 メモリ ---- */
         CASE(LD8_U) {
-            const uint8_t *p = ts_mem_r(vm, sp[-1], ip[0], 1u);
+            const uint8_t *p = pps_mem_r(vm, sp[-1], ip[0], 1u);
             if (p == NULL) {
-                TRAP(TS_E_MEM);
+                TRAP(PPS_E_MEM);
             }
             sp[-1] = p[0];
             ip += 1;
         } NEXT;
         CASE(LD8_S) {
-            const uint8_t *p = ts_mem_r(vm, sp[-1], ip[0], 1u);
+            const uint8_t *p = pps_mem_r(vm, sp[-1], ip[0], 1u);
             if (p == NULL) {
-                TRAP(TS_E_MEM);
+                TRAP(PPS_E_MEM);
             }
-            sp[-1] = ts_sext8(p[0]);
+            sp[-1] = pps_sext8(p[0]);
             ip += 1;
         } NEXT;
         CASE(LD16_U) {
-            const uint8_t *p = ts_mem_r(vm, sp[-1], ip[0], 2u);
+            const uint8_t *p = pps_mem_r(vm, sp[-1], ip[0], 2u);
             if (p == NULL) {
-                TRAP(TS_E_MEM);
+                TRAP(PPS_E_MEM);
             }
-            sp[-1] = ts_rd16(p);
+            sp[-1] = pps_rd16(p);
             ip += 1;
         } NEXT;
         CASE(LD16_S) {
-            const uint8_t *p = ts_mem_r(vm, sp[-1], ip[0], 2u);
+            const uint8_t *p = pps_mem_r(vm, sp[-1], ip[0], 2u);
             if (p == NULL) {
-                TRAP(TS_E_MEM);
+                TRAP(PPS_E_MEM);
             }
-            sp[-1] = ts_sext16(ts_rd16(p));
+            sp[-1] = pps_sext16(pps_rd16(p));
             ip += 1;
         } NEXT;
         CASE(LD32) {
-            const uint8_t *p = ts_mem_r(vm, sp[-1], ip[0], 4u);
+            const uint8_t *p = pps_mem_r(vm, sp[-1], ip[0], 4u);
             if (p == NULL) {
-                TRAP(TS_E_MEM);
+                TRAP(PPS_E_MEM);
             }
-            sp[-1] = ts_rd32(p);
+            sp[-1] = pps_rd32(p);
             ip += 1;
         } NEXT;
         CASE(ST8) {
-            uint8_t *p = ts_mem_w(vm, sp[-2], ip[0], 1u);
+            uint8_t *p = pps_mem_w(vm, sp[-2], ip[0], 1u);
             if (p == NULL) {
-                TRAP(TS_E_MEM);
+                TRAP(PPS_E_MEM);
             }
             p[0] = (uint8_t)sp[-1];
             sp -= 2;
             ip += 1;
         } NEXT;
         CASE(ST16) {
-            uint8_t *p = ts_mem_w(vm, sp[-2], ip[0], 2u);
+            uint8_t *p = pps_mem_w(vm, sp[-2], ip[0], 2u);
             if (p == NULL) {
-                TRAP(TS_E_MEM);
+                TRAP(PPS_E_MEM);
             }
-            ts_wr16(p, sp[-1]);
+            pps_wr16(p, sp[-1]);
             sp -= 2;
             ip += 1;
         } NEXT;
         CASE(ST32) {
-            uint8_t *p = ts_mem_w(vm, sp[-2], ip[0], 4u);
+            uint8_t *p = pps_mem_w(vm, sp[-2], ip[0], 4u);
             if (p == NULL) {
-                TRAP(TS_E_MEM);
+                TRAP(PPS_E_MEM);
             }
-            ts_wr32(p, sp[-1]);
+            pps_wr32(p, sp[-1]);
             sp -= 2;
             ip += 1;
         } NEXT;
         CASE(IDX) {
             sp--;
-            sp[-1] += sp[0] * ts_rd16(ip);
+            sp[-1] += sp[0] * pps_rd16(ip);
             ip += 2;
         } NEXT;
         CASE(BCHK) {
-            if (sp[-1] >= ts_rd16(ip)) {
-                TRAP(TS_E_BOUNDS);
+            if (sp[-1] >= pps_rd16(ip)) {
+                TRAP(PPS_E_BOUNDS);
             }
             ip += 2;
         } NEXT;
         CASE(ALLOC) {
-            uint32_t n = ts_align4(ts_rd16(ip));
+            uint32_t n = pps_align4(pps_rd16(ip));
             uint32_t top = vm->arena_top;
             if (n > vm->cfg.ram_size - top) {
-                TRAP(TS_E_OOM);
+                TRAP(PPS_E_OOM);
             }
             if (n != 0u) {
                 memset(vm->cfg.ram + top, 0, n);
@@ -562,11 +562,11 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
             ip += 2;
         } NEXT;
         CASE(MCOPY) {
-            uint32_t n = ts_rd16(ip);
-            const uint8_t *s = ts_mem_r(vm, sp[-1], 0u, n);
-            uint8_t *d = ts_mem_w(vm, sp[-2], 0u, n);
+            uint32_t n = pps_rd16(ip);
+            const uint8_t *s = pps_mem_r(vm, sp[-1], 0u, n);
+            uint8_t *d = pps_mem_w(vm, sp[-2], 0u, n);
             if (s == NULL || d == NULL) {
-                TRAP(TS_E_MEM);
+                TRAP(PPS_E_MEM);
             }
             if (n != 0u) {
                 memmove(d, s, n);
@@ -575,78 +575,78 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
             ip += 2;
         } NEXT;
 
-#ifdef TS_ENABLE_F32
+#ifdef PPS_ENABLE_F32
         /* ---- 0x60 f32 ---- */
         CASE(FADD) {
             sp--;
-            sp[-1] = ts_f2u(ts_u2f(sp[-1]) + ts_u2f(sp[0]));
+            sp[-1] = pps_f2u(pps_u2f(sp[-1]) + pps_u2f(sp[0]));
         } NEXT;
         CASE(FSUB) {
             sp--;
-            sp[-1] = ts_f2u(ts_u2f(sp[-1]) - ts_u2f(sp[0]));
+            sp[-1] = pps_f2u(pps_u2f(sp[-1]) - pps_u2f(sp[0]));
         } NEXT;
         CASE(FMUL) {
             sp--;
-            sp[-1] = ts_f2u(ts_u2f(sp[-1]) * ts_u2f(sp[0]));
+            sp[-1] = pps_f2u(pps_u2f(sp[-1]) * pps_u2f(sp[0]));
         } NEXT;
         CASE(FDIV) {
             sp--;
-            sp[-1] = ts_f2u(ts_u2f(sp[-1]) / ts_u2f(sp[0]));
+            sp[-1] = pps_f2u(pps_u2f(sp[-1]) / pps_u2f(sp[0]));
         } NEXT;
         CASE(FNEG) {
             sp[-1] ^= 0x80000000u;
         } NEXT;
         CASE(FEQ) {
             sp--;
-            sp[-1] = ts_u2f(sp[-1]) == ts_u2f(sp[0]);
+            sp[-1] = pps_u2f(sp[-1]) == pps_u2f(sp[0]);
         } NEXT;
         CASE(FLT) {
             sp--;
-            sp[-1] = ts_u2f(sp[-1]) < ts_u2f(sp[0]);
+            sp[-1] = pps_u2f(sp[-1]) < pps_u2f(sp[0]);
         } NEXT;
         CASE(FLE) {
             sp--;
-            sp[-1] = ts_u2f(sp[-1]) <= ts_u2f(sp[0]);
+            sp[-1] = pps_u2f(sp[-1]) <= pps_u2f(sp[0]);
         } NEXT;
         CASE(I2F) {
-            sp[-1] = ts_f2u(ts_i2f(sp[-1]));
+            sp[-1] = pps_f2u(pps_i2f(sp[-1]));
         } NEXT;
         CASE(F2I) {
-            sp[-1] = ts_f2i(ts_u2f(sp[-1]));
+            sp[-1] = pps_f2i(pps_u2f(sp[-1]));
         } NEXT;
 #endif
 
         DISPATCH_END
 
-#ifdef TS_USE_COMPUTED_GOTO
+#ifdef PPS_USE_COMPUTED_GOTO
     L_BAD:
 #else
     bad_op:
 #endif
         /* 未定義 opcode。検証済みのモジュールでは起きない。 */
-        TRAP(TS_E_BADMOD);
+        TRAP(PPS_E_BADMOD);
 
     do_ret:
         /* RET/RET1：作業値とローカルを捨て、呼び出し元に戻る */
         sp = fp;
         nf--;
         {
-            const uint8_t *fr = frames + nf * TS_FRAME_SIZE;
-            uint32_t rp = ts_rd32(fr);
-            if (rp == TS_HOST_RET) {
+            const uint8_t *fr = frames + nf * PPS_FRAME_SIZE;
+            uint32_t rp = pps_rd32(fr);
+            if (rp == PPS_HOST_RET) {
                 if (has_ret && ret != NULL) {
                     *ret = a;
                 }
                 vm->sp = 0u;
                 vm->n_frames = 0u;
-                return TS_OK;
+                return PPS_OK;
             }
             if (has_ret) {
                 *sp++ = a;
             }
             ip = code + rp;
-            fp = stack + ts_rd16(fr + 4);
-            cur = ts_rd16(fr + 6);
+            fp = stack + pps_rd16(fr + 4);
+            cur = pps_rd16(fr + 6);
         }
         NEXT;
 
@@ -658,24 +658,24 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
     }
 }
 
-ts_status ts_call(ts_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_args, uint32_t *ret)
+pps_status pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_args, uint32_t *ret)
 {
     const uint8_t *f;
     uint32_t i;
 
-    if ((vm->state & TS_ST_LOADED) == 0u || (vm->state & TS_ST_IN_NATIVE) != 0u ||
+    if ((vm->state & PPS_ST_LOADED) == 0u || (vm->state & PPS_ST_IN_NATIVE) != 0u ||
         func >= vm->n_funcs) {
-        return TS_E_BADMOD;
+        return PPS_E_BADMOD;
     }
-    f = ts_func_entry(vm, func);
+    f = pps_func_entry(vm, func);
     if (f[4] != n_args || (n_args != 0u && args == NULL)) {
-        return TS_E_BADMOD;
+        return PPS_E_BADMOD;
     }
     vm->sp = 0u;
     vm->n_frames = 0u;
     if ((uint32_t)f[5] + f[6] > vm->cfg.stack_cells) {
-        vm->trap_pc = ts_rd32(f);
-        return TS_E_STACK;
+        vm->trap_pc = pps_rd32(f);
+        return PPS_E_STACK;
     }
     for (i = 0; i < n_args; i++) {
         vm->cfg.stack[i] = args[i];
@@ -683,6 +683,6 @@ ts_status ts_call(ts_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_args
     for (; i < f[5]; i++) {
         vm->cfg.stack[i] = 0u;
     }
-    ts_push_frame(vm->cfg.frames, TS_HOST_RET, 0u, func);
-    return ts_run(vm, func, ret);
+    pps_push_frame(vm->cfg.frames, PPS_HOST_RET, 0u, func);
+    return pps_run(vm, func, ret);
 }

@@ -1,4 +1,4 @@
-//! tsasm：テキストのアセンブリ（.tsa）から .tsb モジュールを作る。構文は tools/README.md を参照。
+//! ppsasm：テキストのアセンブリ（.ppsa）から .ppb モジュールを作る。構文は tools/README.md を参照。
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;

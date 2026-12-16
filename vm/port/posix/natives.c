@@ -9,7 +9,7 @@
 
 #include "natives.h"
 
-static ts_status n_print_i32(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_print_i32(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
     (void)ret;
@@ -19,50 +19,50 @@ static ts_status n_print_i32(ts_vm *vm, const uint32_t *args, uint32_t *ret)
     } else {
         printf("%" PRIu32 "\n", args[0]);
     }
-    return TS_OK;
+    return PPS_OK;
 }
 
-static ts_status n_print_u32(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_print_u32(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
     (void)ret;
     printf("%" PRIu32 "\n", args[0]);
-    return TS_OK;
+    return PPS_OK;
 }
 
-static ts_status n_print_str(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_print_str(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     uint16_t len;
-    const char *s = ts_rom_str(vm, args[0], &len);
+    const char *s = pps_rom_str(vm, args[0], &len);
     (void)ret;
     if (s == NULL) {
-        return TS_E_MEM;
+        return PPS_E_MEM;
     }
     fwrite(s, 1, len, stdout);
     fputc('\n', stdout);
-    return TS_OK;
+    return PPS_OK;
 }
 
-static ts_status n_assert(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_assert(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
     (void)ret;
     if (args[0] == 0u) {
         fflush(stdout);
         fprintf(stderr, "assertion failed\n");
-        return TS_E_TRAP;
+        return PPS_E_TRAP;
     }
-    return TS_OK;
+    return PPS_OK;
 }
 
-static ts_status n_test_add(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_test_add(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
     *ret = args[0] + args[1];
-    return TS_OK;
+    return PPS_OK;
 }
 
-static ts_native_def natives[] = {
+static pps_native_def natives[] = {
     { "print_i32", 0, 1, 0, n_print_i32 },
     { "print_u32", 0, 1, 0, n_print_u32 },
     { "print_str", 0, 1, 0, n_print_str },
@@ -70,11 +70,11 @@ static ts_native_def natives[] = {
     { "test_add",  0, 2, 1, n_test_add  },
 };
 
-const ts_native_def *ts_posix_natives(uint16_t *n)
+const pps_native_def *pps_posix_natives(uint16_t *n)
 {
     size_t i;
     for (i = 0; i < sizeof(natives) / sizeof(natives[0]); i++) {
-        natives[i].name_hash = ts_fnv1a(natives[i].name);
+        natives[i].name_hash = pps_fnv1a(natives[i].name);
     }
     *n = (uint16_t)(sizeof(natives) / sizeof(natives[0]));
     return natives;

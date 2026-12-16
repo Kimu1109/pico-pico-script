@@ -1,10 +1,10 @@
 /*
- * ts_run — PC 上で .tsb を実行するテスト用ホスト
+ * pps_run — PC 上で .ppb を実行するテスト用ホスト
  *
- *   ts_run [options] <module.tsb> [export]     export を省略すると "main" を呼ぶ
+ *   pps_run [options] <module.ppb> [export]     export を省略すると "main" を呼ぶ
  *     --ram N          RAM 領域を N バイトにする（既定 64KB、最大も 64KB）
  *     --verify-buf N   検証用の作業領域を N バイトにする（既定 64KB、最大も 64KB）
- *   ts_run --features                VM のビルド構成を表示する（例："f32 vm"）
+ *   pps_run --features                VM のビルド構成を表示する（例："f32 vm"）
  *
  * 終了コード：0 = 正常終了、1 = ロード失敗またはトラップ、2 = 使い方の誤り・入出力エラー
  */
@@ -14,7 +14,7 @@
 #include <string.h>
 
 #include "natives.h"
-#include "ts_vm.h"
+#include "pps_vm.h"
 
 #define STACK_CELLS  1024u
 #define MAX_FRAMES   64u
@@ -23,23 +23,23 @@
 #define VERIFY_BUF   (64u * 1024u)
 
 static uint32_t     stack[STACK_CELLS];
-static uint8_t      frames[MAX_FRAMES * TS_FRAME_SIZE];
+static uint8_t      frames[MAX_FRAMES * PPS_FRAME_SIZE];
 static uint8_t      ram[RAM_SIZE];
-static ts_native_fn slots[MAX_SLOTS];
+static pps_native_fn slots[MAX_SLOTS];
 static uint8_t      verify_buf[VERIFY_BUF];
-static ts_vm        vm;
+static pps_vm        vm;
 
-static const char *status_name(ts_status s)
+static const char *status_name(pps_status s)
 {
     switch (s) {
-    case TS_OK:       return "OK";
-    case TS_E_TRAP:   return "TRAP";
-    case TS_E_DIV0:   return "DIV0";
-    case TS_E_MEM:    return "MEM";
-    case TS_E_BOUNDS: return "BOUNDS";
-    case TS_E_OOM:    return "OOM";
-    case TS_E_STACK:  return "STACK";
-    case TS_E_BADMOD: return "BADMOD";
+    case PPS_OK:       return "OK";
+    case PPS_E_TRAP:   return "TRAP";
+    case PPS_E_DIV0:   return "DIV0";
+    case PPS_E_MEM:    return "MEM";
+    case PPS_E_BOUNDS: return "BOUNDS";
+    case PPS_E_OOM:    return "OOM";
+    case PPS_E_STACK:  return "STACK";
+    case PPS_E_BADMOD: return "BADMOD";
     }
     return "?";
 }
@@ -88,8 +88,8 @@ static int parse_size(const char *s, uint32_t max, uint32_t *out)
 
 int main(int argc, char **argv)
 {
-    ts_config cfg;
-    ts_status st;
+    pps_config cfg;
+    pps_status st;
     uint8_t *mod;
     uint32_t size = 0;
     const char *entry = "main";
@@ -100,10 +100,10 @@ int main(int argc, char **argv)
     int i = 1;
 
     if (argc == 2 && strcmp(argv[1], "--features") == 0) {
-#ifdef TS_ENABLE_F32
+#ifdef PPS_ENABLE_F32
         fputs("f32 ", stdout);
 #endif
-#ifdef TS_TRUSTED_BYTECODE
+#ifdef PPS_TRUSTED_BYTECODE
         fputs("trusted ", stdout);
 #endif
         fputs("vm\n", stdout);
@@ -124,7 +124,7 @@ int main(int argc, char **argv)
         }
     }
     if (argc - i < 1 || argc - i > 2) {
-        fprintf(stderr, "usage: %s [--ram N] [--verify-buf N] <module.tsb> [export]\n", argv[0]);
+        fprintf(stderr, "usage: %s [--ram N] [--verify-buf N] <module.ppb> [export]\n", argv[0]);
         return 2;
     }
     if (argc - i == 2) {
@@ -140,33 +140,33 @@ int main(int argc, char **argv)
     cfg.stack = stack;               cfg.stack_cells = STACK_CELLS;
     cfg.frames = frames;             cfg.max_frames = MAX_FRAMES;
     cfg.ram = ram;                   cfg.ram_size = ram_size;
-    cfg.natives = ts_posix_natives(&cfg.n_natives);
+    cfg.natives = pps_posix_natives(&cfg.n_natives);
     cfg.native_slots = slots;        cfg.max_slots = MAX_SLOTS;
     cfg.verify_buf = verify_buf;     cfg.verify_buf_size = verify_size;
 
-    st = ts_vm_init(&vm, &cfg);
-    if (st == TS_OK) {
-        st = ts_load(&vm, mod, size);
+    st = pps_vm_init(&vm, &cfg);
+    if (st == PPS_OK) {
+        st = pps_load(&vm, mod, size);
     }
-    if (st != TS_OK) {
+    if (st != PPS_OK) {
         fflush(stdout);
-        fprintf(stderr, "load failed: %s (pc=%" PRIu32 ")\n", status_name(st), ts_trap_pc(&vm));
+        fprintf(stderr, "load failed: %s (pc=%" PRIu32 ")\n", status_name(st), pps_trap_pc(&vm));
         free(mod);
         return 1;
     }
 
-    func = ts_find_export(&vm, entry);
+    func = pps_find_export(&vm, entry);
     if (func < 0) {
         fprintf(stderr, "export not found: %s\n", entry);
         free(mod);
         return 1;
     }
-    st = ts_call(&vm, (uint16_t)func, NULL, 0, &ret);
+    st = pps_call(&vm, (uint16_t)func, NULL, 0, &ret);
     fflush(stdout);
-    if (st != TS_OK) {
-        fprintf(stderr, "trap: %s at pc=%" PRIu32, status_name(st), ts_trap_pc(&vm));
-        if (st == TS_E_TRAP) {
-            fprintf(stderr, " arg=%u", (unsigned)ts_trap_arg(&vm));
+    if (st != PPS_OK) {
+        fprintf(stderr, "trap: %s at pc=%" PRIu32, status_name(st), pps_trap_pc(&vm));
+        if (st == PPS_E_TRAP) {
+            fprintf(stderr, " arg=%u", (unsigned)pps_trap_arg(&vm));
         }
         fputc('\n', stderr);
         free(mod);

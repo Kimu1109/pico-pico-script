@@ -1,4 +1,4 @@
-//! tsdis：.tsb を人が読める形に戻す（コンパイラの --disasm とゴールデンテストでも使う）
+//! ppsdis：.ppb を人が読める形に戻す（コンパイラの --disasm とゴールデンテストでも使う）
 
 use std::collections::HashMap;
 use std::fmt::Write;

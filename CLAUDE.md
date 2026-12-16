@@ -1,41 +1,41 @@
 # CLAUDE.md
 
-マイコン向けの軽量スクリプト言語（仮称 tinyscript）のリポジトリです。PCでコンパイルし、マイコン上の小さなスタックVMで実行します。
+マイコン向けの軽量スクリプト言語 pico-pico-script のリポジトリです。PCでコンパイルし、マイコン上の小さなスタックVMで実行します。
 
 ## 最初に読むもの
 
 1. `docs/DESIGN.md` — 目標、言語仕様、API、実装フェーズ
 2. `spec/bytecode.md` — バイトコードとモジュール形式の仕様
-3. `vm/include/ts_opcodes.h` — opcode 定義（X-macro）
+3. `vm/include/pps_opcodes.h` — opcode 定義（X-macro）
 
 ## 守ること
 
 - **仕様が正です。** 実装の都合で仕様と違う動作にしたくなったら、先に `spec/bytecode.md` か `docs/DESIGN.md` を直す変更を提案し、ユーザーの了承を得てからコードを書いてください。
-- **opcode を増やす・番号を変えるときは**、`ts_opcodes.h` と `spec/bytecode.md` を同じコミットで直してください。opcode の表を手で別に書かないこと（逆アセンブラやコンパイラの表も X-macro から生成する）。
+- **opcode を増やす・番号を変えるときは**、`pps_opcodes.h` と `spec/bytecode.md` を同じコミットで直してください。opcode の表を手で別に書かないこと（逆アセンブラやコンパイラの表も X-macro から生成する）。
 - **VM（`vm/`）の制約**：C99、`malloc`/`printf` 禁止、未定義動作を書かない、`-Wall -Wextra -Wpedantic -Werror` で通すこと（詳細は DESIGN.md §7）。
-- **DESIGN.md §9 の未決事項**（言語名など）は、勝手に決めずにユーザーに確認してください。コンパイラの実装言語は Rust に決定済みです。
-- **フェーズ順に進めてください**（DESIGN.md §8）。各フェーズの完了条件を満たしてから次へ進みます。VM のテストは、コンパイラを待たずに `tsasm` で書いたアセンブリで行います。
+- **DESIGN.md §9 の未決事項**は、勝手に決めずにユーザーに確認してください。コンパイラの実装言語（Rust）と言語名（pico-pico-script）は決定済みです。
+- **フェーズ順に進めてください**（DESIGN.md §8）。各フェーズの完了条件を満たしてから次へ進みます。VM のテストは、コンパイラを待たずに `ppsasm` で書いたアセンブリで行います。
 - テストを通すために仕様の意味を変えたり、テストを削ったりしないこと。仕様が間違っていると思ったら、そう報告してください。
 - Flash・RAM の使用量は目標値（DESIGN.md §1）に影響するので、大きな変更の後は posix ビルドのサイズ（`size` コマンド）を確認し、増え方が大きければ報告してください。
 
 ## コマンド
 
-VM（C）とそのテスト。`ctest` は Rust のツールも cargo でビルドし、`tests/vm/*.tsa` を実行します：
+VM（C）とそのテスト。`ctest` は Rust のツールも cargo でビルドし、`tests/vm/*.ppsa` を実行します：
 
 ```sh
-cmake -S . -B build -DTS_ENABLE_F32=ON
+cmake -S . -B build -DPPS_ENABLE_F32=ON
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-CMake のオプション：`TS_ENABLE_F32`（既定 ON）、`TS_USE_COMPUTED_GOTO`（既定 ON、GCC/Clang のみ）、`TS_TRUSTED_BYTECODE`（既定 OFF）、`TS_SANITIZE`（ASan＋UBSan、既定 OFF）、`TS_BUILD_TOOLS`（Rust のツールと VM テスト、既定 ON）。
+CMake のオプション：`PPS_ENABLE_F32`（既定 ON）、`PPS_USE_COMPUTED_GOTO`（既定 ON、GCC/Clang のみ）、`PPS_TRUSTED_BYTECODE`（既定 OFF）、`PPS_SANITIZE`（ASan＋UBSan、既定 OFF）、`PPS_BUILD_TOOLS`（Rust のツールと VM テスト、既定 ON）。
 
 Rust（ルートの Cargo workspace：`tools/` と `compiler/`）：
 
 ```sh
 cargo build && cargo test
-cargo run -q -p tstools --bin tsasm -- in.tsa -o out.tsb
-cargo run -q -p tstools --bin tsdis -- out.tsb
+cargo run -q -p ppstools --bin ppsasm -- in.ppsa -o out.ppb
+cargo run -q -p ppstools --bin ppsdis -- out.ppb
 ```
 
 アセンブリの構文と VM テストの書き方は `tools/README.md` にあります。
@@ -43,7 +43,7 @@ cargo run -q -p tstools --bin tsdis -- out.tsb
 ファジング（clang と libFuzzer が必要。詳しくは `tests/fuzz/README.md`）：
 
 ```sh
-cmake -S . -B build-fuzz -DCMAKE_C_COMPILER=clang -DTS_FUZZ=ON
+cmake -S . -B build-fuzz -DCMAKE_C_COMPILER=clang -DPPS_FUZZ=ON
 cmake --build build-fuzz --target fuzz_load
 build-fuzz/tests/fuzz_load -max_total_time=60 tests/fuzz/corpus
 ```

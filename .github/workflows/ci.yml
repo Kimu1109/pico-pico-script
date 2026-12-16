@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
 
-# VM のテスト（ctest）は Rust のツール（tsasm/tstest）を cargo でビルドして使う。
+# VM のテスト（ctest）は Rust のツール（ppsasm/ppstest）を cargo でビルドして使う。
 # ubuntu-latest には Rust が入っている。
 
 jobs:
@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: configure
-        run: cmake -S . -B build -DCMAKE_C_COMPILER=${{ matrix.cc }} -DTS_ENABLE_F32=${{ matrix.f32 }} -DTS_USE_COMPUTED_GOTO=${{ matrix.goto }}
+        run: cmake -S . -B build -DCMAKE_C_COMPILER=${{ matrix.cc }} -DPPS_ENABLE_F32=${{ matrix.f32 }} -DPPS_USE_COMPUTED_GOTO=${{ matrix.goto }}
       - name: build
         run: cmake --build build
       - name: test
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DTS_SANITIZE=ON
+      - run: cmake -S . -B build -DPPS_SANITIZE=ON
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
 
@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DTS_TRUSTED_BYTECODE=ON
+      - run: cmake -S . -B build -DPPS_TRUSTED_BYTECODE=ON
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
 
@@ -63,7 +63,7 @@ jobs:
           v=$(clang -dumpversion | cut -d. -f1)
           echo "clang $v"
           sudo apt-get update -qq && sudo apt-get install -y -qq libclang-rt-$v-dev
-      - run: cmake -S . -B build -DCMAKE_C_COMPILER=clang -DTS_FUZZ=ON -DTS_BUILD_TOOLS=OFF
+      - run: cmake -S . -B build -DCMAKE_C_COMPILER=clang -DPPS_FUZZ=ON -DPPS_BUILD_TOOLS=OFF
       - run: cmake --build build --target fuzz_load
       - name: fuzz for 5 minutes
         run: |

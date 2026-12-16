@@ -1,7 +1,7 @@
 /*
  * verify.c — ロード時検証（spec/bytecode.md §6 の手順5・6）
  *
- * TS_TRUSTED_BYTECODE を定義すると、この検証は省かれる。
+ * PPS_TRUSTED_BYTECODE を定義すると、この検証は省かれる。
  *
  * 関数ごとに、作業配列 verify_buf（関数のコード長と同じバイト数）を使って 3 回走査する。
  *   走査1：先頭から命令をデコードし、opcode・オペランドの長さと範囲を確かめ、命令の先頭に印を付ける。
@@ -13,37 +13,37 @@
  */
 #include <string.h>
 
-#include "ts_internal.h"
+#include "pps_internal.h"
 
-#ifndef TS_TRUSTED_BYTECODE
+#ifndef PPS_TRUSTED_BYTECODE
 
 /*
- * opcode ごとの情報（ts_opcodes.h の X-macro から生成）。1 バイトに詰める：
+ * opcode ごとの情報（pps_opcodes.h の X-macro から生成）。1 バイトに詰める：
  *   bit7-4：オペランドの種類 + 1（0 は未定義の opcode）
  *   bit3-2：pops（CALL/CALLN の -1 は 3 になるが、opcode で別に扱う）
  *   bit1-0：pushes
  */
-#define TS_OPINFO_TABLE_SIZE 0x70u
-#define TS_X_INFO(name, code, opd, pops, pushes) \
+#define PPS_OPINFO_TABLE_SIZE 0x70u
+#define PPS_X_INFO(name, code, opd, pops, pushes) \
     [code] = (uint8_t)((((unsigned)(opd) + 1u) << 4) | (((unsigned)(pops) & 3u) << 2) | ((unsigned)(pushes) & 3u)),
-static const uint8_t ts_opinfo[TS_OPINFO_TABLE_SIZE] = {
-    TS_OPCODES_ALL(TS_X_INFO)
+static const uint8_t pps_opinfo[PPS_OPINFO_TABLE_SIZE] = {
+    PPS_OPCODES_ALL(PPS_X_INFO)
 };
-#undef TS_X_INFO
+#undef PPS_X_INFO
 
-#define OI_KIND(i)   ((ts_operand_kind)(((i) >> 4) - 1u))
+#define OI_KIND(i)   ((pps_operand_kind)(((i) >> 4) - 1u))
 #define OI_POPS(i)   (((uint32_t)(i) >> 2) & 3u)
 #define OI_PUSHES(i) ((uint32_t)(i) & 3u)
 
-#define TS_MAX_VERIFIED_STACK 254u
+#define PPS_MAX_VERIFIED_STACK 254u
 
 /* 関数のコード範囲の終わり：code_off が次に大きい関数の手前、なければ code_size */
-static uint32_t func_end(const ts_vm *vm, uint32_t start)
+static uint32_t func_end(const pps_vm *vm, uint32_t start)
 {
     uint32_t end = vm->code_size;
     uint32_t i;
     for (i = 0; i < vm->n_funcs; i++) {
-        uint32_t o = ts_rd32(ts_func_entry(vm, i));
+        uint32_t o = pps_rd32(pps_func_entry(vm, i));
         if (o > start && o < end) {
             end = o;
         }
@@ -59,25 +59,25 @@ static int32_t rel8_at(const uint8_t *p)
 
 static int32_t rel16_at(const uint8_t *p)
 {
-    uint32_t v = ts_rd16(p);
+    uint32_t v = pps_rd16(p);
     return (int32_t)v - (int32_t)((v & 0x8000u) << 1);
 }
 
 /* 命令の長さ（オペランドを含む）。c は関数のコードの先頭、len は関数の長さ、pc は命令の位置。
    未定義の opcode か、オペランドが関数の範囲をはみ出すなら 0。 */
-static uint32_t instr_len(const ts_vm *vm, const uint8_t *c, uint32_t len, uint32_t pc)
+static uint32_t instr_len(const pps_vm *vm, const uint8_t *c, uint32_t len, uint32_t pc)
 {
     uint8_t op = c[pc];
     uint8_t info;
     uint32_t n;
 
-    if (op >= TS_OPINFO_TABLE_SIZE || (info = ts_opinfo[op]) == 0u) {
+    if (op >= PPS_OPINFO_TABLE_SIZE || (info = pps_opinfo[op]) == 0u) {
         return 0u;
     }
     if (op >= 0x60u) {
         /* f32 命令は、VM が対応していて、モジュールの flags bit0 が立っているときだけ */
-#ifdef TS_ENABLE_F32
-        if ((ts_rd16(vm->mod + 6) & TS_FLAG_F32) == 0u) {
+#ifdef PPS_ENABLE_F32
+        if ((pps_rd16(vm->mod + 6) & PPS_FLAG_F32) == 0u) {
             return 0u;
         }
 #else
@@ -85,43 +85,43 @@ static uint32_t instr_len(const ts_vm *vm, const uint8_t *c, uint32_t len, uint3
         return 0u;
 #endif
     }
-    if (OI_KIND(info) == TS_OPD_SWITCH) {
+    if (OI_KIND(info) == PPS_OPD_SWITCH) {
         if (len - pc < 2u) {
             return 0u;
         }
         n = 4u + 2u * (uint32_t)c[pc + 1u];
     } else {
-        n = 1u + ts_operand_len(OI_KIND(info));
+        n = 1u + pps_operand_len(OI_KIND(info));
     }
     return n <= len - pc ? n : 0u;
 }
 
 /* 走査1で確かめる、ジャンプ以外のオペランドの範囲 */
-static int operand_ok(const ts_vm *vm, const uint8_t *f, const uint8_t *p)
+static int operand_ok(const pps_vm *vm, const uint8_t *f, const uint8_t *p)
 {
     uint8_t n_locals = f[5];
     switch (p[0]) {
-    case TS_OP_LDL:
-    case TS_OP_STL:
-    case TS_OP_TEEL:
-    case TS_OP_INCL:
+    case PPS_OP_LDL:
+    case PPS_OP_STL:
+    case PPS_OP_TEEL:
+    case PPS_OP_INCL:
         return p[1] < n_locals;
-    case TS_OP_LDL0:
-    case TS_OP_LDL1:
-    case TS_OP_LDL2:
-    case TS_OP_LDL3:
-        return (uint32_t)p[0] - TS_OP_LDL0 < n_locals;
-    case TS_OP_LDG:
-    case TS_OP_STG:
-        return (uint32_t)ts_rd16(p + 1) * 4u + 4u <= vm->globals_size;
-    case TS_OP_GADDR:
-        return ts_rd16(p + 1) < vm->globals_size;
-    case TS_OP_CALL:
-        return ts_rd16(p + 1) < vm->n_funcs;
-    case TS_OP_CALLN:
+    case PPS_OP_LDL0:
+    case PPS_OP_LDL1:
+    case PPS_OP_LDL2:
+    case PPS_OP_LDL3:
+        return (uint32_t)p[0] - PPS_OP_LDL0 < n_locals;
+    case PPS_OP_LDG:
+    case PPS_OP_STG:
+        return (uint32_t)pps_rd16(p + 1) * 4u + 4u <= vm->globals_size;
+    case PPS_OP_GADDR:
+        return pps_rd16(p + 1) < vm->globals_size;
+    case PPS_OP_CALL:
+        return pps_rd16(p + 1) < vm->n_funcs;
+    case PPS_OP_CALLN:
         return p[1] < vm->n_mod_natives;
-    case TS_OP_PUSH_ROM:
-        return ts_rd16(p + 1) < vm->rom_size;
+    case PPS_OP_PUSH_ROM:
+        return pps_rd16(p + 1) < vm->rom_size;
     default:
         return 1;
     }
@@ -133,23 +133,23 @@ static int jump_target(const uint8_t *c, uint32_t pc, uint32_t ilen, uint32_t k,
 {
     int32_t next = (int32_t)(pc + ilen);
     switch (c[pc]) {
-    case TS_OP_JMP:
-    case TS_OP_JZ:
-    case TS_OP_JNZ:
+    case PPS_OP_JMP:
+    case PPS_OP_JZ:
+    case PPS_OP_JNZ:
         if (k != 0u) {
             return 0;
         }
         *target = next + rel16_at(c + pc + 1u);
         return 1;
-    case TS_OP_JMP_S:
-    case TS_OP_JZ_S:
-    case TS_OP_JNZ_S:
+    case PPS_OP_JMP_S:
+    case PPS_OP_JZ_S:
+    case PPS_OP_JNZ_S:
         if (k != 0u) {
             return 0;
         }
         *target = next + rel8_at(c + pc + 1u);
         return 1;
-    case TS_OP_TSWITCH:
+    case PPS_OP_TSWITCH:
         /* k = 0 が default（pc+2）、k = 1.. が case k-1（pc+4+2(k-1)） */
         if (k > c[pc + 1u]) {
             return 0;
@@ -174,9 +174,9 @@ static int set_depth(uint8_t *buf, uint32_t pc, uint32_t t, uint32_t depth, int 
     return buf[t] == depth + 1u;
 }
 
-static ts_status verify_func(const ts_vm *vm, const uint8_t *f)
+static pps_status verify_func(const pps_vm *vm, const uint8_t *f)
 {
-    uint32_t start = ts_rd32(f);
+    uint32_t start = pps_rd32(f);
     uint32_t len = func_end(vm, start) - start;
     const uint8_t *c = vm->code + start;
     uint8_t *buf = vm->cfg.verify_buf;
@@ -187,8 +187,8 @@ static ts_status verify_func(const ts_vm *vm, const uint8_t *f)
     uint8_t last = 0u;
     int changed;
 
-    if (len > vm->cfg.verify_buf_size || max_stack > TS_MAX_VERIFIED_STACK) {
-        return TS_E_BADMOD;
+    if (len > vm->cfg.verify_buf_size || max_stack > PPS_MAX_VERIFIED_STACK) {
+        return PPS_E_BADMOD;
     }
 
     /* 走査1：命令の先頭に印を付ける */
@@ -196,15 +196,15 @@ static ts_status verify_func(const ts_vm *vm, const uint8_t *f)
     for (pc = 0; pc < len; pc += ilen) {
         ilen = instr_len(vm, c, len, pc);
         if (ilen == 0u || !operand_ok(vm, f, c + pc)) {
-            return TS_E_BADMOD;
+            return PPS_E_BADMOD;
         }
         buf[pc] = 1u;
         last = c[pc];
     }
     /* 関数の末尾を素通りしないこと（最後の命令が RET・RET1・JMP・JMP_S・TRAP） */
-    if (last != TS_OP_RET && last != TS_OP_RET1 && last != TS_OP_JMP &&
-        last != TS_OP_JMP_S && last != TS_OP_TRAP) {
-        return TS_E_BADMOD;
+    if (last != PPS_OP_RET && last != PPS_OP_RET1 && last != PPS_OP_JMP &&
+        last != PPS_OP_JMP_S && last != PPS_OP_TRAP) {
+        return PPS_E_BADMOD;
     }
 
     /* 走査2：ジャンプ先は関数内の命令の先頭 */
@@ -212,7 +212,7 @@ static ts_status verify_func(const ts_vm *vm, const uint8_t *f)
         ilen = instr_len(vm, c, len, pc);
         for (k = 0; jump_target(c, pc, ilen, k, &t); k++) {
             if (t < 0 || (uint32_t)t >= len || buf[t] == 0u) {
-                return TS_E_BADMOD;
+                return PPS_E_BADMOD;
             }
         }
     }
@@ -230,70 +230,70 @@ static ts_status verify_func(const ts_vm *vm, const uint8_t *f)
                 continue; /* まだ到達していない */
             }
             d = buf[pc] - 1u;
-            if (op == TS_OP_CALL) {
-                const uint8_t *g = ts_func_entry(vm, ts_rd16(c + pc + 1u));
+            if (op == PPS_OP_CALL) {
+                const uint8_t *g = pps_func_entry(vm, pps_rd16(c + pc + 1u));
                 pops = g[4];
                 pushes = g[7];
-            } else if (op == TS_OP_CALLN) {
-                const uint8_t *ne = vm->ntab + (uint32_t)c[pc + 1u] * TS_ENTRY_SIZE;
+            } else if (op == PPS_OP_CALLN) {
+                const uint8_t *ne = vm->ntab + (uint32_t)c[pc + 1u] * PPS_ENTRY_SIZE;
                 pops = ne[4];
                 pushes = ne[5];
             } else {
-                pops = OI_POPS(ts_opinfo[op]);
-                pushes = OI_PUSHES(ts_opinfo[op]);
+                pops = OI_POPS(pps_opinfo[op]);
+                pushes = OI_PUSHES(pps_opinfo[op]);
             }
             if (d < pops) {
-                return TS_E_BADMOD;
+                return PPS_E_BADMOD;
             }
             nd = d - pops + pushes;
             if (nd > max_stack) {
-                return TS_E_BADMOD;
+                return PPS_E_BADMOD;
             }
-            if (op == TS_OP_RET) {
+            if (op == PPS_OP_RET) {
                 /* RET は深さ0、値を返さない関数だけ（値を返す関数で RET すると呼び出し元の深さが狂う） */
                 if (d != 0u || n_ret != 0u) {
-                    return TS_E_BADMOD;
+                    return PPS_E_BADMOD;
                 }
                 continue;
             }
-            if (op == TS_OP_RET1) {
+            if (op == PPS_OP_RET1) {
                 if (d != 1u || n_ret != 1u) {
-                    return TS_E_BADMOD;
+                    return PPS_E_BADMOD;
                 }
                 continue;
             }
-            if (op == TS_OP_TRAP) {
+            if (op == PPS_OP_TRAP) {
                 continue;
             }
             for (k = 0; jump_target(c, pc, ilen, k, &t); k++) {
                 if (!set_depth(buf, pc, (uint32_t)t, nd, &changed)) {
-                    return TS_E_BADMOD;
+                    return PPS_E_BADMOD;
                 }
             }
-            if (op != TS_OP_JMP && op != TS_OP_JMP_S && op != TS_OP_TSWITCH) {
+            if (op != PPS_OP_JMP && op != PPS_OP_JMP_S && op != PPS_OP_TSWITCH) {
                 /* 次の命令へ進む。最後の命令は RET・RET1・JMP・JMP_S・TRAP のどれかなので、
                    ここに来る命令は最後ではなく、pc + ilen < len。 */
                 if (!set_depth(buf, pc, pc + ilen, nd, &changed)) {
-                    return TS_E_BADMOD;
+                    return PPS_E_BADMOD;
                 }
             }
         }
     } while (changed);
-    return TS_OK;
+    return PPS_OK;
 }
 
-ts_status ts_verify(const ts_vm *vm)
+pps_status pps_verify(const pps_vm *vm)
 {
     uint32_t i;
     for (i = 0; i < vm->n_funcs; i++) {
-        ts_status st = verify_func(vm, ts_func_entry(vm, i));
-        if (st != TS_OK) {
+        pps_status st = verify_func(vm, pps_func_entry(vm, i));
+        if (st != PPS_OK) {
             return st;
         }
     }
-    return TS_OK;
+    return PPS_OK;
 }
 
 #else
-typedef int ts_verify_disabled; /* C99 では空の翻訳単位が許されない */
+typedef int pps_verify_disabled; /* C99 では空の翻訳単位が許されない */
 #endif

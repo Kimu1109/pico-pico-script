@@ -1,7 +1,7 @@
-//! tinyscript のバイトコード道具一式（PC 側）
+//! pico-pico-script のバイトコード道具一式（PC 側）
 //!
-//! - `opcodes`：opcode 表（`vm/include/ts_opcodes.h` から生成）
-//! - `module`：`.tsb` の読み書き
+//! - `opcodes`：opcode 表（`vm/include/pps_opcodes.h` から生成）
+//! - `module`：`.ppb` の読み書き
 //! - `decode` / `stack`：命令のデコード、max_stack の計算（検証器と同じ規則）
 //! - `asm` / `disasm`：アセンブラと逆アセンブラ
 

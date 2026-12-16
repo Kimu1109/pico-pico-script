@@ -1,6 +1,6 @@
-//! opcode 表（`vm/include/ts_opcodes.h` から build.rs で生成）
+//! opcode 表（`vm/include/pps_opcodes.h` から build.rs で生成）
 
-/// オペランドの種類（ts_operand_kind に対応）
+/// オペランドの種類（pps_operand_kind に対応）
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperandKind {
     None,
@@ -38,7 +38,7 @@ pub struct OpInfo {
     /// -1 は関数表・ネイティブ表から決まる（CALL / CALLN）
     pub pops: i8,
     pub pushes: i8,
-    /// TS_ENABLE_F32 のときだけ有効な命令
+    /// PPS_ENABLE_F32 のときだけ有効な命令
     pub f32: bool,
 }
 

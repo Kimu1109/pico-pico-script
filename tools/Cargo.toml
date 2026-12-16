@@ -1,8 +1,8 @@
 [package]
-name = "tstools"
+name = "ppstools"
 version = "0.0.0"
 edition = "2021"
-description = "tinyscript bytecode tools: opcode table, .tsb module format, tsasm, tsdis, tstest"
+description = "pico-pico-script bytecode tools: opcode table, .ppb module format, ppsasm, ppsdis, ppstest"
 publish = false
 
 [dependencies]

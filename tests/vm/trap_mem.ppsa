@@ -1,4 +1,4 @@
-; ref の範囲外と ROM への書き込みは MEM（posix の ts_run は RAM 64KB）
+; ref の範囲外と ROM への書き込みは MEM（posix の pps_run は RAM 64KB）
 .globals 8
 .str s "ab"                 ; ROM は 8 バイト（長さ2＋"ab"＋NUL＋詰め物）
 

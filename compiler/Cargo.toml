@@ -1,8 +1,8 @@
 [package]
-name = "tsc"
+name = "ppsc"
 version = "0.0.0"
 edition = "2021"
-description = "tinyscript compiler (.tsl -> .tsb)"
+description = "pico-pico-script compiler (.pico -> .ppb)"
 publish = false
 
 [dependencies]

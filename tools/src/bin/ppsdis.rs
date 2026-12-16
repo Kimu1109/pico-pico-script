@@ -1,12 +1,12 @@
-//! tsdis <module.tsb> [--name NAME]...
+//! ppsdis <module.ppb> [--name NAME]...
 //!
 //! ネイティブ表とエクスポート表は名前のハッシュしか持たないので、
 //! 既知の名前（posix ポートのネイティブ関数と main）と --name で渡した名前で表示する。
 
 use std::process::ExitCode;
 
-use tstools::disasm::{disassemble, Names};
-use tstools::module::Module;
+use ppstools::disasm::{disassemble, Names};
+use ppstools::module::Module;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -30,7 +30,7 @@ fn main() -> ExitCode {
         }
     }
     let Some(input) = input else {
-        eprintln!("usage: tsdis <module.tsb> [--name NAME]...");
+        eprintln!("usage: ppsdis <module.ppb> [--name NAME]...");
         return ExitCode::from(2);
     };
     let bytes = match std::fs::read(&input) {

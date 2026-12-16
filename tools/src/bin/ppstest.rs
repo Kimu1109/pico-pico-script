@@ -1,21 +1,21 @@
-//! tstest：VM テスト（tests/vm/*.tsa）のランナー
+//! ppstest：VM テスト（tests/vm/*.ppsa）のランナー
 //!
-//!   tstest run --ts-run <ts_run> --work <dir> <file.tsa>
-//!       アセンブルして ts_run で実行し、ファイル中の指示と比べる。
-//!   tstest coverage <dir>
-//!       dir 内の .tsa 全体で、全 opcode と全トラップコードが使われているかを確かめる。
+//!   ppstest run --pps-run <pps_run> --work <dir> <file.ppsa>
+//!       アセンブルして pps_run で実行し、ファイル中の指示と比べる。
+//!   ppstest coverage <dir>
+//!       dir 内の .ppsa 全体で、全 opcode と全トラップコードが使われているかを確かめる。
 //!
 //! テストファイル中の指示（行頭の `; キー: 値`）：
 //!   ; requires: f32 | !f32   VM の構成が合わなければスキップ（終了コード 77）
 //!   ; entry: NAME            新しいケースを始める（省略時は main を呼ぶ 1 ケース）
 //!   ; expect: TEXT           標準出力の 1 行（順に並べる）
-//!   ; trap: CODE             ts_call が返すべき状態（TRAP, DIV0, MEM, ...）
+//!   ; trap: CODE             pps_call が返すべき状態（TRAP, DIV0, MEM, ...）
 //!   ; trap-at: LABEL         トラップ位置（コードラベル）
 //!   ; trap-arg: N            TRAP 命令のオペランド
-//!   ; load: CODE             ts_load が返すべき状態
+//!   ; load: CODE             pps_load が返すべき状態
 //!   ; patch: EXPR B0 B1 ...  このケースのモジュールの EXPR の位置にバイト列を上書きする
 //!   ; truncate: EXPR         このケースのモジュールを EXPR バイトに切り詰める
-//!   ; vm-args: ARGS          このケースで ts_run に渡すオプション（--ram N、--verify-buf N）
+//!   ; vm-args: ARGS          このケースで pps_run に渡すオプション（--ram N、--verify-buf N）
 //!
 //! EXPR は整数と名前を + と - でつないだ式。名前は hdr natives exports funcs rom code size
 //! （各セクションの先頭とモジュールの大きさ）と、コードラベル（code からの位置）。
@@ -24,9 +24,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use tstools::asm::{assemble, parse_int};
-use tstools::module::{Module, ENTRY_SIZE, HEADER_SIZE};
-use tstools::opcodes::OPCODES;
+use ppstools::asm::{assemble, parse_int};
+use ppstools::module::{Module, ENTRY_SIZE, HEADER_SIZE};
+use ppstools::opcodes::OPCODES;
 
 const SKIP: u8 = 77;
 const STATUSES: &[&str] = &["TRAP", "DIV0", "MEM", "BOUNDS", "OOM", "STACK", "BADMOD"];
@@ -162,8 +162,8 @@ fn apply(c: &Case, base: &[u8], m: &Module, labels: &HashMap<String, Option<u32>
     };
     let mut out = base.to_vec();
     for (at, bytes) in &c.patches {
-        let mut pos = eval(at, &name)?;
-        for b in bytes {
+        let start = eval(at, &name)?;
+        for (pos, b) in (start..).zip(bytes) {
             let v = eval(b, &name)?;
             if !(-128..=255).contains(&v) {
                 return Err(format!("patch byte {v} out of range"));
@@ -172,7 +172,6 @@ fn apply(c: &Case, base: &[u8], m: &Module, labels: &HashMap<String, Option<u32>
                 return Err(format!("patch position {pos} is outside the module"));
             }
             out[pos as usize] = v as u8;
-            pos += 1;
         }
     }
     if let Some(t) = &c.truncate {
@@ -185,16 +184,16 @@ fn apply(c: &Case, base: &[u8], m: &Module, labels: &HashMap<String, Option<u32>
     Ok(out)
 }
 
-fn features(ts_run: &Path) -> Result<Vec<String>, String> {
-    let out = Command::new(ts_run).arg("--features").output().map_err(|e| format!("{}: {e}", ts_run.display()))?;
+fn features(pps_run: &Path) -> Result<Vec<String>, String> {
+    let out = Command::new(pps_run).arg("--features").output().map_err(|e| format!("{}: {e}", pps_run.display()))?;
     Ok(String::from_utf8_lossy(&out.stdout).split_whitespace().map(str::to_string).collect())
 }
 
-fn run(ts_run: &Path, work: &Path, file: &Path) -> Result<bool, String> {
+fn run(pps_run: &Path, work: &Path, file: &Path) -> Result<bool, String> {
     let src = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let spec = parse_spec(&src)?;
 
-    let feats = features(ts_run)?;
+    let feats = features(pps_run)?;
     for r in &spec.requires {
         let (neg, name) = match r.strip_prefix('!') {
             Some(n) => (true, n),
@@ -209,7 +208,7 @@ fn run(ts_run: &Path, work: &Path, file: &Path) -> Result<bool, String> {
     let asm = assemble(&src).map_err(|e| format!("{}:{e}", file.display()))?;
     std::fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
     let stem = file.file_stem().unwrap().to_string_lossy();
-    let tsb = work.join(format!("{stem}.tsb"));
+    let tsb = work.join(format!("{stem}.ppb"));
     std::fs::write(&tsb, asm.module.to_bytes()).map_err(|e| format!("{}: {e}", tsb.display()))?;
 
     let base = asm.module.to_bytes();
@@ -219,16 +218,16 @@ fn run(ts_run: &Path, work: &Path, file: &Path) -> Result<bool, String> {
             tsb.clone()
         } else {
             let bytes = apply(c, &base, &asm.module, &asm.labels).map_err(|e| format!("case `{}`: {e}", c.entry))?;
-            let p = work.join(format!("{stem}.{ci}.tsb"));
+            let p = work.join(format!("{stem}.{ci}.ppb"));
             std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))?;
             p
         };
-        let out = Command::new(ts_run)
+        let out = Command::new(pps_run)
             .args(&c.vm_args)
             .arg(&path)
             .arg(&c.entry)
             .output()
-            .map_err(|e| format!("{}: {e}", ts_run.display()))?;
+            .map_err(|e| format!("{}: {e}", pps_run.display()))?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         let code = out.status.code();
@@ -284,7 +283,7 @@ fn coverage(dir: &Path) -> Result<(), String> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "tsa"))
+        .filter(|p| p.extension().is_some_and(|x| x == "ppsa"))
         .collect();
     files.sort();
     let mut ops = BTreeSet::new();
@@ -313,28 +312,28 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("run") => {
-            let mut ts_run = None;
+            let mut pps_run = None;
             let mut work = None;
             let mut file = None;
             let mut it = args[1..].iter();
             while let Some(a) = it.next() {
                 match a.as_str() {
-                    "--ts-run" => ts_run = it.next().map(PathBuf::from),
+                    "--pps-run" => pps_run = it.next().map(PathBuf::from),
                     "--work" => work = it.next().map(PathBuf::from),
                     _ => file = Some(PathBuf::from(a)),
                 }
             }
-            match (ts_run, work, file) {
+            match (pps_run, work, file) {
                 (Some(t), Some(w), Some(f)) => match run(&t, &w, &f) {
                     Ok(true) => Ok(()),
                     Ok(false) => return ExitCode::from(SKIP),
                     Err(e) => Err(e),
                 },
-                _ => Err("usage: tstest run --ts-run <ts_run> --work <dir> <file.tsa>".into()),
+                _ => Err("usage: ppstest run --pps-run <pps_run> --work <dir> <file.ppsa>".into()),
             }
         }
         Some("coverage") if args.len() == 2 => coverage(Path::new(&args[1])),
-        _ => Err("usage: tstest run ... | tstest coverage <dir>".into()),
+        _ => Err("usage: ppstest run ... | ppstest coverage <dir>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

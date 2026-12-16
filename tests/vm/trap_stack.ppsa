@@ -1,4 +1,4 @@
-; CALL 時のスタック不足は STACK（posix の ts_run は値スタック 1024 セル、フレーム 64）
+; CALL 時のスタック不足は STACK（posix の pps_run は値スタック 1024 セル、フレーム 64）
 .native print_i32 1 0
 
 ; 呼び出しスタックの枯渇

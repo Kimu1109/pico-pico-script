@@ -1,4 +1,4 @@
-; __init がトラップすると ts_load がその状態を返す
+; __init がトラップすると pps_load がその状態を返す
 .globals 4
 
 .func __init 0 0 0

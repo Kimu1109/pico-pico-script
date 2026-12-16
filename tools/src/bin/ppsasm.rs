@@ -1,4 +1,4 @@
-//! tsasm <input.tsa> -o <output.tsb>
+//! ppsasm <input.ppsa> -o <output.ppb>
 
 use std::process::ExitCode;
 
@@ -8,7 +8,7 @@ fn main() -> ExitCode {
         [i, o, out] if o == "-o" => (i, out),
         [o, out, i] if o == "-o" => (i, out),
         _ => {
-            eprintln!("usage: tsasm <input.tsa> -o <output.tsb>");
+            eprintln!("usage: ppsasm <input.ppsa> -o <output.ppb>");
             return ExitCode::from(2);
         }
     };
@@ -19,7 +19,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match tstools::asm::assemble(&src) {
+    match ppstools::asm::assemble(&src) {
         Ok(a) => {
             if let Err(e) = std::fs::write(output, a.module.to_bytes()) {
                 eprintln!("{output}: {e}");

@@ -1,67 +1,67 @@
 # C の単体テスト（API・opcode 表の健全性）
 add_executable(test_api unit/test_api.c)
-target_link_libraries(test_api PRIVATE tsvm)
+target_link_libraries(test_api PRIVATE ppsvm)
 add_test(NAME unit.api COMMAND test_api)
 
-# ts_run が起動し、使い方の誤りを終了コード 2 で報告すること
-add_test(NAME posix.usage COMMAND ts_run)
+# pps_run が起動し、使い方の誤りを終了コード 2 で報告すること
+add_test(NAME posix.usage COMMAND pps_run)
 set_tests_properties(posix.usage PROPERTIES WILL_FAIL ON)
 
-# VM テスト：tests/vm/*.tsa を tsasm でアセンブルし、ts_run で実行して期待結果と比べる。
-# ランナー（tstest）は Rust で書いてあるので cargo が必要。
-if(TS_BUILD_TOOLS)
+# VM テスト：tests/vm/*.ppsa を ppsasm でアセンブルし、pps_run で実行して期待結果と比べる。
+# ランナー（ppstest）は Rust で書いてあるので cargo が必要。
+if(PPS_BUILD_TOOLS)
     find_program(CARGO cargo)
     if(NOT CARGO)
-        message(FATAL_ERROR "cargo が見つかりません。Rust を入れるか -DTS_BUILD_TOOLS=OFF を指定してください")
+        message(FATAL_ERROR "cargo が見つかりません。Rust を入れるか -DPPS_BUILD_TOOLS=OFF を指定してください")
     endif()
-    set(TS_CARGO_DIR ${CMAKE_BINARY_DIR}/cargo)
-    add_custom_target(tstools ALL
-        COMMAND ${CARGO} build --quiet -p tstools --target-dir ${TS_CARGO_DIR}
+    set(PPS_CARGO_DIR ${CMAKE_BINARY_DIR}/cargo)
+    add_custom_target(ppstools ALL
+        COMMAND ${CARGO} build --quiet -p ppstools --target-dir ${PPS_CARGO_DIR}
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-        COMMENT "Building Rust tools (tsasm, tsdis, tstest)"
+        COMMENT "Building Rust tools (ppsasm, ppsdis, ppstest)"
         USES_TERMINAL)
-    set(TSTEST ${TS_CARGO_DIR}/debug/tstest)
+    set(PPSTEST ${PPS_CARGO_DIR}/debug/ppstest)
 
-    file(GLOB TS_VM_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vm/*.tsa)
-    foreach(t IN LISTS TS_VM_TESTS)
+    file(GLOB PPS_VM_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vm/*.ppsa)
+    foreach(t IN LISTS PPS_VM_TESTS)
         get_filename_component(name ${t} NAME_WE)
         add_test(NAME vm.${name}
-                 COMMAND ${TSTEST} run --ts-run $<TARGET_FILE:ts_run> --work ${CMAKE_BINARY_DIR}/tsb ${t})
+                 COMMAND ${PPSTEST} run --pps-run $<TARGET_FILE:pps_run> --work ${CMAKE_BINARY_DIR}/ppb ${t})
         set_tests_properties(vm.${name} PROPERTIES SKIP_RETURN_CODE 77)
     endforeach()
-    add_test(NAME vm.coverage COMMAND ${TSTEST} coverage ${CMAKE_CURRENT_SOURCE_DIR}/vm)
+    add_test(NAME vm.coverage COMMAND ${PPSTEST} coverage ${CMAKE_CURRENT_SOURCE_DIR}/vm)
 endif()
 
-# ファジング（DESIGN.md §1 の安全性の確認）。VM を TS_STEP_LIMIT 付きで別にビルドする。
-# TS_TRUSTED_BYTECODE では検証を省くので、壊れたモジュールで落ちるのは仕様どおり。対象外にする。
-if(NOT TS_TRUSTED_BYTECODE)
-set(TS_VM_SOURCES
+# ファジング（DESIGN.md §1 の安全性の確認）。VM を PPS_STEP_LIMIT 付きで別にビルドする。
+# PPS_TRUSTED_BYTECODE では検証を省くので、壊れたモジュールで落ちるのは仕様どおり。対象外にする。
+if(NOT PPS_TRUSTED_BYTECODE)
+set(PPS_VM_SOURCES
     ${PROJECT_SOURCE_DIR}/vm/src/interp.c
     ${PROJECT_SOURCE_DIR}/vm/src/loader.c
     ${PROJECT_SOURCE_DIR}/vm/src/verify.c
     ${PROJECT_SOURCE_DIR}/vm/src/mem.c)
-get_target_property(TS_VM_DEFS tsvm COMPILE_DEFINITIONS)
-if(NOT TS_VM_DEFS)
-    set(TS_VM_DEFS "")
+get_target_property(PPS_VM_DEFS ppsvm COMPILE_DEFINITIONS)
+if(NOT PPS_VM_DEFS)
+    set(PPS_VM_DEFS "")
 endif()
 
-function(ts_fuzz_target name)
-    add_executable(${name} ${ARGN} ${TS_VM_SOURCES})
+function(pps_fuzz_target name)
+    add_executable(${name} ${ARGN} ${PPS_VM_SOURCES})
     target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/vm/include ${PROJECT_SOURCE_DIR}/vm/src)
-    target_compile_definitions(${name} PRIVATE TS_STEP_LIMIT=100000 ${TS_VM_DEFS})
+    target_compile_definitions(${name} PRIVATE PPS_STEP_LIMIT=100000 ${PPS_VM_DEFS})
 endfunction()
 
 # コーパス（tests/fuzz/corpus）の再生。どのコンパイラでも回帰テストとして回す。
-ts_fuzz_target(fuzz_replay fuzz/fuzz_load.c fuzz/replay.c)
+pps_fuzz_target(fuzz_replay fuzz/fuzz_load.c fuzz/replay.c)
 set_target_properties(fuzz_replay PROPERTIES C_EXTENSIONS ON) # opendir / stat
 add_test(NAME fuzz.replay COMMAND fuzz_replay ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 
-# libFuzzer 本体（clang のみ）：cmake -DTS_FUZZ=ON -DCMAKE_C_COMPILER=clang
-if(TS_FUZZ)
+# libFuzzer 本体（clang のみ）：cmake -DPPS_FUZZ=ON -DCMAKE_C_COMPILER=clang
+if(PPS_FUZZ)
     if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
-        message(FATAL_ERROR "TS_FUZZ には clang が必要です")
+        message(FATAL_ERROR "PPS_FUZZ には clang が必要です")
     endif()
-    ts_fuzz_target(fuzz_load fuzz/fuzz_load.c)
+    pps_fuzz_target(fuzz_load fuzz/fuzz_load.c)
     target_compile_options(fuzz_load PRIVATE -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all)
     target_link_options(fuzz_load PRIVATE -fsanitize=fuzzer,address,undefined)
 endif()

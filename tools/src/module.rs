@@ -1,6 +1,6 @@
-//! `.tsb` モジュール形式（spec/bytecode.md §6）の読み書き
+//! `.ppb` モジュール形式（spec/bytecode.md §6）の読み書き
 
-pub const MAGIC: &[u8; 4] = b"TSB0";
+pub const MAGIC: &[u8; 4] = b"PPB0";
 pub const HEADER_SIZE: usize = 24;
 pub const ENTRY_SIZE: usize = 8;
 /// ヘッダ flags bit0：f32 命令を使う

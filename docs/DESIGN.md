@@ -1,10 +1,10 @@
-# tinyscript 設計書 v0
+# pico-pico-script 設計書 v0
 
 マイコン向けの、Luaより軽い（Flash・RAM・実行速度で勝る）組み込みスクリプト言語です。
-`tinyscript` と `ts_` は仮の名前で、正式名は未定です（§9）。
+言語名は pico-pico-script です。C の接頭辞は `pps_`/`PPS_`、ソースの拡張子は `.pico`、モジュールは `.ppb`（magic `"PPB0"`）、アセンブリは `.ppsa` です（§9）。
 
 - バイトコードの詳細仕様：[`spec/bytecode.md`](../spec/bytecode.md)
-- opcode 定義（唯一の正）：[`vm/include/ts_opcodes.h`](../vm/include/ts_opcodes.h)
+- opcode 定義（唯一の正）：[`vm/include/pps_opcodes.h`](../vm/include/pps_opcodes.h)
 
 ## 1. 目標と非目標
 
@@ -13,7 +13,7 @@
 | 項目 | 目標値 | 測定条件 |
 | --- | --- | --- |
 | VM の Flash 使用量 | 16KB 以下（検証器込み、f32 なし） | Cortex-M33、`arm-none-eabi-gcc -Os` |
-| VM の固定 RAM | `ts_vm` 構造体 128B 以下＋ホストが渡すバッファのみ | 同上 |
+| VM の固定 RAM | `pps_vm` 構造体 128B 以下＋ホストが渡すバッファのみ | 同上 |
 | 実行中の動的確保 | なし（VM 内で `malloc` を使わない） | — |
 | 停止時間 | GC なし。1命令の実行時間は `MCOPY` と `ALLOC`（サイズに比例）以外は定数 | — |
 | 安全性 | 検証を通ったモジュールは、どう動いてもホストのメモリを壊さない | 検証器とローダをファジングで確認 |
@@ -32,23 +32,23 @@
 ```
  PC                                          マイコン
 ┌──────────────────────────────┐            ┌─────────────────────────────┐
-│ tsc（コンパイラ）              │  .tsb      │ ホストのファームウェア         │
-│  lexer → parser → typecheck   │ ────────▶ │  ts_load()  ─ 検証・__init     │
-│  → codegen → .tsb             │ (Flash に  │  ts_call()  ─ インタプリタ     │
-│ tsasm（アセンブラ, テスト用）   │  書き込む)  │  ネイティブ関数（GPIO など）   │
-│ tsdis（逆アセンブラ）          │            └─────────────────────────────┘
+│ ppsc（コンパイラ）              │  .ppb      │ ホストのファームウェア         │
+│  lexer → parser → typecheck   │ ────────▶ │  pps_load()  ─ 検証・__init     │
+│  → codegen → .ppb             │ (Flash に  │  pps_call()  ─ インタプリタ     │
+│ ppsasm（アセンブラ, テスト用）   │  書き込む)  │  ネイティブ関数（GPIO など）   │
+│ ppsdis（逆アセンブラ）          │            └─────────────────────────────┘
 └──────────────────────────────┘
 ```
 
-- **コンパイラ（`tsc`）**はPCで動きます。ソース（`.tsl`）からモジュール（`.tsb`）を出力します。
+- **コンパイラ（`ppsc`）**はPCで動きます。ソース（`.pico`）からモジュール（`.ppb`）を出力します。
 - **VM** は依存なしの C99 です。`vm/port/posix` でPC上のテストを、`vm/port/nuttx` で実機を動かします。
-- **アセンブラ（`tsasm`）**は、コンパイラが完成する前から VM をテストするための道具です。テキストのアセンブリから `.tsb` を作ります。
-- ソースの拡張子は `.tsl` にします（`.ts` は TypeScript と衝突するため）。
+- **アセンブラ（`ppsasm`）**は、コンパイラが完成する前から VM をテストするための道具です。テキストのアセンブリから `.ppb` を作ります。
+- ソースの拡張子は `.pico` にします（`.pps` は PowerPoint のスライドショーと衝突するため）。
 
 ## 3. ディレクトリ構成
 
 ```
-tinyscript/
+pico-pico-script/
 ├── CLAUDE.md                 # Claude Code 向けの作業ルール
 ├── docs/
 │   └── DESIGN.md             # この文書
@@ -57,34 +57,34 @@ tinyscript/
 │   └── grammar.ebnf          # 文法（§4 から起こす）
 ├── vm/                       # デバイス側。C99、標準ライブラリは <stdint.h> <stddef.h> <string.h> のみ
 │   ├── include/
-│   │   ├── ts_opcodes.h      # opcode 定義（X-macro、唯一の正）
-│   │   └── ts_vm.h           # 公開 API（§6）
+│   │   ├── pps_opcodes.h      # opcode 定義（X-macro、唯一の正）
+│   │   └── pps_vm.h           # 公開 API（§6）
 │   ├── src/
 │   │   ├── interp.c          # ディスパッチループ
 │   │   ├── loader.c          # ヘッダ解析・ネイティブ解決・__init 実行
-│   │   ├── verify.c          # ロード時検証（TS_TRUSTED_BYTECODE で無効化）
+│   │   ├── verify.c          # ロード時検証（PPS_TRUSTED_BYTECODE で無効化）
 │   │   └── mem.c             # ref の範囲検査・アリーナ
 │   ├── port/
-│   │   ├── posix/            # PC 上のテスト用ホスト（ts_run コマンド）
+│   │   ├── posix/            # PC 上のテスト用ホスト（pps_run コマンド）
 │   │   └── nuttx/            # NuttX アプリとしてのポート
 │   └── CMakeLists.txt
 ├── Cargo.toml                # Rust の workspace（tools と compiler）
-├── compiler/                 # PC 側。Rust（Cargo クレート tsc、§9）
+├── compiler/                 # PC 側。Rust（Cargo クレート ppsc、§9）
 │   └── src/
 │       ├── lexer.rs
 │       ├── parser.rs         # AST を作る
 │       ├── typecheck.rs      # 名前解決・型付け・レイアウト計算
 │       ├── codegen.rs        # バイトコード生成・max_stack 計算
-│       └── module.rs         # .tsb の書き出し
-├── tools/                    # Rust クレート tstools（構文は tools/README.md）
-│   ├── build.rs              # ts_opcodes.h から opcode 表を生成
+│       └── module.rs         # .ppb の書き出し
+├── tools/                    # Rust クレート ppstools（構文は tools/README.md）
+│   ├── build.rs              # pps_opcodes.h から opcode 表を生成
 │   └── src/
-│       ├── lib.rs            # opcode 表・.tsb の読み書き・max_stack 計算（コンパイラと共有）
-│       └── bin/              # tsasm（アセンブラ）、tsdis（逆アセンブラ）、tstest（VM テストのランナー）
+│       ├── lib.rs            # opcode 表・.ppb の読み書き・max_stack 計算（コンパイラと共有）
+│       └── bin/              # ppsasm（アセンブラ）、ppsdis（逆アセンブラ）、ppstest（VM テストのランナー）
 ├── tests/
-│   ├── vm/                   # .tsa（アセンブリ）→ 実行結果
-│   ├── compiler/             # .tsl → 期待する逆アセンブル結果（ゴールデン）
-│   ├── e2e/                  # .tsl → コンパイル → posix VM で実行 → 期待出力
+│   ├── vm/                   # .ppsa（アセンブリ）→ 実行結果
+│   ├── compiler/             # .pico → 期待する逆アセンブル結果（ゴールデン）
+│   ├── e2e/                  # .pico → コンパイル → posix VM で実行 → 期待出力
 │   └── fuzz/                 # ローダ・検証器のファジング
 └── bench/                    # Lua との比較（サイズ・速度）
 ```
@@ -109,7 +109,7 @@ tinyscript/
 | `i8` `u8` | 1B | |
 | `i16` `u16` | 2B | |
 | `i32` `u32` | 4B | |
-| `f32` | 4B | `TS_ENABLE_F32` 有効時のみ |
+| `f32` | 4B | `PPS_ENABLE_F32` 有効時のみ |
 | `str` | 4B（ROM ref） | 文字列リテラルの型。ネイティブ関数の引数にだけ使える |
 | `[T; N]` | size(T)×N | N はコンパイル時定数。N >= 1 |
 | `struct S` | 下記 | |
@@ -130,14 +130,14 @@ var sensors: [Sensor; 4]
 
 extern fn gpio_write(pin: u8, on: bool)      // ネイティブ関数。引数は最大8、戻り値は0か1
 extern fn millis() -> u32
-export fn on_tick() { ... }                  // ホストから ts_find_export("on_tick") で呼べる
+export fn on_tick() { ... }                  // ホストから pps_find_export("on_tick") で呼べる
 fn helper(a: i32, b: i32) -> i32 { ... }     // 内部関数
 ```
 
 - 名前はモジュール内で一意です。宣言の順序は自由です（前方参照可）。
 - `const` の初期化式は、整数・bool・f32 の定数式に限ります（他の `const` は参照できます）。
 - 引数とローカル変数の合計は最大255、引数は最大255です。
-- 再帰呼び出しは許可します（深さは実行時の `TS_E_STACK` で制限されます）。
+- 再帰呼び出しは許可します（深さは実行時の `PPS_E_STACK` で制限されます）。
 
 ### 4.4 文
 
@@ -202,80 +202,78 @@ return / return expr
 
 v0 ではコード上の最適化（共通部分式の除去など）はしません。定数畳み込みと `BCHK` の省略（添字が定数の場合）だけを行います。
 
-## 6. VM の C API（`vm/include/ts_vm.h`）
+## 6. VM の C API（`vm/include/pps_vm.h`）
 
-ホストが静的にメモリを確保できるよう、`ts_vm` 構造体の定義はヘッダで公開します。
+ホストが静的にメモリを確保できるよう、`pps_vm` 構造体の定義はヘッダで公開します。
 
 ```c
-typedef struct ts_vm ts_vm;
+typedef struct pps_vm pps_vm;
 
 /* ネイティブ関数。args は n_args 個、戻り値があれば *ret に書く。
-   TS_OK 以外を返すと VM はそのコードでトラップする。 */
-typedef ts_status (*ts_native_fn)(ts_vm *vm, const uint32_t *args, uint32_t *ret);
+   PPS_OK 以外を返すと VM はそのコードでトラップする。 */
+typedef pps_status (*pps_native_fn)(pps_vm *vm, const uint32_t *args, uint32_t *ret);
 
 typedef struct {
     const char  *name;       /* 登録時にハッシュを計算してもよいが、事前計算を推奨 */
     uint32_t     name_hash;  /* FNV-1a 32bit */
     uint8_t      n_args;
     uint8_t      n_ret;
-    ts_native_fn fn;
-} ts_native_def;
+    pps_native_fn fn;
+} pps_native_def;
 
 typedef struct {
     uint32_t     *stack;        uint16_t stack_cells;   /* 値スタック */
     uint8_t      *frames;       uint16_t max_frames;    /* 呼び出しスタック（8B × max_frames） */
     uint8_t      *ram;          uint32_t ram_size;      /* グローバル＋アリーナ */
-    const ts_native_def *natives; uint16_t n_natives;   /* ホストが提供する関数 */
-    ts_native_fn *native_slots; uint16_t max_slots;     /* モジュール内番号→関数の対応表（RAM） */
+    const pps_native_def *natives; uint16_t n_natives;   /* ホストが提供する関数 */
+    pps_native_fn *native_slots; uint16_t max_slots;     /* モジュール内番号→関数の対応表（RAM） */
     uint8_t      *verify_buf;   uint32_t verify_buf_size; /* 検証用の作業領域（TRUSTED なら NULL 可） */
-} ts_config;
+} pps_config;
 
-ts_status   ts_vm_init(ts_vm *vm, const ts_config *cfg);
-ts_status   ts_load(ts_vm *vm, const uint8_t *module, uint32_t size); /* 検証→ネイティブ解決→RAM を0埋め→__init 実行 */
-int32_t     ts_find_export(const ts_vm *vm, const char *name);      /* 見つからなければ -1 */
-ts_status   ts_call(ts_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_args, uint32_t *ret);
-void        ts_arena_reset(ts_vm *vm);
-uint32_t    ts_trap_pc(const ts_vm *vm);   /* 直近のトラップ位置（コード領域内のオフセット） */
-uint8_t     ts_trap_arg(const ts_vm *vm);  /* TRAP 命令のオペランド */
-const char *ts_rom_str(const ts_vm *vm, uint32_t ref, uint16_t *len); /* str 引数の取得。不正なら NULL */
-uint32_t    ts_fnv1a(const char *s);
+pps_status   pps_vm_init(pps_vm *vm, const pps_config *cfg);
+pps_status   pps_load(pps_vm *vm, const uint8_t *module, uint32_t size); /* 検証→ネイティブ解決→RAM を0埋め→__init 実行 */
+int32_t     pps_find_export(const pps_vm *vm, const char *name);      /* 見つからなければ -1 */
+pps_status   pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_args, uint32_t *ret);
+void        pps_arena_reset(pps_vm *vm);
+uint32_t    pps_trap_pc(const pps_vm *vm);   /* 直近のトラップ位置（コード領域内のオフセット） */
+uint8_t     pps_trap_arg(const pps_vm *vm);  /* TRAP 命令のオペランド */
+const char *pps_rom_str(const pps_vm *vm, uint32_t ref, uint16_t *len); /* str 引数の取得。不正なら NULL */
+uint32_t    pps_fnv1a(const char *s);
 ```
 
-- `ts_call` は、`n_args` が関数表と一致しない場合に `TS_E_BADMOD` を返します。
-- `ts_call` はネイティブ関数の中から再入しないものとします（v0 では検出してエラーにする）。
-- モジュールのバイト列は、`ts_vm` が使っている間は有効でなければなりません（XIP でそのまま読むため）。
+- `pps_call` は、`n_args` が関数表と一致しない場合に `PPS_E_BADMOD` を返します。
+- `pps_call` はネイティブ関数の中から再入しないものとします（v0 では検出してエラーにする）。
+- モジュールのバイト列は、`pps_vm` が使っている間は有効でなければなりません（XIP でそのまま読むため）。
 
 ## 7. 実装上の制約（VM）
 
 - C99。`-std=c99 -Wall -Wextra -Wpedantic -Werror` で警告なしにビルドできること。
 - `malloc`、`printf`、浮動小数の libm 関数を VM 本体で使わないこと（f32 演算は C の `float` 演算子のみ）。
 - 符号付き整数のオーバーフロー、範囲外シフト、非整列アクセス、厳密別名規則違反を書かないこと。整数演算は `uint32_t` で行い、メモリの読み書きはバイト単位で組み立てます。
-- ディスパッチは、GCC/Clang では computed goto（`TS_USE_COMPUTED_GOTO`）、それ以外では `switch` を使います。両方をテストします。
-- opcode の番号、名前、オペランドの種類は、`ts_opcodes.h` の X-macro から生成します。手で書いた表をほかに作らないこと。
-- ビルドフラグ：`TS_ENABLE_F32`、`TS_TRUSTED_BYTECODE`、`TS_USE_COMPUTED_GOTO`。
+- ディスパッチは、GCC/Clang では computed goto（`PPS_USE_COMPUTED_GOTO`）、それ以外では `switch` を使います。両方をテストします。
+- opcode の番号、名前、オペランドの種類は、`pps_opcodes.h` の X-macro から生成します。手で書いた表をほかに作らないこと。
+- ビルドフラグ：`PPS_ENABLE_F32`、`PPS_TRUSTED_BYTECODE`、`PPS_USE_COMPUTED_GOTO`。
 
 ## 8. 実装フェーズと完了条件
 
 | フェーズ | 内容 | 完了条件 |
 | --- | --- | --- |
-| P0 | リポジトリの骨格、CMake、`ts_vm.h`、posix ポート | `cmake --build` と `ctest` が空のテストで通る |
-| P1 | インタプリタとローダ（TRUSTED モード）、`tsasm`、`tsdis` | 全 opcode について、`tests/vm/` に正常系とトラップ系のテストがある。f32 あり／なし、computed goto あり／なしの4構成で通る |
+| P0 | リポジトリの骨格、CMake、`pps_vm.h`、posix ポート | `cmake --build` と `ctest` が空のテストで通る |
+| P1 | インタプリタとローダ（TRUSTED モード）、`ppsasm`、`ppsdis` | 全 opcode について、`tests/vm/` に正常系とトラップ系のテストがある。f32 あり／なし、computed goto あり／なしの4構成で通る |
 | P2 | 検証器 | spec/bytecode.md §6 の検証項目ごとに、拒否されるべきモジュールのテストがある。ローダと検証器を libFuzzer（または AFL++）で30分以上回してクラッシュなし。ASan と UBSan を有効にして全テストが通る |
 | P3 | コンパイラ | §4 の全構文に `tests/compiler/` のゴールデンテストと `tests/e2e/` の実行テストがある。型エラーの代表例（20個以上）がエラーになるテストがある |
 | P4 | NuttX ポート（RP2350） | 実機で e2e テストの一部が動く。VM の Flash・RAM 使用量を測り、§1 の目標と比べた結果を `bench/README.md` に記録 |
 | P5 | Lua との比較 | 同じ処理（ループ、構造体配列の更新、ネイティブ呼び出し）のコードサイズ・実行時間・RAM を Lua 5.4 と比べて記録 |
 
-テスト用のネイティブ関数として、posix ポートは `print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`assert(c: bool)`、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.tsl` ファイル先頭の `// expect:` 行と標準出力を比べます。
+テスト用のネイティブ関数として、posix ポートは `print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`assert(c: bool)`、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
 
 ## 9. 未決事項
 
 決定済み：
 
-1. **コンパイラの実装言語は Rust**（`compiler/` に Cargo クレート `tsc` として置く）。enum とパターンマッチで AST と型検査を書きやすく、単一バイナリで配布できるため。
+1. **コンパイラの実装言語は Rust**（`compiler/` に Cargo クレート `ppsc` として置く）。enum とパターンマッチで AST と型検査を書きやすく、単一バイナリで配布できるため。
 
-着手前にユーザーに確認すること：
-
-2. **正式な言語名**（`tinyscript`/`ts_` は仮。拡張子 `.tsl`/`.tsb` も合わせて変わる）
+2. **言語名は pico-pico-script**。C の接頭辞 `pps_`/`PPS_`、ソース `.pico`、モジュール `.ppb`（magic `"PPB0"`）、アセンブリ `.ppsa`、コマンド `ppsc`/`ppsasm`/`ppsdis`/`pps_run`。
 
 実装中に決めればよいもの（v1 候補）：
 

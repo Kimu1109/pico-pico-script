@@ -1,29 +1,29 @@
 # tools — バイトコードの道具（Rust）
 
-Cargo クレート `tstools` です。ライブラリと 3 つのコマンドからなります。
+Cargo クレート `ppstools` です。ライブラリと 3 つのコマンドからなります。
 
 | コマンド | 用途 |
 | --- | --- |
-| `tsasm <in.tsa> -o <out.tsb>` | アセンブリから `.tsb` を作る |
-| `tsdis <in.tsb> [--name NAME]...` | `.tsb` を逆アセンブルする |
-| `tstest run ...` / `tstest coverage <dir>` | VM テスト（`tests/vm/*.tsa`）のランナー。CTest から呼ばれる |
+| `ppsasm <in.ppsa> -o <out.ppb>` | アセンブリから `.ppb` を作る |
+| `ppsdis <in.ppb> [--name NAME]...` | `.ppb` を逆アセンブルする |
+| `ppstest run ...` / `ppstest coverage <dir>` | VM テスト（`tests/vm/*.ppsa`）のランナー。CTest から呼ばれる |
 
 ライブラリ（`src/`）はコンパイラ（`compiler/`）からも使います。
 
 | モジュール | 内容 |
 | --- | --- |
-| `opcodes` | opcode 表。`build.rs` が `vm/include/ts_opcodes.h` の X-macro から生成する（手で書かない） |
-| `module` | `.tsb` の読み書き、FNV-1a |
+| `opcodes` | opcode 表。`build.rs` が `vm/include/pps_opcodes.h` の X-macro から生成する（手で書かない） |
+| `module` | `.ppb` の読み書き、FNV-1a |
 | `decode` | 命令のデコード |
 | `stack` | 関数ごとの抽象実行で max_stack を求める（spec §6 手順5・6 と同じ規則） |
 | `asm` / `disasm` | アセンブラと逆アセンブラ |
 
 ```sh
-cargo run -q -p tstools --bin tsasm -- tests/vm/call.tsa -o /tmp/call.tsb
-cargo run -q -p tstools --bin tsdis -- /tmp/call.tsb
+cargo run -q -p ppstools --bin ppsasm -- tests/vm/call.ppsa -o /tmp/call.ppb
+cargo run -q -p ppstools --bin ppsdis -- /tmp/call.ppb
 ```
 
-## アセンブリ（`.tsa`）の構文
+## アセンブリ（`.ppsa`）の構文
 
 1 行に 1 つ、ディレクティブか命令を書きます。`;` から行末まではコメントです。オペランドは空白かカンマで区切ります。
 
@@ -60,30 +60,30 @@ loop:                          ; コードラベル（関数内で有効）
 | `.byte B...` | コードに生バイトを置く（壊れたモジュールのテスト用。`.max_stack` と組み合わせる） |
 
 - 関数0は `__init` です。`__init` を書かなければ、`RET` だけの `__init` を先頭に補います。書く場合は最初の関数にします。
-- 命令名は `ts_opcodes.h` と同じで、大文字小文字は区別しません。
+- 命令名は `pps_opcodes.h` と同じで、大文字小文字は区別しません。
 - 整数は `123`、`-5`、`0x7F`、`0b1010`、`1_000`。`PUSH_I32` には `1.5` や `3e9` のような f32 も書けます（ビット列を積む）。
 - `CALL` は関数名、`CALLN` はネイティブ名、`PUSH_ROM` は ROM ラベル、ジャンプはコードラベルを受け付けます。どれも数値でも書けます。
 - `TSWITCH default, case0, case1, ...`、`INCL idx, delta`。
 
-## VM テストの指示（`tests/vm/*.tsa`）
+## VM テストの指示（`tests/vm/*.ppsa`）
 
-テストファイルは普通の `.tsa` で、行頭の `; キー: 値` を `tstest` が読みます。
+テストファイルは普通の `.ppsa` で、行頭の `; キー: 値` を `ppstest` が読みます。
 
 | 指示 | 意味 |
 | --- | --- |
 | `; requires: f32` / `; requires: !f32` | VM の構成が合わなければスキップ |
 | `; entry: NAME` | 新しいケースを始め、エクスポート NAME を呼ぶ（書かなければ `main` を呼ぶ 1 ケース） |
 | `; expect: TEXT` | 標準出力の 1 行。順に並べ、出力全体と比べる |
-| `; trap: CODE` | `ts_call` が返すべき状態（`TRAP` `DIV0` `MEM` `BOUNDS` `OOM` `STACK` `BADMOD`） |
+| `; trap: CODE` | `pps_call` が返すべき状態（`TRAP` `DIV0` `MEM` `BOUNDS` `OOM` `STACK` `BADMOD`） |
 | `; trap-at: LABEL` | トラップした命令の位置（コードラベル） |
 | `; trap-arg: N` | `TRAP` 命令のオペランド |
-| `; load: CODE` | `ts_load` が返すべき状態 |
+| `; load: CODE` | `pps_load` が返すべき状態 |
 | `; patch: EXPR B0 B1 ...` | このケースのモジュールの EXPR の位置にバイト列を上書きする（壊れたモジュールのテスト用） |
 | `; truncate: EXPR` | このケースのモジュールを EXPR バイトに切り詰める |
-| `; vm-args: ARGS` | このケースで `ts_run` に渡すオプション（`--ram N`、`--verify-buf N`） |
+| `; vm-args: ARGS` | このケースで `pps_run` に渡すオプション（`--ram N`、`--verify-buf N`） |
 
 `EXPR` は整数と名前を `+` と `-` でつないだ式です。名前は `hdr` `natives` `exports` `funcs` `rom` `code` `size`（各セクションの先頭とモジュールの大きさ）と、コードラベル（`code` からの位置）です。たとえば `funcs+8+5` は関数1の n_locals、`loop+1` はラベル `loop` の命令のオペランドです。
 
-`requires` に使える名前は `ts_run --features` が表示するもの（`f32`、`trusted`）です。検証器に頼るテスト（`bad_code` など）は `; requires: !trusted` を付けます。
+`requires` に使える名前は `pps_run --features` が表示するもの（`f32`、`trusted`）です。検証器に頼るテスト（`bad_code` など）は `; requires: !trusted` を付けます。
 
-`tstest coverage tests/vm` は、全 opcode と全トラップコードがどこかのテストで使われていることを確かめます（CTest の `vm.coverage`）。
+`ppstest coverage tests/vm` は、全 opcode と全トラップコードがどこかのテストで使われていることを確かめます（CTest の `vm.coverage`）。

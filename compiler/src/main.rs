@@ -1,11 +1,11 @@
-//! tsc — tinyscript コンパイラ（.tsl → .tsb）
+//! ppsc — pico-pico-script コンパイラ（.pico → .ppb）
 //!
 //! P3 で実装する（docs/DESIGN.md §5）。今は引数の確認だけを行う。
 
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!("usage: tsc <input.tsl> -o <output.tsb> [--disasm]");
+    eprintln!("usage: ppsc <input.pico> -o <output.ppb> [--disasm]");
     ExitCode::from(2)
 }
 
@@ -14,6 +14,6 @@ fn main() -> ExitCode {
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
         return usage();
     }
-    eprintln!("tsc: not implemented yet (phase P3)");
+    eprintln!("ppsc: not implemented yet (phase P3)");
     ExitCode::from(1)
 }
