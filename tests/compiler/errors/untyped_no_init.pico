@@ -1,0 +1,6 @@
+// ローカル変数には型か初期化式が必要
+// error: 5:9: variable 'x' needs a type or an initializer
+
+fn f() {
+    var x
+}

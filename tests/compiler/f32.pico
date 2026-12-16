@@ -1,0 +1,15 @@
+// f32（§4.2・§4.5）：演算、> >= != は SWAP+FLT/FLE と FEQ+EQZ、i32 ⇔ f32、u32 → f32、狭い型への変換
+fn arith(a: f32, b: f32) -> f32 {
+    return -a * b + a / b - 1.5
+}
+
+fn cmp(a: f32, b: f32) -> bool {
+    return a < b || a <= b || a > b || a >= b || a == b || a != b
+}
+
+fn conv(i: i32, u: u32, f: f32) -> i32 {
+    var x = i as f32
+    var y = u as f32
+    var z = f as u8
+    return (x + y) as i32 + z as i32
+}

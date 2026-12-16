@@ -1,0 +1,19 @@
+// 字句（§4.1）：整数リテラルの書き方、コメント、文字列のエスケープ、改行と ; の規則
+extern fn print_i32(v: i32)
+extern fn print_str(s: str)
+
+/* ブロック
+   コメント */
+export fn main() {
+    print_i32(1_000)      // PUSH_I16
+    print_i32(0x7F)       // PUSH_I8
+    print_i32(0b1010)
+    print_i32(70000)      // PUSH_I32
+    print_str("a\tb\n\"\\\0\x41")
+    var a = 1 +           // 二項演算子で終わる行は続く
+        2
+    var b = (a
+        * 3)              // 括弧の中の改行は無視
+    a = b
+    a = -b; b = 0          // ; でも区切れる
+}

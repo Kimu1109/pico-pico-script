@@ -1,0 +1,8 @@
+// 存在しないフィールド
+// error: 7:13: struct P has no field 'y'
+
+struct P { x: i32 }
+var p: P
+fn f() -> i32 {
+    return p.y
+}

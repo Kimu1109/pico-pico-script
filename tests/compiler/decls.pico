@@ -1,0 +1,27 @@
+// 宣言（§4.3）：const（型つき・型なし・前方参照）、グローバル（初期化式は __init）、struct、extern、export、fn
+const LED: u8 = 25
+const SCALE = 4
+const LIMIT = BASE * SCALE      // 後ろの定数を参照
+const BASE = 10
+const F: f32 = 0.5
+
+var count: i32                  // 0 で初期化（__init では何もしない）
+var limit: i32 = LED as i32 * SCALE
+var flag: bool = LIMIT > 30
+var level: u8 = LED
+var half: f32 = F
+struct Sensor { pin: u8, last: i16 }
+var sensors: [Sensor; 4]        // 集約型はスカラーの後ろ
+
+extern fn gpio_write(pin: u8, on: bool)
+extern fn millis() -> u32
+extern fn unused(x: i32)        // 呼ばないネイティブはネイティブ表に入れない
+
+export fn on_tick() {
+    gpio_write(LED, flag)
+    count = helper(LIMIT, millis() as i32)
+}
+
+fn helper(a: i32, b: i32) -> i32 {
+    return a + b
+}

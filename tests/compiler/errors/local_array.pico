@@ -1,0 +1,6 @@
+// 配列はローカル変数にできない（v0）
+// error: 5:5: local variable of type [u8; 4] is not allowed: arrays and structs can only be global variables
+
+fn f() {
+    var a: [u8; 4]
+}

@@ -1,0 +1,6 @@
+// % は整数のみ
+// error: 5:14: operator '%' cannot be applied to type f32
+
+fn f(x: f32) -> f32 {
+    return x % 2.0
+}

@@ -1,0 +1,7 @@
+// 引数の型が違う
+// error: 6:7: mismatched types: expected i32, found f32
+
+fn g(x: i32) { }
+fn f() {
+    g(1.5)
+}

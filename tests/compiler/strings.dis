@@ -1,0 +1,19 @@
+; ppb version=0 flags=0x0000 globals=0 rom=20 code=22
+.native print_str 1 0    ; #0
+.export main -> func 1
+; rom 0000: 05 00 68 65 6c 6c 6f 00 03 00 6f 64 64 00 00 00  ..hello...odd...
+; rom 0010: 00 00 00 00                                      ....
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=0 locals=0 max_stack=1 ret=0    ; main (export)
+  0001  PUSH_ROM 0    ; "hello"
+  0004  CALLN 0    ; print_str
+  0006  PUSH_ROM 8    ; "odd"
+  0009  CALLN 0    ; print_str
+  000b  PUSH_ROM 0    ; "hello"
+  000e  CALLN 0    ; print_str
+  0010  PUSH_ROM 14    ; ""
+  0013  CALLN 0    ; print_str
+  0015  RET

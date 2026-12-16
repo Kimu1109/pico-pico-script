@@ -16,11 +16,12 @@ if(PPS_BUILD_TOOLS)
     endif()
     set(PPS_CARGO_DIR ${CMAKE_BINARY_DIR}/cargo)
     add_custom_target(ppstools ALL
-        COMMAND ${CARGO} build --quiet -p ppstools --target-dir ${PPS_CARGO_DIR}
+        COMMAND ${CARGO} build --quiet -p ppstools -p ppsc --target-dir ${PPS_CARGO_DIR}
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-        COMMENT "Building Rust tools (ppsasm, ppsdis, ppstest)"
+        COMMENT "Building Rust tools (ppsasm, ppsdis, ppstest, ppsc, ppsctest)"
         USES_TERMINAL)
     set(PPSTEST ${PPS_CARGO_DIR}/debug/ppstest)
+    set(PPSCTEST ${PPS_CARGO_DIR}/debug/ppsctest)
 
     file(GLOB PPS_VM_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/vm/*.ppsa)
     foreach(t IN LISTS PPS_VM_TESTS)
@@ -30,6 +31,25 @@ if(PPS_BUILD_TOOLS)
         set_tests_properties(vm.${name} PROPERTIES SKIP_RETURN_CODE 77)
     endforeach()
     add_test(NAME vm.coverage COMMAND ${PPSTEST} coverage ${CMAKE_CURRENT_SOURCE_DIR}/vm)
+
+    # コンパイラ（DESIGN.md §8 P3）：ゴールデン（.pico → 逆アセンブル）、型エラー、e2e（コンパイルして pps_run で実行）
+    file(GLOB PPS_GOLDEN_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/compiler/*.pico)
+    foreach(t IN LISTS PPS_GOLDEN_TESTS)
+        get_filename_component(name ${t} NAME_WE)
+        add_test(NAME compiler.golden.${name} COMMAND ${PPSCTEST} golden ${t})
+    endforeach()
+    file(GLOB PPS_ERROR_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/compiler/errors/*.pico)
+    foreach(t IN LISTS PPS_ERROR_TESTS)
+        get_filename_component(name ${t} NAME_WE)
+        add_test(NAME compiler.error.${name} COMMAND ${PPSCTEST} error ${t})
+    endforeach()
+    file(GLOB PPS_E2E_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/e2e/*.pico)
+    foreach(t IN LISTS PPS_E2E_TESTS)
+        get_filename_component(name ${t} NAME_WE)
+        add_test(NAME e2e.${name}
+                 COMMAND ${PPSCTEST} e2e --pps-run $<TARGET_FILE:pps_run> --work ${CMAKE_BINARY_DIR}/e2e ${t})
+        set_tests_properties(e2e.${name} PROPERTIES SKIP_RETURN_CODE 77)
+    endforeach()
 endif()
 
 # ファジング（DESIGN.md §1 の安全性の確認）。VM を PPS_STEP_LIMIT 付きで別にビルドする。

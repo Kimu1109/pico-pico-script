@@ -4,5 +4,7 @@ version = "0.0.0"
 edition = "2021"
 description = "pico-pico-script compiler (.pico -> .ppb)"
 publish = false
+default-run = "ppsc"
 
 [dependencies]
+ppstools = { path = "../tools" }

@@ -1,0 +1,6 @@
+// 呼び出し以外の式は文にできない
+// error: 5:7: this expression cannot be used as a statement (only calls can)
+
+fn f(x: i32) {
+    x + 1
+}

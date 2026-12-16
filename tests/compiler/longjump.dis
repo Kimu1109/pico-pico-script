@@ -1,0 +1,141 @@
+; ppb version=0 flags=0x0000 globals=4 rom=0 code=346
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=1 locals=2 max_stack=2 ret=0    ; f
+  0001  PUSH_0
+  0002  STL 1
+  0004  LDL1
+  0005  LDL0
+  0006  LT_S
+  0007  JZ 0150
+  000a  LDG 0
+  000d  ADDI8 0
+  000f  STG 0
+  0012  LDG 0
+  0015  ADDI8 1
+  0017  STG 0
+  001a  LDG 0
+  001d  ADDI8 2
+  001f  STG 0
+  0022  LDG 0
+  0025  ADDI8 3
+  0027  STG 0
+  002a  LDG 0
+  002d  ADDI8 4
+  002f  STG 0
+  0032  LDG 0
+  0035  ADDI8 5
+  0037  STG 0
+  003a  LDG 0
+  003d  ADDI8 6
+  003f  STG 0
+  0042  LDG 0
+  0045  ADDI8 7
+  0047  STG 0
+  004a  LDG 0
+  004d  ADDI8 8
+  004f  STG 0
+  0052  LDG 0
+  0055  ADDI8 9
+  0057  STG 0
+  005a  LDG 0
+  005d  ADDI8 10
+  005f  STG 0
+  0062  LDG 0
+  0065  ADDI8 11
+  0067  STG 0
+  006a  LDG 0
+  006d  ADDI8 12
+  006f  STG 0
+  0072  LDG 0
+  0075  ADDI8 13
+  0077  STG 0
+  007a  LDG 0
+  007d  ADDI8 14
+  007f  STG 0
+  0082  LDG 0
+  0085  ADDI8 15
+  0087  STG 0
+  008a  LDG 0
+  008d  ADDI8 16
+  008f  STG 0
+  0092  LDG 0
+  0095  ADDI8 17
+  0097  STG 0
+  009a  LDG 0
+  009d  ADDI8 18
+  009f  STG 0
+  00a2  LDG 0
+  00a5  ADDI8 19
+  00a7  STG 0
+  00aa  LDG 0
+  00ad  ADDI8 20
+  00af  STG 0
+  00b2  LDG 0
+  00b5  ADDI8 21
+  00b7  STG 0
+  00ba  LDG 0
+  00bd  ADDI8 22
+  00bf  STG 0
+  00c2  LDG 0
+  00c5  ADDI8 23
+  00c7  STG 0
+  00ca  LDG 0
+  00cd  ADDI8 24
+  00cf  STG 0
+  00d2  LDG 0
+  00d5  ADDI8 25
+  00d7  STG 0
+  00da  LDG 0
+  00dd  ADDI8 26
+  00df  STG 0
+  00e2  LDG 0
+  00e5  ADDI8 27
+  00e7  STG 0
+  00ea  LDG 0
+  00ed  ADDI8 28
+  00ef  STG 0
+  00f2  LDG 0
+  00f5  ADDI8 29
+  00f7  STG 0
+  00fa  LDG 0
+  00fd  ADDI8 30
+  00ff  STG 0
+  0102  LDG 0
+  0105  ADDI8 31
+  0107  STG 0
+  010a  LDG 0
+  010d  ADDI8 32
+  010f  STG 0
+  0112  LDG 0
+  0115  ADDI8 33
+  0117  STG 0
+  011a  LDG 0
+  011d  ADDI8 34
+  011f  STG 0
+  0122  LDG 0
+  0125  ADDI8 35
+  0127  STG 0
+  012a  LDG 0
+  012d  ADDI8 36
+  012f  STG 0
+  0132  LDG 0
+  0135  ADDI8 37
+  0137  STG 0
+  013a  LDG 0
+  013d  ADDI8 38
+  013f  STG 0
+  0142  LDG 0
+  0145  ADDI8 39
+  0147  STG 0
+  014a  INCL 1, 1
+  014d  JMP 0004
+  0150  LDL0
+  0151  PUSH_0
+  0152  GT_S
+  0153  JZ_S 0159
+  0155  PUSH_0
+  0156  STG 0
+  0159  RET

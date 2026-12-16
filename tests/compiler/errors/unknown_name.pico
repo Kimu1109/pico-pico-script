@@ -1,0 +1,6 @@
+// 未定義の名前
+// error: 5:12: unknown name 'y'
+
+fn f() -> i32 {
+    return y
+}

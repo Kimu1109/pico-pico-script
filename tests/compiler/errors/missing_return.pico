@@ -1,0 +1,8 @@
+// 値を返す関数は、すべての経路で return が必要
+// error: 8:1: function 'f' must return a value on every path
+
+fn f(c: bool) -> i32 {
+    if c {
+        return 1
+    }
+}

@@ -32,10 +32,15 @@ impl Names {
 }
 
 pub fn disassemble(m: &Module, names: &Names) -> String {
+    disassemble_with(m, names, &[])
+}
+
+/// 関数名つき（コンパイラの --disasm とゴールデンテスト用）。func_names[i] が関数 i の名前。
+pub fn disassemble_with(m: &Module, names: &Names, func_names: &[String]) -> String {
     let mut s = String::new();
     let _ = writeln!(
         s,
-        "; tsb version={} flags={:#06x} globals={} rom={} code={}",
+        "; ppb version={} flags={:#06x} globals={} rom={} code={}",
         m.version,
         m.flags,
         m.globals_size,
@@ -66,7 +71,12 @@ pub fn disassemble(m: &Module, names: &Names) -> String {
             "\n.func {i} args={} locals={} max_stack={} ret={}",
             f.n_args, f.n_locals, f.max_stack, f.n_ret
         );
-        if i == 0 {
+        if let Some(n) = func_names.get(i) {
+            let _ = write!(s, "    ; {n}");
+            if !exported.is_empty() {
+                let _ = write!(s, " (export)");
+            }
+        } else if i == 0 {
             let _ = write!(s, "    ; __init");
         } else if !exported.is_empty() {
             let _ = write!(s, "    ; {}", exported.join(", "));
@@ -76,7 +86,7 @@ pub fn disassemble(m: &Module, names: &Names) -> String {
         while pc < end {
             match decode(&m.code, pc, end) {
                 Ok(ins) => {
-                    let _ = writeln!(s, "  {pc:04x}  {}", format_instr(m, names, pc, &ins));
+                    let _ = writeln!(s, "  {pc:04x}  {}", format_instr(m, names, func_names, pc, &ins));
                     pc += ins.len;
                 }
                 Err(_) => {
@@ -89,7 +99,7 @@ pub fn disassemble(m: &Module, names: &Names) -> String {
     s
 }
 
-fn format_instr(m: &Module, names: &Names, pc: usize, ins: &crate::decode::Instr) -> String {
+fn format_instr(m: &Module, names: &Names, func_names: &[String], pc: usize, ins: &crate::decode::Instr) -> String {
     let name = ins.info.name;
     let next = (pc + ins.len) as i64;
     match &ins.operand {
@@ -104,6 +114,9 @@ fn format_instr(m: &Module, names: &Names, pc: usize, ins: &crate::decode::Instr
             t
         }
         Operand::Int(v) => match ins.info.code {
+            op::CALL if func_names.get(*v as usize).is_some() => {
+                format!("{name} {v}    ; {}", func_names[*v as usize])
+            }
             op::CALLN => match m.natives.get(*v as usize) {
                 Some(n) => format!("{name} {v}    ; {}", names.show(n.name_hash)),
                 None => format!("{name} {v}"),

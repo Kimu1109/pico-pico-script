@@ -1,0 +1,5 @@
+// トップレベルの名前は一意
+// error: 5:4: 'a' is already declared
+
+var a: i32
+fn a() { }

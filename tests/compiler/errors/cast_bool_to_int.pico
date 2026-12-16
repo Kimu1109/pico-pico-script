@@ -1,0 +1,6 @@
+// bool は as で変換できない
+// error: 5:14: cannot cast bool to i32 (use a comparison to make a bool)
+
+fn f(b: bool) -> i32 {
+    return b as i32
+}

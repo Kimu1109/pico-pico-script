@@ -1,0 +1,6 @@
+// return の値の型が違う
+// error: 5:12: mismatched types: expected i32, found i16
+
+fn f(x: i16) -> i32 {
+    return x
+}

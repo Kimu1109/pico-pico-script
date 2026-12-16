@@ -1,0 +1,6 @@
+// && の両辺は bool
+// error: 5:12: operands of '&&' must be bool, found i32
+
+fn f(a: i32, b: bool) -> bool {
+    return a && b
+}

@@ -1,0 +1,90 @@
+; ppb version=0 flags=0x0001 globals=0 rom=0 code=97
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=2 locals=2 max_stack=3 ret=1    ; arith
+  0001  LDL0
+  0002  FNEG
+  0003  LDL1
+  0004  FMUL
+  0005  LDL0
+  0006  LDL1
+  0007  FDIV
+  0008  FADD
+  0009  PUSH_I32 1069547520    ; 1.5f
+  000e  FSUB
+  000f  RET1
+
+.func 2 args=2 locals=2 max_stack=2 ret=1    ; cmp
+  0010  LDL0
+  0011  LDL1
+  0012  FLT
+  0013  DUP
+  0014  JNZ_S 001a
+  0016  DROP
+  0017  LDL0
+  0018  LDL1
+  0019  FLE
+  001a  DUP
+  001b  JNZ_S 0022
+  001d  DROP
+  001e  LDL0
+  001f  LDL1
+  0020  SWAP
+  0021  FLT
+  0022  DUP
+  0023  JNZ_S 002a
+  0025  DROP
+  0026  LDL0
+  0027  LDL1
+  0028  SWAP
+  0029  FLE
+  002a  DUP
+  002b  JNZ_S 0031
+  002d  DROP
+  002e  LDL0
+  002f  LDL1
+  0030  FEQ
+  0031  DUP
+  0032  JNZ_S 0039
+  0034  DROP
+  0035  LDL0
+  0036  LDL1
+  0037  FEQ
+  0038  EQZ
+  0039  RET1
+
+.func 3 args=3 locals=6 max_stack=3 ret=1    ; conv
+  003a  LDL0
+  003b  I2F
+  003c  STL 3
+  003e  LDL1
+  003f  DUP
+  0040  PUSH_0
+  0041  LT_S
+  0042  JZ_S 0050
+  0044  DUP
+  0045  PUSH_1
+  0046  SHR_U
+  0047  SWAP
+  0048  PUSH_1
+  0049  AND
+  004a  OR
+  004b  I2F
+  004c  DUP
+  004d  FADD
+  004e  JMP_S 0051
+  0050  I2F
+  0051  STL 4
+  0053  LDL2
+  0054  F2I
+  0055  ZEXT8
+  0056  STL 5
+  0058  LDL3
+  0059  LDL 4
+  005b  FADD
+  005c  F2I
+  005d  LDL 5
+  005f  ADD
+  0060  RET1

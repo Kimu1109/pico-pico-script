@@ -1,0 +1,1542 @@
+//! 意味解析とコード生成（DESIGN.md §4・§5）
+//!
+//! トップレベルの名前を先に集め（前方参照のため）、構造体レイアウト・定数・関数の型・グローバルの配置を
+//! 決めてから、関数ごとに「式を型付きの木（TE）にする → スタックコードを出す」を文単位で行う。
+
+use std::collections::HashMap;
+
+use ppstools::module::{fnv1a, Export, Func, Module, Native, FLAG_F32};
+use ppstools::opcodes::{self, op};
+use ppstools::stack;
+
+use crate::ast::*;
+use crate::diag::{err, Diag, Pos, Res};
+use crate::emit::Emitter;
+use crate::types::{cell_value, fold_bin, fold_cast, int_subset, normalize, Ty};
+
+pub struct Output {
+    pub module: Module,
+    /// 関数番号 → 名前（0 は `__init`）
+    pub func_names: Vec<String>,
+    pub native_names: Vec<String>,
+    pub export_names: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+enum Sym {
+    Const(usize),
+    Global(usize),
+    Struct(usize),
+    Extern(usize),
+    Func(usize),
+}
+
+#[derive(Clone, Debug)]
+enum CVal {
+    /// 型の付いていない整数定数（文脈の型になる。DESIGN.md §4.2）
+    Untyped(i64),
+    Typed(Ty, u32),
+}
+
+enum CState {
+    Todo,
+    Busy,
+    Done(CVal),
+}
+
+struct ConstInfo {
+    decl: usize,
+    state: CState,
+}
+
+struct StructInfo {
+    decl: usize,
+    /// 0 = 未計算、1 = 計算中（自己包含の検出）、2 = 済み
+    state: u8,
+    fields: Vec<(String, Ty, u32)>,
+    size: u32,
+    align: u32,
+}
+
+enum GLoc {
+    Cell(u16),
+    Mem(u32),
+}
+
+struct GlobalInfo {
+    decl: usize,
+    ty: Option<Ty>,
+    loc: GLoc,
+}
+
+struct ExternInfo {
+    decl: usize,
+    params: Vec<Ty>,
+    ret: Option<Ty>,
+    id: Option<u8>,
+}
+
+struct FuncInfo {
+    decl: usize,
+    params: Vec<Ty>,
+    ret: Option<Ty>,
+}
+
+/// 型付きの式。定数部分は畳み込み済み。
+#[derive(Clone, Debug)]
+enum TE {
+    Const(u32),
+    Rom(u16),
+    Local(u8),
+    Global(usize),
+    Load(Box<Place>, Ty),
+    /// 複合代入用：スタックトップの ref を複製して読む（DUP; LD* off）
+    DupLoad(u32, Ty),
+    Neg(Box<TE>, Ty),
+    BitNot(Box<TE>, Ty),
+    Not(Box<TE>),
+    Bin(BinOp, Box<TE>, Box<TE>, Ty),
+    AndAnd(Box<TE>, Box<TE>),
+    OrOr(Box<TE>, Box<TE>),
+    Cast(Box<TE>, Ty, Ty),
+    Call(u16, Vec<TE>),
+    CallN(u8, Vec<TE>, Option<Ty>),
+}
+
+/// グローバルの集約型の中の位置
+#[derive(Clone, Debug)]
+struct Place {
+    base: u32,
+    steps: Vec<Step>,
+}
+
+#[derive(Clone, Debug)]
+enum Step {
+    Off(u32),
+    /// 添字（BCHK len; IDX size）
+    Index(TE, u32, u32),
+}
+
+enum LV {
+    Local(u8, Ty),
+    Global(usize, Ty),
+    Mem(Place, Ty),
+}
+
+enum Found {
+    Local(u8, Ty),
+    Sym(Sym),
+}
+
+struct Local {
+    name: String,
+    slot: u8,
+    ty: Ty,
+}
+
+struct FnCtx {
+    name: String,
+    scopes: Vec<Vec<Local>>,
+    next: u32,
+    max: u32,
+    ret: Option<Ty>,
+    /// (break 先, continue 先)
+    loops: Vec<(usize, usize)>,
+    em: Emitter,
+    /// 一度でも使ったローカル番号（再利用時は 0 で初期化し直す）
+    dirty: [bool; 256],
+}
+
+pub struct Compiler<'a> {
+    decls: &'a [Decl],
+    syms: HashMap<String, Sym>,
+    consts: Vec<ConstInfo>,
+    structs: Vec<StructInfo>,
+    globals: Vec<GlobalInfo>,
+    externs: Vec<ExternInfo>,
+    funcs: Vec<FuncInfo>,
+    /// モジュール内のネイティブ番号 → externs の番号
+    natives: Vec<usize>,
+    rom: Vec<u8>,
+    strs: HashMap<Vec<u8>, u16>,
+    fx: Option<FnCtx>,
+    const_ctx: bool,
+    globals_size: u32,
+}
+
+fn kw_type_name(n: &str) -> bool {
+    Ty::from_name(n).is_some()
+}
+
+pub fn compile(decls: &[Decl]) -> Res<Output> {
+    let mut c = Compiler {
+        decls,
+        syms: HashMap::new(),
+        consts: Vec::new(),
+        structs: Vec::new(),
+        globals: Vec::new(),
+        externs: Vec::new(),
+        funcs: Vec::new(),
+        natives: Vec::new(),
+        rom: Vec::new(),
+        strs: HashMap::new(),
+        fx: None,
+        const_ctx: false,
+        globals_size: 0,
+    };
+    c.run()
+}
+
+impl<'a> Compiler<'a> {
+    fn run(&mut self) -> Res<Output> {
+        let decls = self.decls;
+        // 1. 名前を集める
+        for (i, d) in decls.iter().enumerate() {
+            if kw_type_name(&d.name) {
+                return err(d.pos, format!("'{}' is a built-in type name", d.name));
+            }
+            if self.syms.contains_key(&d.name) {
+                return err(d.pos, format!("'{}' is already declared", d.name));
+            }
+            let sym = match &d.kind {
+                DeclKind::Const { .. } => {
+                    self.consts.push(ConstInfo { decl: i, state: CState::Todo });
+                    Sym::Const(self.consts.len() - 1)
+                }
+                DeclKind::Var { .. } => {
+                    self.globals.push(GlobalInfo { decl: i, ty: None, loc: GLoc::Cell(0) });
+                    Sym::Global(self.globals.len() - 1)
+                }
+                DeclKind::Struct { .. } => {
+                    self.structs.push(StructInfo { decl: i, state: 0, fields: Vec::new(), size: 0, align: 1 });
+                    Sym::Struct(self.structs.len() - 1)
+                }
+                DeclKind::Extern { .. } => {
+                    self.externs.push(ExternInfo { decl: i, params: Vec::new(), ret: None, id: None });
+                    Sym::Extern(self.externs.len() - 1)
+                }
+                DeclKind::Fn { .. } => {
+                    self.funcs.push(FuncInfo { decl: i, params: Vec::new(), ret: None });
+                    Sym::Func(self.funcs.len() - 1)
+                }
+            };
+            self.syms.insert(d.name.clone(), sym);
+        }
+        if self.funcs.len() >= 0xFFFF {
+            return err(Pos::default(), "too many functions");
+        }
+
+        // 2. 構造体レイアウトと定数
+        for i in 0..self.structs.len() {
+            self.layout(i)?;
+        }
+        for i in 0..self.consts.len() {
+            self.const_val(i)?;
+        }
+
+        // 3. 関数・ネイティブの型
+        for i in 0..self.externs.len() {
+            let d = &decls[self.externs[i].decl];
+            let DeclKind::Extern { params, ret } = &d.kind else { unreachable!() };
+            if params.len() > 8 {
+                return err(d.pos, format!("native function '{}' has more than 8 parameters", d.name));
+            }
+            let mut ps = Vec::new();
+            for p in params {
+                let t = self.resolve_ty(&p.ty)?;
+                if !t.is_scalar() && t != Ty::Str {
+                    return err(p.ty.pos(), format!("parameter type {} is not allowed", self.tn(&t)));
+                }
+                ps.push(t);
+            }
+            let r = self.ret_ty(ret)?;
+            self.externs[i].params = ps;
+            self.externs[i].ret = r;
+        }
+        for i in 0..self.funcs.len() {
+            let d = &decls[self.funcs[i].decl];
+            let DeclKind::Fn { params, ret, .. } = &d.kind else { unreachable!() };
+            let mut ps = Vec::new();
+            for p in params {
+                let t = self.resolve_ty(&p.ty)?;
+                if !t.is_scalar() {
+                    return err(p.ty.pos(), self.not_local_msg(&t, "parameter"));
+                }
+                ps.push(t);
+            }
+            if ps.len() > 255 {
+                return err(d.pos, "too many parameters (max 255)");
+            }
+            let r = self.ret_ty(ret)?;
+            self.funcs[i].params = ps;
+            self.funcs[i].ret = r;
+        }
+
+        // 4. グローバルの配置：スカラーはセル 0 から宣言順、集約型はその後ろに 4 バイト境界で
+        let mut cells = 0u32;
+        let mut aggs = Vec::new();
+        for i in 0..self.globals.len() {
+            let d = &decls[self.globals[i].decl];
+            let DeclKind::Var { ty, init } = &d.kind else { unreachable!() };
+            if let Some(t) = ty {
+                let t = self.resolve_ty(t)?;
+                if t == Ty::Str {
+                    return err(d.pos, "variables of type str are not allowed");
+                }
+                if t.is_aggregate() {
+                    if let Some(e) = init {
+                        return err(e.pos, "array and struct variables cannot have an initializer");
+                    }
+                    aggs.push(i);
+                }
+                self.globals[i].ty = Some(t);
+            }
+            if !self.globals[i].ty.as_ref().is_some_and(Ty::is_aggregate) {
+                self.globals[i].loc = GLoc::Cell(cells as u16);
+                cells += 1;
+            }
+        }
+        let mut off = cells * 4;
+        for i in aggs {
+            let t = self.globals[i].ty.clone().unwrap();
+            off = (off + 3) & !3;
+            self.globals[i].loc = GLoc::Mem(off);
+            off += self.size_of(&t);
+        }
+        self.globals_size = (off + 3) & !3;
+        if self.globals_size > 0xFFFF {
+            return err(Pos::default(), format!("global variables use {} bytes (max 65535)", self.globals_size));
+        }
+
+        // 5. 関数0（__init）：グローバルの初期化式を宣言順に実行する
+        let mut codes = Vec::new();
+        let mut n_locals = Vec::new();
+        self.fx = Some(FnCtx::new("__init", None));
+        for i in 0..self.globals.len() {
+            let d = &decls[self.globals[i].decl];
+            let DeclKind::Var { init: Some(e), .. } = &d.kind else { continue };
+            let want = self.globals[i].ty.clone();
+            let (te, t) = self.check(e, want.as_ref())?;
+            if let Some(w) = &want {
+                self.expect_ty(w, &t, e.pos)?;
+            } else if t == Ty::Str {
+                return err(e.pos, "variables of type str are not allowed");
+            }
+            self.globals[i].ty = Some(t);
+            if !matches!(te, TE::Const(0)) {
+                self.gen(&te);
+                let GLoc::Cell(c) = self.globals[i].loc else { unreachable!() };
+                self.em().imm(op::STG, c as i64);
+            }
+        }
+        self.em().op(op::RET);
+        let fx = self.fx.take().unwrap();
+        codes.push(fx.em.encode().map_err(|m| Diag::new(Pos::default(), m))?);
+        n_locals.push(0u8);
+
+        // 6. 関数本体
+        for i in 0..self.funcs.len() {
+            let (code, nl) = self.gen_fn(i)?;
+            codes.push(code);
+            n_locals.push(nl);
+        }
+
+        // 7. モジュール
+        let mut m = Module { globals_size: self.globals_size as u16, ..Default::default() };
+        let mut used_f32 = false;
+        let mut func_names = vec!["__init".to_string()];
+        let mut export_names = Vec::new();
+        for (i, code) in codes.iter().enumerate() {
+            let (n_args, n_ret) = if i == 0 {
+                (0, 0)
+            } else {
+                let f = &self.funcs[i - 1];
+                (f.params.len() as u8, f.ret.is_some() as u8)
+            };
+            m.funcs.push(Func { code_off: m.code.len() as u32, n_args, n_locals: n_locals[i], max_stack: 0, n_ret });
+            m.code.extend_from_slice(code);
+        }
+        for (i, f) in self.funcs.iter().enumerate() {
+            let d = &decls[f.decl];
+            func_names.push(d.name.clone());
+            if let DeclKind::Fn { export: true, .. } = d.kind {
+                m.exports.push(Export { name_hash: fnv1a(&d.name), func: (i + 1) as u16 });
+                export_names.push(d.name.clone());
+            }
+        }
+        let mut native_names = Vec::new();
+        for &e in &self.natives {
+            let x = &self.externs[e];
+            let name = &decls[x.decl].name;
+            m.natives.push(Native { name_hash: fnv1a(name), n_args: x.params.len() as u8, n_ret: x.ret.is_some() as u8 });
+            native_names.push(name.clone());
+        }
+        let mut hashes: Vec<u32> = m.natives.iter().map(|n| n.name_hash).collect();
+        hashes.sort_unstable();
+        if hashes.windows(2).any(|w| w[0] == w[1]) {
+            return err(Pos::default(), "two native function names have the same FNV-1a hash");
+        }
+        while !self.rom.len().is_multiple_of(4) {
+            self.rom.push(0);
+        }
+        if self.rom.len() > 0xFFFF {
+            return err(Pos::default(), "string literals use more than 64KB of ROM");
+        }
+        m.rom = std::mem::take(&mut self.rom);
+        for f in 0..m.funcs.len() {
+            let (s, e) = m.func_range(f);
+            let mut pc = s;
+            while pc < e {
+                let ins = ppstools::decode::decode(&m.code, pc, e).map_err(|x| Diag::new(Pos::default(), x))?;
+                used_f32 |= opcodes::by_code(m.code[pc]).is_some_and(|o| o.f32);
+                pc += ins.len;
+            }
+        }
+        if used_f32 {
+            m.flags |= FLAG_F32;
+        }
+        for f in 0..m.funcs.len() {
+            let pos = if f == 0 { Pos::default() } else { decls[self.funcs[f - 1].decl].pos };
+            m.funcs[f].max_stack = stack::max_stack(&m, f).map_err(|x| {
+                if x.contains("max_stack") || x.contains("254") {
+                    Diag::new(pos, "expression too deep (value stack would exceed 254 cells)")
+                } else {
+                    Diag::new(pos, format!("internal compiler error: {x}"))
+                }
+            })?;
+        }
+        Ok(Output { module: m, func_names, native_names, export_names })
+    }
+
+    // ---- 型 ----
+
+    fn tn(&self, t: &Ty) -> String {
+        match t {
+            Ty::Bool => "bool".into(),
+            Ty::I8 => "i8".into(),
+            Ty::U8 => "u8".into(),
+            Ty::I16 => "i16".into(),
+            Ty::U16 => "u16".into(),
+            Ty::I32 => "i32".into(),
+            Ty::U32 => "u32".into(),
+            Ty::F32 => "f32".into(),
+            Ty::Str => "str".into(),
+            Ty::Arr(e, n) => format!("[{}; {n}]", self.tn(e)),
+            Ty::Struct(i) => self.decls[self.structs[*i].decl].name.clone(),
+        }
+    }
+
+    fn not_local_msg(&self, t: &Ty, what: &str) -> String {
+        if t.is_aggregate() {
+            format!("{what} of type {} is not allowed: arrays and structs can only be global variables", self.tn(t))
+        } else {
+            format!("{what} of type {} is not allowed", self.tn(t))
+        }
+    }
+
+    fn ret_ty(&mut self, ret: &Option<TypeExpr>) -> Res<Option<Ty>> {
+        let Some(r) = ret else { return Ok(None) };
+        let t = self.resolve_ty(r)?;
+        if !t.is_scalar() {
+            return err(r.pos(), self.not_local_msg(&t, "return type"));
+        }
+        Ok(Some(t))
+    }
+
+    fn expect_ty(&self, want: &Ty, got: &Ty, pos: Pos) -> Res<()> {
+        if want != got {
+            return err(pos, format!("mismatched types: expected {}, found {}", self.tn(want), self.tn(got)));
+        }
+        Ok(())
+    }
+
+    fn resolve_ty(&mut self, t: &TypeExpr) -> Res<Ty> {
+        match t {
+            TypeExpr::Named(n, pos) => {
+                if let Some(t) = Ty::from_name(n) {
+                    return Ok(t);
+                }
+                match self.syms.get(n) {
+                    Some(Sym::Struct(i)) => {
+                        let i = *i;
+                        self.layout(i)?;
+                        Ok(Ty::Struct(i))
+                    }
+                    Some(_) => err(*pos, format!("'{n}' is not a type")),
+                    None => err(*pos, format!("unknown type '{n}'")),
+                }
+            }
+            TypeExpr::Array(elem, n, pos) => {
+                let et = self.resolve_ty(elem)?;
+                if et == Ty::Str {
+                    return err(elem.pos(), "arrays of str are not allowed");
+                }
+                let len = self.const_int(n)?;
+                if len < 1 {
+                    return err(n.pos, "array length must be at least 1");
+                }
+                let size = self.size_of(&et) as i64 * len;
+                if len > 0xFFFF || size > 0xFFFF {
+                    return err(*pos, "array is too large (max 65535 bytes)");
+                }
+                Ok(Ty::Arr(Box::new(et), len as u32))
+            }
+        }
+    }
+
+    fn size_of(&self, t: &Ty) -> u32 {
+        match t {
+            Ty::Arr(e, n) => self.size_of(e) * n,
+            Ty::Struct(i) => self.structs[*i].size,
+            _ => t.scalar_size(),
+        }
+    }
+
+    fn align_of(&self, t: &Ty) -> u32 {
+        match t {
+            Ty::Arr(e, _) => self.align_of(e),
+            Ty::Struct(i) => self.structs[*i].align,
+            _ => t.scalar_size(),
+        }
+    }
+
+    /// 構造体レイアウト（DESIGN.md §4.2）
+    fn layout(&mut self, i: usize) -> Res<()> {
+        let d = &self.decls[self.structs[i].decl];
+        match self.structs[i].state {
+            2 => return Ok(()),
+            1 => return err(d.pos, format!("struct '{}' contains itself", d.name)),
+            _ => {}
+        }
+        self.structs[i].state = 1;
+        let DeclKind::Struct { fields } = &d.kind else { unreachable!() };
+        if fields.is_empty() {
+            return err(d.pos, format!("struct '{}' has no fields", d.name));
+        }
+        let mut out: Vec<(String, Ty, u32)> = Vec::new();
+        let (mut off, mut align) = (0u32, 1u32);
+        for f in fields {
+            if out.iter().any(|(n, _, _)| *n == f.name) {
+                return err(f.pos, format!("duplicate field '{}'", f.name));
+            }
+            let t = self.resolve_ty(&f.ty)?;
+            if t == Ty::Str {
+                return err(f.ty.pos(), "fields of type str are not allowed");
+            }
+            let a = self.align_of(&t);
+            off = off.div_ceil(a) * a;
+            out.push((f.name.clone(), t.clone(), off));
+            off += self.size_of(&t);
+            align = align.max(a);
+            if off > 0xFFFF {
+                return err(d.pos, format!("struct '{}' is too large (max 65535 bytes)", d.name));
+            }
+        }
+        let s = &mut self.structs[i];
+        s.fields = out;
+        s.size = off.div_ceil(align) * align;
+        s.align = align;
+        s.state = 2;
+        Ok(())
+    }
+
+    // ---- 定数 ----
+
+    fn const_val(&mut self, i: usize) -> Res<CVal> {
+        let d = &self.decls[self.consts[i].decl];
+        match &self.consts[i].state {
+            CState::Done(v) => return Ok(v.clone()),
+            CState::Busy => return err(d.pos, format!("constant '{}' depends on itself", d.name)),
+            CState::Todo => {}
+        }
+        self.consts[i].state = CState::Busy;
+        let DeclKind::Const { ty, init } = &d.kind else { unreachable!() };
+        let v = if let Some(t) = ty {
+            let t = self.resolve_ty(t)?;
+            if !t.is_scalar() {
+                return err(d.pos, "a constant must have type bool, an integer type or f32");
+            }
+            let (v, vt) = self.check_const(init, Some(&t))?;
+            self.expect_ty(&t, &vt, init.pos)?;
+            CVal::Typed(t, v)
+        } else if self.is_untyped(init)? {
+            CVal::Untyped(self.eval_untyped(init)?)
+        } else {
+            let (v, t) = self.check_const(init, None)?;
+            CVal::Typed(t, v)
+        };
+        self.consts[i].state = CState::Done(v.clone());
+        Ok(v)
+    }
+
+    fn check_const(&mut self, e: &Expr, hint: Option<&Ty>) -> Res<(u32, Ty)> {
+        let saved = self.const_ctx;
+        self.const_ctx = true;
+        let r = self.check(e, hint);
+        self.const_ctx = saved;
+        let (te, t) = r?;
+        match te {
+            TE::Const(v) => Ok((v, t)),
+            _ => err(e.pos, "expected a constant expression"),
+        }
+    }
+
+    /// 配列の長さなどの整数定数
+    fn const_int(&mut self, e: &Expr) -> Res<i64> {
+        if self.is_untyped(e)? {
+            return self.eval_untyped(e);
+        }
+        let (v, t) = self.check_const(e, None)?;
+        if !t.is_int() {
+            return err(e.pos, format!("expected an integer constant, found {}", self.tn(&t)));
+        }
+        Ok(cell_value(&t, v))
+    }
+
+    /// 型の付いていない整数定数の式か（リテラルと、型を省略した整数 const の組み合わせ）
+    fn is_untyped(&mut self, e: &Expr) -> Res<bool> {
+        Ok(match &e.kind {
+            ExprKind::Int(_) => true,
+            ExprKind::Paren(x) | ExprKind::Unary(UnOp::Neg | UnOp::BitNot, x) => self.is_untyped(x)?,
+            ExprKind::Binary(o, a, b) if !o.is_cmp() && !o.is_logic() => self.is_untyped(a)? && self.is_untyped(b)?,
+            ExprKind::Ident(n) => match self.lookup(n) {
+                Some(Found::Sym(Sym::Const(i))) => matches!(self.const_val(i)?, CVal::Untyped(_)),
+                _ => false,
+            },
+            _ => false,
+        })
+    }
+
+    fn eval_untyped(&mut self, e: &Expr) -> Res<i64> {
+        let over = || Diag::new(e.pos, "integer constant expression overflows");
+        Ok(match &e.kind {
+            ExprKind::Int(v) => *v as i64,
+            ExprKind::Paren(x) => self.eval_untyped(x)?,
+            ExprKind::Unary(UnOp::Neg, x) => self.eval_untyped(x)?.checked_neg().ok_or_else(over)?,
+            ExprKind::Unary(UnOp::BitNot, x) => !self.eval_untyped(x)?,
+            ExprKind::Ident(n) => match self.lookup(n) {
+                Some(Found::Sym(Sym::Const(i))) => match self.const_val(i)? {
+                    CVal::Untyped(v) => v,
+                    CVal::Typed(..) => unreachable!(),
+                },
+                _ => unreachable!(),
+            },
+            ExprKind::Binary(o, a, b) => {
+                let (x, y) = (self.eval_untyped(a)? as i128, self.eval_untyped(b)? as i128);
+                let r = match o {
+                    BinOp::Add => x + y,
+                    BinOp::Sub => x - y,
+                    BinOp::Mul => x * y,
+                    BinOp::Div | BinOp::Rem if y == 0 => return err(e.pos, "division by zero"),
+                    BinOp::Div => x / y,
+                    BinOp::Rem => x % y,
+                    BinOp::And => x & y,
+                    BinOp::Or => x | y,
+                    BinOp::Xor => x ^ y,
+                    BinOp::Shl | BinOp::Shr if !(0..64).contains(&y) => {
+                        return err(e.pos, format!("shift amount {y} is out of range"))
+                    }
+                    BinOp::Shl => x << y,
+                    BinOp::Shr => x >> y,
+                    _ => unreachable!(),
+                };
+                i64::try_from(r).map_err(|_| over())?
+            }
+            _ => unreachable!(),
+        })
+    }
+
+    fn int_const(&self, t: &Ty, v: i64, pos: Pos) -> Res<u32> {
+        let (lo, hi) = t.range();
+        if v < lo || v > hi {
+            return err(pos, format!("integer constant {v} is out of range for type {}", self.tn(t)));
+        }
+        Ok(v as u32)
+    }
+
+    // ---- 名前 ----
+
+    fn lookup(&self, n: &str) -> Option<Found> {
+        if !self.const_ctx {
+            if let Some(fx) = &self.fx {
+                for s in fx.scopes.iter().rev() {
+                    if let Some(l) = s.iter().find(|l| l.name == n) {
+                        return Some(Found::Local(l.slot, l.ty.clone()));
+                    }
+                }
+            }
+        }
+        self.syms.get(n).map(|s| Found::Sym(*s))
+    }
+
+    fn intern(&mut self, s: &[u8], pos: Pos) -> Res<u16> {
+        if let Some(o) = self.strs.get(s) {
+            return Ok(*o);
+        }
+        if s.len() > 0xFFFF {
+            return err(pos, "string literal is too long");
+        }
+        if !self.rom.len().is_multiple_of(2) {
+            self.rom.push(0);
+        }
+        let off = self.rom.len();
+        if off > 0xFFFF {
+            return err(pos, "string literals use more than 64KB of ROM");
+        }
+        self.rom.extend_from_slice(&(s.len() as u16).to_le_bytes());
+        self.rom.extend_from_slice(s);
+        self.rom.push(0);
+        self.strs.insert(s.to_vec(), off as u16);
+        Ok(off as u16)
+    }
+
+    fn native_id(&mut self, e: usize, pos: Pos) -> Res<u8> {
+        if let Some(id) = self.externs[e].id {
+            return Ok(id);
+        }
+        if self.natives.len() >= 256 {
+            return err(pos, "too many native functions (max 256)");
+        }
+        let id = self.natives.len() as u8;
+        self.natives.push(e);
+        self.externs[e].id = Some(id);
+        Ok(id)
+    }
+
+    // ---- 式の型検査 ----
+
+    /// 値になる式を検査する。hint は文脈の型（整数リテラルの型を決める）。
+    fn check(&mut self, e: &Expr, hint: Option<&Ty>) -> Res<(TE, Ty)> {
+        if self.is_untyped(e)? {
+            let v = self.eval_untyped(e)?;
+            let t = match hint {
+                Some(t) if t.is_int() => t.clone(),
+                _ => Ty::I32,
+            };
+            return Ok((TE::Const(self.int_const(&t, v, e.pos)?), t));
+        }
+        match &e.kind {
+            ExprKind::Int(_) => unreachable!(),
+            ExprKind::Float(f) => Ok((TE::Const(f.to_bits()), Ty::F32)),
+            ExprKind::Bool(b) => Ok((TE::Const(*b as u32), Ty::Bool)),
+            ExprKind::Str(s) => {
+                if self.const_ctx {
+                    return err(e.pos, "expected a constant expression");
+                }
+                Ok((TE::Rom(self.intern(s, e.pos)?), Ty::Str))
+            }
+            ExprKind::Paren(x) => self.check(x, hint),
+            ExprKind::Ident(n) => match self.lookup(n) {
+                None => err(e.pos, format!("unknown name '{n}'")),
+                Some(Found::Local(s, t)) => Ok((TE::Local(s), t)),
+                Some(Found::Sym(sym)) => match sym {
+                    Sym::Const(i) => match self.const_val(i)? {
+                        CVal::Typed(t, v) => Ok((TE::Const(v), t)),
+                        CVal::Untyped(_) => unreachable!(),
+                    },
+                    Sym::Global(_) if self.const_ctx => err(e.pos, format!("'{n}' is not a constant")),
+                    Sym::Global(i) => match &self.globals[i].ty {
+                        None => err(e.pos, format!("the type of '{n}' is not known here; give it a type")),
+                        Some(t) if t.is_aggregate() => err(e.pos, self.agg_value_msg(t)),
+                        Some(t) => Ok((TE::Global(i), t.clone())),
+                    },
+                    Sym::Struct(_) => err(e.pos, format!("'{n}' is a type, not a value")),
+                    Sym::Extern(_) | Sym::Func(_) => err(e.pos, format!("'{n}' is a function; call it with ()")),
+                },
+            },
+            ExprKind::Unary(o, x) => {
+                let pos = e.pos;
+                match o {
+                    UnOp::Neg => {
+                        let (t, ty) = self.check(x, hint)?;
+                        if !(ty.is_int() || ty == Ty::F32) {
+                            return err(pos, format!("operator '-' cannot be applied to type {}", self.tn(&ty)));
+                        }
+                        Ok(match t {
+                            TE::Const(v) if ty == Ty::F32 => (TE::Const((-f32::from_bits(v)).to_bits()), ty),
+                            TE::Const(v) => (TE::Const(normalize(&ty, 0u32.wrapping_sub(v))), ty),
+                            t => (TE::Neg(Box::new(t), ty.clone()), ty),
+                        })
+                    }
+                    UnOp::Not => {
+                        let (t, ty) = self.check(x, Some(&Ty::Bool))?;
+                        if ty != Ty::Bool {
+                            return err(pos, format!("operator '!' needs a bool, found {}", self.tn(&ty)));
+                        }
+                        Ok(match t {
+                            TE::Const(v) => (TE::Const(v ^ 1), ty),
+                            t => (TE::Not(Box::new(t)), ty),
+                        })
+                    }
+                    UnOp::BitNot => {
+                        let (t, ty) = self.check(x, hint)?;
+                        if !ty.is_int() {
+                            return err(pos, format!("operator '~' needs an integer, found {}", self.tn(&ty)));
+                        }
+                        Ok(match t {
+                            TE::Const(v) => (TE::Const(normalize(&ty, !v)), ty),
+                            t => (TE::BitNot(Box::new(t), ty.clone()), ty),
+                        })
+                    }
+                }
+            }
+            ExprKind::Binary(o, a, b) => {
+                let o = *o;
+                if o.is_logic() {
+                    let ra = self.check(a, Some(&Ty::Bool))?;
+                    let rb = self.check(b, Some(&Ty::Bool))?;
+                    for (r, x) in [(&ra, a), (&rb, b)] {
+                        if r.1 != Ty::Bool {
+                            return err(x.pos, format!("operands of '{}' must be bool, found {}", o.text(), self.tn(&r.1)));
+                        }
+                    }
+                    let and = o == BinOp::AndAnd;
+                    return Ok((
+                        match (ra.0, rb.0) {
+                            (TE::Const(x), tb) if (x == 1) == and => tb, // true && b / false || b
+                            (TE::Const(x), _) => TE::Const(x),          // false && b / true || b
+                            (ta, tb) if and => TE::AndAnd(Box::new(ta), Box::new(tb)),
+                            (ta, tb) => TE::OrOr(Box::new(ta), Box::new(tb)),
+                        },
+                        Ty::Bool,
+                    ));
+                }
+                let oh = if o.is_cmp() { None } else { hint };
+                let (ra, rb) = if self.is_untyped(a)? && !self.is_untyped(b)? {
+                    let rb = self.check(b, oh)?;
+                    let ra = self.check(a, Some(&rb.1))?;
+                    (ra, rb)
+                } else {
+                    let ra = self.check(a, oh)?;
+                    let rb = self.check(b, Some(&ra.1))?;
+                    (ra, rb)
+                };
+                self.binary(o, e.pos, ra, rb)
+            }
+            ExprKind::Cast(x, t) => {
+                let to = self.resolve_ty(t)?;
+                if !to.is_scalar() {
+                    return err(t.pos(), format!("cannot cast to type {}", self.tn(&to)));
+                }
+                if to.is_int() && self.is_untyped(x)? {
+                    let v = self.eval_untyped(x)?;
+                    let (lo, hi) = to.range();
+                    if lo <= v && v <= hi {
+                        return Ok((TE::Const(v as u32), to));
+                    }
+                }
+                let (tx, from) = self.check(x, None)?;
+                if from == to {
+                    return Ok((tx, to));
+                }
+                if from == Ty::Bool || to == Ty::Bool || from == Ty::Str {
+                    let hint = if from == Ty::Bool || to == Ty::Bool { " (use a comparison to make a bool)" } else { "" };
+                    return err(e.pos, format!("cannot cast {} to {}{hint}", self.tn(&from), self.tn(&to)));
+                }
+                Ok(match tx {
+                    TE::Const(v) => (TE::Const(fold_cast(&from, &to, v)), to),
+                    tx => (TE::Cast(Box::new(tx), from, to.clone()), to),
+                })
+            }
+            ExprKind::Call(n, args) => {
+                let (te, r) = self.call(n, args, e.pos)?;
+                match r {
+                    Some(t) => Ok((te, t)),
+                    None => err(e.pos, format!("function '{n}' does not return a value")),
+                }
+            }
+            ExprKind::Index(..) | ExprKind::Field(..) => {
+                let (p, t) = self.place(e)?;
+                if !t.is_scalar() {
+                    return err(e.pos, self.agg_value_msg(&t));
+                }
+                Ok((TE::Load(Box::new(p), t.clone()), t))
+            }
+        }
+    }
+
+    fn agg_value_msg(&self, t: &Ty) -> String {
+        format!("a value of type {} cannot be used here (use its elements or fields)", self.tn(t))
+    }
+
+    fn binary(&mut self, o: BinOp, pos: Pos, (ta, tya): (TE, Ty), (tb, tyb): (TE, Ty)) -> Res<(TE, Ty)> {
+        if tya != tyb {
+            return err(
+                pos,
+                format!("mismatched types in '{}': {} and {}", o.text(), self.tn(&tya), self.tn(&tyb)),
+            );
+        }
+        let ok = match o {
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                tya.is_int() || tya == Ty::F32
+            }
+            BinOp::Rem | BinOp::And | BinOp::Or | BinOp::Xor | BinOp::Shl | BinOp::Shr => tya.is_int(),
+            BinOp::Eq | BinOp::Ne => tya.is_scalar(),
+            BinOp::AndAnd | BinOp::OrOr => unreachable!(),
+        };
+        if !ok {
+            return err(pos, format!("operator '{}' cannot be applied to type {}", o.text(), self.tn(&tya)));
+        }
+        let rt = if o.is_cmp() { Ty::Bool } else { tya.clone() };
+        if let (TE::Const(a), TE::Const(b)) = (&ta, &tb) {
+            let v = fold_bin(o, &tya, *a, *b).map_err(|m| Diag::new(pos, m))?;
+            return Ok((TE::Const(v), rt));
+        }
+        Ok((TE::Bin(o, Box::new(ta), Box::new(tb), tya), rt))
+    }
+
+    fn call(&mut self, n: &str, args: &[Expr], pos: Pos) -> Res<(TE, Option<Ty>)> {
+        if self.const_ctx {
+            return err(pos, "function calls are not allowed in constant expressions");
+        }
+        let (params, ret, target) = match self.lookup(n) {
+            Some(Found::Sym(Sym::Func(i))) => (self.funcs[i].params.clone(), self.funcs[i].ret.clone(), Ok(i)),
+            Some(Found::Sym(Sym::Extern(i))) => (self.externs[i].params.clone(), self.externs[i].ret.clone(), Err(i)),
+            None => return err(pos, format!("unknown function '{n}'")),
+            Some(_) => return err(pos, format!("'{n}' is not a function")),
+        };
+        if args.len() != params.len() {
+            return err(
+                pos,
+                format!("function '{n}' takes {} argument(s) but {} were given", params.len(), args.len()),
+            );
+        }
+        let mut tes = Vec::new();
+        for (a, p) in args.iter().zip(&params) {
+            let (te, t) = self.check(a, Some(p))?;
+            self.expect_ty(p, &t, a.pos)?;
+            tes.push(te);
+        }
+        Ok(match target {
+            Ok(i) => (TE::Call((i + 1) as u16, tes), ret),
+            Err(i) => {
+                let id = self.native_id(i, pos)?;
+                (TE::CallN(id, tes, ret.clone()), ret)
+            }
+        })
+    }
+
+    /// グローバルの集約型の中の位置（a、a[i]、a.f の組み合わせ）
+    fn place(&mut self, e: &Expr) -> Res<(Place, Ty)> {
+        match &e.kind {
+            ExprKind::Paren(x) => self.place(x),
+            ExprKind::Ident(n) => match self.lookup(n) {
+                None => err(e.pos, format!("unknown name '{n}'")),
+                Some(Found::Sym(Sym::Global(_))) if self.const_ctx => err(e.pos, format!("'{n}' is not a constant")),
+                Some(Found::Sym(Sym::Global(i))) => match (&self.globals[i].loc, &self.globals[i].ty) {
+                    (GLoc::Mem(off), Some(t)) => Ok((Place { base: *off, steps: Vec::new() }, t.clone())),
+                    _ => err(e.pos, format!("'{n}' is not an array or struct")),
+                },
+                Some(_) => err(e.pos, format!("'{n}' is not an array or struct")),
+            },
+            ExprKind::Index(b, i) => {
+                let (mut p, t) = self.place(b)?;
+                let Ty::Arr(elem, n) = t else {
+                    return err(e.pos, format!("cannot index into a value of type {}", self.tn(&t)));
+                };
+                let (ti, tyi) = self.check(i, None)?;
+                if !tyi.is_int() {
+                    return err(i.pos, format!("array index must be an integer, found {}", self.tn(&tyi)));
+                }
+                let size = self.size_of(&elem);
+                match ti {
+                    // 定数の添字は範囲をここで確かめ、BCHK を省く（DESIGN.md §4.5）
+                    TE::Const(v) => {
+                        if v >= n {
+                            return err(
+                                i.pos,
+                                format!("index {} is out of bounds for an array of length {n}", cell_value(&tyi, v)),
+                            );
+                        }
+                        p.steps.push(Step::Off(v * size));
+                    }
+                    ti => p.steps.push(Step::Index(ti, n, size)),
+                }
+                Ok((p, *elem))
+            }
+            ExprKind::Field(b, f) => {
+                let (mut p, t) = self.place(b)?;
+                let Ty::Struct(si) = t else {
+                    return err(e.pos, format!("type {} has no fields", self.tn(&t)));
+                };
+                let Some((_, ft, off)) = self.structs[si].fields.iter().find(|(n, _, _)| n == f).cloned() else {
+                    return err(e.pos, format!("struct {} has no field '{f}'", self.tn(&t)));
+                };
+                p.steps.push(Step::Off(off));
+                Ok((p, ft))
+            }
+            _ => err(e.pos, "expression is not an array or struct"),
+        }
+    }
+
+    fn lvalue(&mut self, e: &Expr) -> Res<LV> {
+        match &e.kind {
+            ExprKind::Paren(x) => self.lvalue(x),
+            ExprKind::Ident(n) => match self.lookup(n) {
+                None => err(e.pos, format!("unknown name '{n}'")),
+                Some(Found::Local(s, t)) => Ok(LV::Local(s, t)),
+                Some(Found::Sym(Sym::Global(i))) => match (&self.globals[i].loc, self.globals[i].ty.clone()) {
+                    (_, None) => err(e.pos, format!("the type of '{n}' is not known here; give it a type")),
+                    (GLoc::Cell(_), Some(t)) => Ok(LV::Global(i, t)),
+                    (GLoc::Mem(off), Some(t)) => Ok(LV::Mem(Place { base: *off, steps: Vec::new() }, t)),
+                },
+                Some(Found::Sym(Sym::Const(_))) => err(e.pos, format!("cannot assign to constant '{n}'")),
+                Some(_) => err(e.pos, format!("cannot assign to '{n}'")),
+            },
+            ExprKind::Index(..) | ExprKind::Field(..) => {
+                let (p, t) = self.place(e)?;
+                Ok(LV::Mem(p, t))
+            }
+            _ => err(e.pos, "cannot assign to this expression"),
+        }
+    }
+
+    // ---- 文 ----
+
+    fn em(&mut self) -> &mut Emitter {
+        &mut self.fx.as_mut().unwrap().em
+    }
+
+    fn gen_fn(&mut self, fi: usize) -> Res<(Vec<u8>, u8)> {
+        let d = &self.decls[self.funcs[fi].decl];
+        let DeclKind::Fn { params, body, .. } = &d.kind else { unreachable!() };
+        self.fx = Some(FnCtx::new(&d.name, self.funcs[fi].ret.clone()));
+        for (p, t) in params.iter().zip(self.funcs[fi].params.clone()) {
+            if self.fx.as_ref().unwrap().scopes[0].iter().any(|l| l.name == p.name) {
+                return err(p.pos, format!("duplicate parameter '{}'", p.name));
+            }
+            self.declare(&p.name, t, p.pos)?;
+        }
+        self.block(body)?;
+        if self.em().reachable {
+            if self.funcs[fi].ret.is_some() {
+                return err(body.end, format!("function '{}' must return a value on every path", d.name));
+            }
+            self.em().op(op::RET);
+        }
+        let fx = self.fx.take().unwrap();
+        let code = fx.em.encode().map_err(|m| Diag::new(d.pos, m))?;
+        Ok((code, fx.max as u8))
+    }
+
+    fn declare(&mut self, name: &str, ty: Ty, pos: Pos) -> Res<u8> {
+        if kw_type_name(name) {
+            return err(pos, format!("'{name}' is a built-in type name"));
+        }
+        if self.lookup(name).is_some() {
+            return err(pos, format!("'{name}' is already declared (shadowing is not allowed)"));
+        }
+        let fx = self.fx.as_mut().unwrap();
+        if fx.next >= 255 {
+            return err(pos, "too many local variables (max 255 including parameters)");
+        }
+        let slot = fx.next as u8;
+        fx.next += 1;
+        fx.max = fx.max.max(fx.next);
+        fx.scopes.last_mut().unwrap().push(Local { name: name.to_string(), slot, ty });
+        Ok(slot)
+    }
+
+    fn block(&mut self, b: &Block) -> Res<()> {
+        let fx = self.fx.as_mut().unwrap();
+        fx.scopes.push(Vec::new());
+        let saved = fx.next;
+        for s in &b.stmts {
+            self.stmt(s)?;
+        }
+        let fx = self.fx.as_mut().unwrap();
+        fx.scopes.pop();
+        fx.next = saved;
+        Ok(())
+    }
+
+    fn cond(&mut self, e: &Expr) -> Res<TE> {
+        let (te, t) = self.check(e, Some(&Ty::Bool))?;
+        if t != Ty::Bool {
+            return err(e.pos, format!("condition must be bool, found {}", self.tn(&t)));
+        }
+        Ok(te)
+    }
+
+    fn stmt(&mut self, s: &Stmt) -> Res<()> {
+        match &s.kind {
+            StmtKind::Var { name, ty, init } => {
+                let want = match ty {
+                    Some(t) => {
+                        let t = self.resolve_ty(t)?;
+                        if !t.is_scalar() {
+                            return err(s.pos, self.not_local_msg(&t, "local variable"));
+                        }
+                        Some(t)
+                    }
+                    None => None,
+                };
+                let init = match init {
+                    Some(e) => {
+                        let (te, t) = self.check(e, want.as_ref())?;
+                        if let Some(w) = &want {
+                            self.expect_ty(w, &t, e.pos)?;
+                        } else if !t.is_scalar() {
+                            return err(e.pos, self.not_local_msg(&t, "local variable"));
+                        }
+                        Some((te, t))
+                    }
+                    None => None,
+                };
+                let t = want.or_else(|| init.as_ref().map(|i| i.1.clone())).unwrap();
+                let slot = self.declare(name, t, s.pos)?;
+                let fx = self.fx.as_mut().unwrap();
+                let reinit = fx.dirty[slot as usize] || !fx.loops.is_empty();
+                fx.dirty[slot as usize] = true;
+                match init {
+                    Some((te, _)) => {
+                        self.gen(&te);
+                        self.em().imm(op::STL, slot as i64);
+                    }
+                    // 初期化なしは 0（番号の再利用やループの2周目に備えて書き直す）
+                    None if reinit => {
+                        self.em().op(op::PUSH_0);
+                        self.em().imm(op::STL, slot as i64);
+                    }
+                    None => {}
+                }
+            }
+            StmtKind::Assign { target, op: aop, value } => self.assign(target, *aop, value, s.pos)?,
+            StmtKind::Expr(e) => {
+                let ExprKind::Call(n, args) = &e.kind else {
+                    return err(e.pos, "this expression cannot be used as a statement (only calls can)");
+                };
+                let (te, r) = self.call(n, args, e.pos)?;
+                self.gen(&te);
+                if r.is_some() {
+                    self.em().op(op::DROP);
+                }
+            }
+            StmtKind::If { cond, then, els } => {
+                let c = self.cond(cond)?;
+                if let TE::Const(v) = c {
+                    // 条件が定数なら通らない側のコードを出さない（型検査はする）
+                    let r0 = self.em().reachable;
+                    if v == 0 {
+                        self.em().reachable = false;
+                    }
+                    self.block(then)?;
+                    let r_then = self.em().reachable;
+                    self.em().reachable = v == 0 && r0;
+                    if let Some(e) = els {
+                        self.stmt(e)?;
+                    }
+                    let r_else = self.em().reachable;
+                    self.em().reachable = if v == 1 { r_then } else { r_else };
+                    return Ok(());
+                }
+                self.gen(&c);
+                let l_else = self.em().new_label();
+                self.em().jump(op::JZ, l_else);
+                self.block(then)?;
+                match els {
+                    Some(e) => {
+                        let l_end = self.em().new_label();
+                        self.em().jump(op::JMP, l_end);
+                        self.em().place(l_else);
+                        self.stmt(e)?;
+                        self.em().place(l_end);
+                    }
+                    None => self.em().place(l_else),
+                }
+            }
+            StmtKind::While { cond, body } => {
+                let head = self.em().new_label();
+                let end = self.em().new_label();
+                self.em().place(head);
+                let c = self.cond(cond)?;
+                if !matches!(c, TE::Const(1)) {
+                    self.gen(&c);
+                    self.em().jump(op::JZ, end);
+                }
+                self.loop_body(body, end, head)?;
+            }
+            StmtKind::Loop(body) => {
+                let head = self.em().new_label();
+                let end = self.em().new_label();
+                self.em().place(head);
+                self.loop_body(body, end, head)?;
+            }
+            StmtKind::Break | StmtKind::Continue => {
+                let Some(&(brk, cont)) = self.fx.as_ref().unwrap().loops.last() else {
+                    let w = if matches!(s.kind, StmtKind::Break) { "break" } else { "continue" };
+                    return err(s.pos, format!("'{w}' outside of a loop"));
+                };
+                let l = if matches!(s.kind, StmtKind::Break) { brk } else { cont };
+                self.em().jump(op::JMP, l);
+            }
+            StmtKind::Return(v) => {
+                let fx = self.fx.as_ref().unwrap();
+                let (ret, name) = (fx.ret.clone(), fx.name.clone());
+                match (v, ret) {
+                    (None, None) => self.em().op(op::RET),
+                    (Some(e), Some(t)) => {
+                        let (te, et) = self.check(e, Some(&t))?;
+                        self.expect_ty(&t, &et, e.pos)?;
+                        self.gen(&te);
+                        self.em().op(op::RET1);
+                    }
+                    (Some(e), None) => return err(e.pos, format!("function '{name}' does not return a value")),
+                    (None, Some(t)) => {
+                        return err(s.pos, format!("function '{name}' must return a value of type {}", self.tn(&t)))
+                    }
+                }
+            }
+            StmtKind::Block(b) => self.block(b)?,
+        }
+        Ok(())
+    }
+
+    fn loop_body(&mut self, body: &Block, end: usize, head: usize) -> Res<()> {
+        self.fx.as_mut().unwrap().loops.push((end, head));
+        self.block(body)?;
+        self.fx.as_mut().unwrap().loops.pop();
+        self.em().jump(op::JMP, head);
+        self.em().place(end);
+        Ok(())
+    }
+
+    fn assign(&mut self, target: &Expr, aop: Option<BinOp>, value: &Expr, pos: Pos) -> Res<()> {
+        let lv = self.lvalue(target)?;
+        let ty = match &lv {
+            LV::Local(_, t) | LV::Global(_, t) | LV::Mem(_, t) => t.clone(),
+        };
+        if ty.is_aggregate() {
+            // 構造体・配列の丸ごとの代入は MCOPY
+            if aop.is_some() {
+                return err(pos, format!("compound assignment cannot be applied to type {}", self.tn(&ty)));
+            }
+            let (src, st) = self.place(value).map_err(|_| Diag::new(value.pos, "expected an array or struct variable"))?;
+            self.expect_ty(&ty, &st, value.pos)?;
+            let LV::Mem(dst, _) = lv else { unreachable!() };
+            let size = self.size_of(&ty);
+            self.gen_addr_full(&dst);
+            self.gen_addr_full(&src);
+            self.em().imm(op::MCOPY, size as i64);
+            return Ok(());
+        }
+        let (rhs, rt) = self.check(value, Some(&ty))?;
+        let rhs = match aop {
+            None => {
+                self.expect_ty(&ty, &rt, value.pos)?;
+                rhs
+            }
+            Some(o) => {
+                // 左辺の読み出しは後で差し替える（Local / Global / DupLoad）
+                let lhs = match &lv {
+                    LV::Local(s, _) => TE::Local(*s),
+                    LV::Global(g, _) => TE::Global(*g),
+                    LV::Mem(..) => TE::DupLoad(0, ty.clone()),
+                };
+                let (te, _) = self.binary(o, pos, (lhs, ty.clone()), (rhs, rt))?;
+                te
+            }
+        };
+        match lv {
+            LV::Local(s, t) => {
+                // x += c / x -= c（i32・u32 で c が i8 に収まる）は INCL
+                if let TE::Bin(o @ (BinOp::Add | BinOp::Sub), a, b, _) = &rhs {
+                    if let (TE::Local(ls), TE::Const(c), true) = (&**a, &**b, matches!(t, Ty::I32 | Ty::U32)) {
+                        let d = if *o == BinOp::Add { *c as i32 } else { (*c as i32).wrapping_neg() };
+                        if *ls == s && (-128..=127).contains(&d) {
+                            self.em().incl(s, d as i8);
+                            return Ok(());
+                        }
+                    }
+                }
+                self.gen(&rhs);
+                self.em().imm(op::STL, s as i64);
+            }
+            LV::Global(g, _) => {
+                self.gen(&rhs);
+                let GLoc::Cell(c) = self.globals[g].loc else { unreachable!() };
+                self.em().imm(op::STG, c as i64);
+            }
+            LV::Mem(p, t) => {
+                let off = self.gen_addr(&p);
+                let rhs = match rhs {
+                    TE::Bin(o, a, b, bt) if matches!(*a, TE::DupLoad(..)) => {
+                        TE::Bin(o, Box::new(TE::DupLoad(off, t.clone())), b, bt)
+                    }
+                    r => r,
+                };
+                self.gen(&rhs);
+                self.em().imm(t.store_op(), off as i64);
+            }
+        }
+        Ok(())
+    }
+
+    // ---- コード生成 ----
+
+    /// 定数を足す（ADDI8 か PUSH; ADD）
+    fn add_const(&mut self, v: u32) {
+        if v == 0 {
+            return;
+        }
+        if v <= 127 {
+            self.em().imm(op::ADDI8, v as i64);
+        } else {
+            self.em().push_const(v);
+            self.em().op(op::ADD);
+        }
+    }
+
+    /// 位置の ref を積み、LD*/ST* の u8 オフセットに入れる残りを返す
+    fn gen_addr(&mut self, p: &Place) -> u32 {
+        let mut stat = p.base; // まだ ref を積んでいない間の静的なアドレス
+        let mut have_ref = false;
+        let mut off = 0u32;
+        for s in &p.steps {
+            match s {
+                Step::Off(o) if have_ref => off += o,
+                Step::Off(o) => stat += o,
+                Step::Index(i, len, size) => {
+                    if !have_ref {
+                        self.em().imm(op::GADDR, stat as i64);
+                        have_ref = true;
+                    } else {
+                        self.add_const(off);
+                        off = 0;
+                    }
+                    self.gen(i);
+                    self.em().imm(op::BCHK, *len as i64);
+                    self.em().imm(op::IDX, *size as i64);
+                }
+            }
+        }
+        if !have_ref {
+            self.em().imm(op::GADDR, stat as i64);
+            return 0;
+        }
+        if off > 255 {
+            self.add_const(off);
+            return 0;
+        }
+        off
+    }
+
+    fn gen_addr_full(&mut self, p: &Place) {
+        let off = self.gen_addr(p);
+        self.add_const(off);
+    }
+
+    fn ext(&mut self, t: &Ty) {
+        if let Some(o) = t.ext_op() {
+            self.em().op(o);
+        }
+    }
+
+    fn gen(&mut self, te: &TE) {
+        match te {
+            TE::Const(v) => self.em().push_const(*v),
+            TE::Rom(o) => self.em().imm(op::PUSH_ROM, *o as i64),
+            TE::Local(s) => self.em().ldl(*s),
+            TE::Global(g) => {
+                let GLoc::Cell(c) = self.globals[*g].loc else { unreachable!() };
+                self.em().imm(op::LDG, c as i64);
+            }
+            TE::Load(p, t) => {
+                let off = self.gen_addr(p);
+                self.em().imm(t.load_op(), off as i64);
+            }
+            TE::DupLoad(off, t) => {
+                self.em().op(op::DUP);
+                self.em().imm(t.load_op(), *off as i64);
+            }
+            TE::Neg(x, t) => {
+                self.gen(x);
+                if *t == Ty::F32 {
+                    self.em().op(op::FNEG);
+                } else {
+                    self.em().op(op::NEG);
+                    self.ext(t);
+                }
+            }
+            TE::BitNot(x, t) => {
+                self.gen(x);
+                self.em().op(op::BNOT);
+                if !t.is_signed() {
+                    self.ext(t); // 符号付きは符号拡張済みのまま
+                }
+            }
+            TE::Not(x) => {
+                self.gen(x);
+                self.em().op(op::EQZ);
+            }
+            TE::AndAnd(a, b) | TE::OrOr(a, b) => {
+                let end = self.em().new_label();
+                self.gen(a);
+                self.em().op(op::DUP);
+                self.em().jump(if matches!(te, TE::AndAnd(..)) { op::JZ } else { op::JNZ }, end);
+                self.em().op(op::DROP);
+                self.gen(b);
+                self.em().place(end);
+            }
+            TE::Bin(o, a, b, t) => self.gen_bin(*o, a, b, t),
+            TE::Cast(x, from, to) => {
+                self.gen(x);
+                self.gen_cast(from, to);
+            }
+            TE::Call(f, args) => {
+                for a in args {
+                    self.gen(a);
+                }
+                self.em().imm(op::CALL, *f as i64);
+            }
+            TE::CallN(id, args, ret) => {
+                for a in args {
+                    self.gen(a);
+                }
+                self.em().imm(op::CALLN, *id as i64);
+                // ネイティブの戻り値も狭い整数型の不変条件に合わせる
+                if let Some(t) = ret {
+                    self.ext(t);
+                }
+            }
+        }
+    }
+
+    fn gen_bin(&mut self, o: BinOp, a: &TE, b: &TE, t: &Ty) {
+        if *t == Ty::F32 {
+            self.gen(a);
+            self.gen(b);
+            let seq: &[u8] = match o {
+                BinOp::Add => &[op::FADD],
+                BinOp::Sub => &[op::FSUB],
+                BinOp::Mul => &[op::FMUL],
+                BinOp::Div => &[op::FDIV],
+                BinOp::Eq => &[op::FEQ],
+                BinOp::Ne => &[op::FEQ, op::EQZ],
+                BinOp::Lt => &[op::FLT],
+                BinOp::Le => &[op::FLE],
+                BinOp::Gt => &[op::SWAP, op::FLT],
+                BinOp::Ge => &[op::SWAP, op::FLE],
+                _ => unreachable!(),
+            };
+            for &x in seq {
+                self.em().op(x);
+            }
+            return;
+        }
+        // x + c / x - c（c が i8 に収まる）は ADDI8、x == 0 は EQZ
+        if let TE::Const(c) = b {
+            let d = match o {
+                BinOp::Add => Some(*c as i32),
+                BinOp::Sub => Some((*c as i32).wrapping_neg()),
+                _ => None,
+            };
+            if let Some(d) = d.filter(|d| (-128..=127).contains(d)) {
+                self.gen(a);
+                self.em().imm(op::ADDI8, d as i64);
+                self.ext(t);
+                return;
+            }
+            if o == BinOp::Eq && *c == 0 {
+                self.gen(a);
+                self.em().op(op::EQZ);
+                return;
+            }
+        }
+        self.gen(a);
+        self.gen(b);
+        let s = t.is_signed();
+        let code = match o {
+            BinOp::Add => op::ADD,
+            BinOp::Sub => op::SUB,
+            BinOp::Mul => op::MUL,
+            BinOp::Div if s => op::DIV_S,
+            BinOp::Div => op::DIV_U,
+            BinOp::Rem if s => op::REM_S,
+            BinOp::Rem => op::REM_U,
+            BinOp::And => op::AND,
+            BinOp::Or => op::OR,
+            BinOp::Xor => op::XOR,
+            BinOp::Shl => op::SHL,
+            BinOp::Shr if s => op::SHR_S,
+            BinOp::Shr => op::SHR_U,
+            BinOp::Eq => op::EQ,
+            BinOp::Ne => op::NE,
+            BinOp::Lt if s => op::LT_S,
+            BinOp::Lt => op::LT_U,
+            BinOp::Le if s => op::LE_S,
+            BinOp::Le => op::LE_U,
+            BinOp::Gt if s => op::GT_S,
+            BinOp::Gt => op::GT_U,
+            BinOp::Ge if s => op::GE_S,
+            BinOp::Ge => op::GE_U,
+            BinOp::AndAnd | BinOp::OrOr => unreachable!(),
+        };
+        self.em().op(code);
+        // 狭い型の幅でラップさせる（AND/OR/XOR/右シフト/剰余は拡張済みの形を保つ）
+        let wraps = match o {
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Shl => true,
+            BinOp::Div => s, // i8: -128 / -1
+            _ => false,
+        };
+        if wraps {
+            self.ext(t);
+        }
+    }
+
+    fn gen_cast(&mut self, from: &Ty, to: &Ty) {
+        match (from, to) {
+            (Ty::F32, Ty::F32) => {}
+            (Ty::F32, _) => {
+                // F2I で i32 に飽和変換し、狭い型へは切り詰める
+                self.em().op(op::F2I);
+                self.ext(to);
+            }
+            (Ty::U32, Ty::F32) => {
+                // 2^31 以上は I2F に負数として渡ってしまうので、半分にして（最下位ビットは丸めのために残す）2倍する
+                let small = self.em().new_label();
+                let end = self.em().new_label();
+                let em = self.em();
+                em.op(op::DUP);
+                em.op(op::PUSH_0);
+                em.op(op::LT_S);
+                em.jump(op::JZ, small);
+                em.op(op::DUP);
+                em.op(op::PUSH_1);
+                em.op(op::SHR_U);
+                em.op(op::SWAP);
+                em.op(op::PUSH_1);
+                em.op(op::AND);
+                em.op(op::OR);
+                em.op(op::I2F);
+                em.op(op::DUP);
+                em.op(op::FADD);
+                em.jump(op::JMP, end);
+                em.place(small);
+                em.op(op::I2F);
+                em.place(end);
+            }
+            (_, Ty::F32) => self.em().op(op::I2F),
+            _ => {
+                if !int_subset(from, to) {
+                    self.ext(to);
+                }
+            }
+        }
+    }
+}
+
+impl FnCtx {
+    fn new(name: &str, ret: Option<Ty>) -> FnCtx {
+        FnCtx {
+            name: name.to_string(),
+            scopes: vec![Vec::new()],
+            next: 0,
+            max: 0,
+            ret,
+            loops: Vec::new(),
+            em: Emitter::default(),
+            dirty: [false; 256],
+        }
+    }
+}

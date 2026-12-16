@@ -1,0 +1,9 @@
+// 内側での同名の再宣言（シャドーイング）はエラー
+// error: 7:9: 'x' is already declared (shadowing is not allowed)
+
+fn f() {
+    var x = 1
+    if true {
+        var x = 2
+    }
+}

@@ -1,0 +1,6 @@
+// シフトの右辺は左辺と同じ型
+// error: 5:14: mismatched types in '<<': u32 and u8
+
+fn f(a: u32, n: u8) -> u32 {
+    return a << n
+}

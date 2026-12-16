@@ -1,0 +1,227 @@
+//! 命令列の組み立て：仮ラベル、到達可能性、ジャンプの短縮（rel8 / rel16）、バイト列への符号化
+//!
+//! 到達できない位置（return・break などの後）に出そうとした命令は捨てる。
+//! 関数末尾の「素通り禁止」（spec/bytecode.md §6 手順6）と「値を返す関数の return 漏れ」
+//! （DESIGN.md §4.4）は、この到達可能性で判定する。
+
+use ppstools::opcodes::{self, op, OperandKind};
+
+#[derive(Clone, Copy, Debug)]
+pub enum Opnd {
+    None,
+    Imm(i64),
+    Label(usize),
+    IncL(u8, i8),
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Item {
+    Ins(u8, Opnd),
+    Label(usize),
+}
+
+pub struct Emitter {
+    items: Vec<Item>,
+    label_used: Vec<bool>,
+    /// 今の位置に制御が届くか
+    pub reachable: bool,
+}
+
+/// 長いジャンプ → 短いジャンプ
+fn short_of(op: u8) -> u8 {
+    match op {
+        op::JMP => op::JMP_S,
+        op::JZ => op::JZ_S,
+        op::JNZ => op::JNZ_S,
+        _ => unreachable!("not a jump: {op:#04x}"),
+    }
+}
+
+impl Default for Emitter {
+    fn default() -> Self {
+        Emitter { items: Vec::new(), label_used: Vec::new(), reachable: true }
+    }
+}
+
+impl Emitter {
+    pub fn new_label(&mut self) -> usize {
+        self.label_used.push(false);
+        self.label_used.len() - 1
+    }
+
+    /// ラベルを置く。前方からのジャンプで使われていれば、ここは到達可能になる。
+    pub fn place(&mut self, l: usize) {
+        self.items.push(Item::Label(l));
+        if self.label_used[l] {
+            self.reachable = true;
+        }
+    }
+
+    fn push(&mut self, o: u8, opnd: Opnd) {
+        if !self.reachable {
+            return;
+        }
+        self.items.push(Item::Ins(o, opnd));
+        if matches!(o, op::RET | op::RET1 | op::JMP | op::TRAP) {
+            self.reachable = false;
+        }
+    }
+
+    pub fn op(&mut self, o: u8) {
+        self.push(o, Opnd::None);
+    }
+
+    pub fn imm(&mut self, o: u8, v: i64) {
+        self.push(o, Opnd::Imm(v));
+    }
+
+    /// JMP / JZ / JNZ（符号化のときに届けば短い版にする）
+    pub fn jump(&mut self, o: u8, l: usize) {
+        if self.reachable {
+            self.label_used[l] = true;
+        }
+        self.push(o, Opnd::Label(l));
+    }
+
+    pub fn incl(&mut self, idx: u8, d: i8) {
+        self.push(op::INCL, Opnd::IncL(idx, d));
+    }
+
+    /// 定数を積む（PUSH_0 / PUSH_1 / PUSH_I8 / PUSH_I16 / PUSH_I32 から最短のもの）
+    pub fn push_const(&mut self, bits: u32) {
+        let v = bits as i32;
+        match v {
+            0 => self.op(op::PUSH_0),
+            1 => self.op(op::PUSH_1),
+            -128..=127 => self.imm(op::PUSH_I8, v as i64),
+            -32768..=32767 => self.imm(op::PUSH_I16, v as i64),
+            _ => self.imm(op::PUSH_I32, v as i64),
+        }
+    }
+
+    pub fn ldl(&mut self, idx: u8) {
+        match idx {
+            0 => self.op(op::LDL0),
+            1 => self.op(op::LDL1),
+            2 => self.op(op::LDL2),
+            3 => self.op(op::LDL3),
+            _ => self.imm(op::LDL, idx as i64),
+        }
+    }
+
+    pub fn ops_used(&self) -> impl Iterator<Item = u8> + '_ {
+        self.items.iter().filter_map(|it| match it {
+            Item::Ins(o, _) => Some(*o),
+            Item::Label(_) => None,
+        })
+    }
+
+    /// バイト列にする。ジャンプは rel8 で届けば短い版にし、サイズが変わるので収束するまで繰り返す。
+    pub fn encode(&self) -> Result<Vec<u8>, String> {
+        let n = self.items.len();
+        let mut long = vec![false; n];
+        let mut label_pos = vec![0i64; self.label_used.len()];
+        let mut item_pos = vec![0i64; n];
+        loop {
+            let mut pc = 0i64;
+            for (i, it) in self.items.iter().enumerate() {
+                item_pos[i] = pc;
+                match it {
+                    Item::Label(l) => label_pos[*l] = pc,
+                    Item::Ins(o, opnd) => pc += ins_len(*o, opnd, long[i]) as i64,
+                }
+            }
+            let mut changed = false;
+            for (i, it) in self.items.iter().enumerate() {
+                if let Item::Ins(_, Opnd::Label(l)) = it {
+                    if !long[i] {
+                        let rel = label_pos[*l] - (item_pos[i] + 2);
+                        if !(-128..=127).contains(&rel) {
+                            long[i] = true;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+
+        let mut out = Vec::new();
+        for (i, it) in self.items.iter().enumerate() {
+            let Item::Ins(o, opnd) = it else { continue };
+            match opnd {
+                Opnd::Label(l) => {
+                    let len = ins_len(*o, opnd, long[i]) as i64;
+                    let rel = label_pos[*l] - (item_pos[i] + len);
+                    if long[i] {
+                        let r = i16::try_from(rel).map_err(|_| "function too large (jump out of range)".to_string())?;
+                        out.push(*o);
+                        out.extend_from_slice(&r.to_le_bytes());
+                    } else {
+                        out.push(short_of(*o));
+                        out.push(rel as i8 as u8);
+                    }
+                }
+                Opnd::IncL(idx, d) => out.extend_from_slice(&[*o, *idx, *d as u8]),
+                Opnd::None => out.push(*o),
+                Opnd::Imm(v) => {
+                    out.push(*o);
+                    let kind = opcodes::by_code(*o).expect("known opcode").operand;
+                    match kind {
+                        OperandKind::U8 | OperandKind::I8 => out.push(*v as u8),
+                        OperandKind::U16 | OperandKind::I16 => out.extend_from_slice(&(*v as u16).to_le_bytes()),
+                        OperandKind::I32 => out.extend_from_slice(&(*v as u32).to_le_bytes()),
+                        k => unreachable!("immediate for operand kind {k:?}"),
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn ins_len(o: u8, opnd: &Opnd, long: bool) -> usize {
+    match opnd {
+        Opnd::Label(_) => {
+            if long {
+                3
+            } else {
+                2
+            }
+        }
+        _ => 1 + opcodes::by_code(o).expect("known opcode").operand.size().expect("fixed size"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relaxes_long_jumps() {
+        let mut e = Emitter::default();
+        let top = e.new_label();
+        let end = e.new_label();
+        e.place(top);
+        e.jump(op::JZ, end);
+        for _ in 0..200 {
+            e.op(op::NOP);
+        }
+        e.jump(op::JMP, top);
+        e.place(end);
+        e.op(op::RET);
+        let code = e.encode().unwrap();
+        assert_eq!(code[0], op::JZ); // 200 バイト先は rel8 で届かない
+        assert_eq!(code[203], op::JMP);
+    }
+
+    #[test]
+    fn unreachable_code_is_dropped() {
+        let mut e = Emitter::default();
+        e.op(op::RET);
+        e.op(op::NOP);
+        assert_eq!(e.encode().unwrap(), vec![op::RET]);
+    }
+}

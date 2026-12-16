@@ -1,0 +1,6 @@
+// loop の外の break
+// error: 5:5: 'break' outside of a loop
+
+fn f() {
+    break
+}

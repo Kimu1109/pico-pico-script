@@ -1,0 +1,29 @@
+// メモリ配置（§4.6）：スカラーのグローバルはセル（LDG/STG）、集約型は後ろに4バイト境界で（GADDR）、
+// 構造体レイアウト、BCHK と IDX、定数の添字は BCHK を省く、255 を超えるオフセット
+struct Rec { a: u8, b: i16, c: i32, d: bool }   // a@0 b@2 c@4 d@8、サイズ 12、境界 4
+struct Small { x: u8, y: u8, z: u8 }            // サイズ 3
+struct Big { pad: [u8; 300], tail: u16 }        // tail@300
+var s1: i32
+var arr: [Small; 5]                              // セル 2 個の後ろ（8）から
+var s2: u8
+var recs: [Rec; 3]                               // 8 + 15 → 24
+var big: Big
+var grid: [[i16; 4]; 3]
+
+fn read(i: i32, j: u8) -> i32 {
+    var v = recs[i].b as i32        // GADDR; 添字; BCHK 3; IDX 12; LD16_S 2
+    v += recs[1].c                  // 定数の添字：GADDR (24+12+4) だけ
+    v += arr[j].z as i32
+    v += big.tail as i32            // オフセット 300
+    v += grid[i][j] as i32          // 2 段の添字
+    if recs[0].d { v += 1 }
+    s2 = arr[4].y
+    s1 = v
+    return v
+}
+
+fn write(i: u32) {
+    big.pad[i] = 1
+    recs[i].d = true
+    grid[2][i] = -1
+}

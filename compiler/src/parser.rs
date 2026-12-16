@@ -1,0 +1,505 @@
+//! 構文解析（再帰下降、式は優先順位クライミング。DESIGN.md §4・§5）
+
+use crate::ast::*;
+use crate::diag::{err, Diag, Pos, Res};
+use crate::lexer::{Kw, Tok, Token};
+
+pub fn parse(toks: Vec<Token>) -> Res<Vec<Decl>> {
+    let mut p = Parser { toks, i: 0, depth: 0 };
+    let mut decls = Vec::new();
+    loop {
+        p.skip_newlines();
+        if p.peek() == &Tok::Eof {
+            return Ok(decls);
+        }
+        decls.push(p.decl()?);
+        p.end_of_item()?;
+    }
+}
+
+struct Parser {
+    toks: Vec<Token>,
+    i: usize,
+    /// 式・ブロックの入れ子の深さ（コンパイラ自身のスタックを守る）
+    depth: u32,
+}
+
+/// 入れ子の上限。これより深いソースはエラーにする。
+const MAX_DEPTH: u32 = 256;
+
+fn describe(t: &Tok) -> String {
+    match t {
+        Tok::Ident(s) => format!("identifier '{s}'"),
+        Tok::Int(_) | Tok::Float(_) => "number".into(),
+        Tok::Str(_) => "string literal".into(),
+        Tok::Kw(k) => format!("'{}'", format!("{k:?}").to_lowercase()),
+        Tok::P(p) => format!("'{p}'"),
+        Tok::Newline => "end of line".into(),
+        Tok::Eof => "end of file".into(),
+    }
+}
+
+impl Parser {
+    fn peek(&self) -> &Tok {
+        &self.toks[self.i].tok
+    }
+    fn peek_at(&self, n: usize) -> &Tok {
+        &self.toks[(self.i + n).min(self.toks.len() - 1)].tok
+    }
+    fn pos(&self) -> Pos {
+        self.toks[self.i].pos
+    }
+    fn next(&mut self) -> Token {
+        let t = self.toks[self.i].clone();
+        if self.i + 1 < self.toks.len() {
+            self.i += 1;
+        }
+        t
+    }
+    fn is_p(&self, p: &str) -> bool {
+        matches!(self.peek(), Tok::P(q) if *q == p)
+    }
+    fn is_kw(&self, k: Kw) -> bool {
+        self.peek() == &Tok::Kw(k)
+    }
+    fn eat_p(&mut self, p: &str) -> bool {
+        if self.is_p(p) {
+            self.next();
+            true
+        } else {
+            false
+        }
+    }
+    fn unexpected<T>(&self, what: &str) -> Res<T> {
+        err(self.pos(), format!("expected {what}, found {}", describe(self.peek())))
+    }
+    fn expect_p(&mut self, p: &str) -> Res<Pos> {
+        if self.is_p(p) {
+            Ok(self.next().pos)
+        } else {
+            self.unexpected(&format!("'{p}'"))
+        }
+    }
+    fn ident(&mut self) -> Res<(String, Pos)> {
+        match self.peek().clone() {
+            Tok::Ident(s) => {
+                let pos = self.next().pos;
+                Ok((s, pos))
+            }
+            _ => self.unexpected("identifier"),
+        }
+    }
+    fn enter(&mut self) -> Res<()> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return err(self.pos(), "nesting is too deep");
+        }
+        Ok(())
+    }
+
+    fn skip_newlines(&mut self) {
+        while self.peek() == &Tok::Newline {
+            self.next();
+        }
+    }
+    /// 宣言・文の後ろは改行か `}` か終端
+    fn end_of_item(&mut self) -> Res<()> {
+        match self.peek() {
+            Tok::Newline => {
+                self.next();
+                Ok(())
+            }
+            Tok::Eof => Ok(()),
+            Tok::P("}") => Ok(()),
+            _ => self.unexpected("end of line"),
+        }
+    }
+
+    // ---- 宣言 ----
+
+    fn decl(&mut self) -> Res<Decl> {
+        let pos = self.pos();
+        match self.peek() {
+            Tok::Kw(Kw::Const) => {
+                self.next();
+                let (name, pos) = self.ident()?;
+                let ty = if self.eat_p(":") { Some(self.ty()?) } else { None };
+                self.expect_p("=")?;
+                let init = self.expr()?;
+                Ok(Decl { name, pos, kind: DeclKind::Const { ty, init } })
+            }
+            Tok::Kw(Kw::Var) => {
+                self.next();
+                let (name, pos, ty, init) = self.var_rest()?;
+                Ok(Decl { name, pos, kind: DeclKind::Var { ty, init } })
+            }
+            Tok::Kw(Kw::Struct) => {
+                self.next();
+                let (name, pos) = self.ident()?;
+                self.expect_p("{")?;
+                let mut fields = Vec::new();
+                loop {
+                    self.skip_newlines();
+                    if self.eat_p("}") {
+                        break;
+                    }
+                    let (fname, fpos) = self.ident()?;
+                    self.expect_p(":")?;
+                    let ty = self.ty()?;
+                    fields.push(Param { name: fname, ty, pos: fpos });
+                    if !self.eat_p(",") && self.peek() != &Tok::Newline && !self.is_p("}") {
+                        return self.unexpected("',' or '}'");
+                    }
+                }
+                Ok(Decl { name, pos, kind: DeclKind::Struct { fields } })
+            }
+            Tok::Kw(Kw::Extern) => {
+                self.next();
+                if !self.is_kw(Kw::Fn) {
+                    return self.unexpected("'fn'");
+                }
+                self.next();
+                let (name, pos) = self.ident()?;
+                let (params, ret) = self.signature()?;
+                Ok(Decl { name, pos, kind: DeclKind::Extern { params, ret } })
+            }
+            Tok::Kw(Kw::Export) | Tok::Kw(Kw::Fn) => {
+                let export = self.is_kw(Kw::Export);
+                if export {
+                    self.next();
+                    if !self.is_kw(Kw::Fn) {
+                        return self.unexpected("'fn'");
+                    }
+                }
+                self.next();
+                let (name, pos) = self.ident()?;
+                let (params, ret) = self.signature()?;
+                let body = self.block()?;
+                Ok(Decl { name, pos, kind: DeclKind::Fn { params, ret, body, export } })
+            }
+            _ => err(pos, format!("expected a declaration, found {}", describe(self.peek()))),
+        }
+    }
+
+    fn var_rest(&mut self) -> Res<(String, Pos, Option<TypeExpr>, Option<Expr>)> {
+        let (name, pos) = self.ident()?;
+        let ty = if self.eat_p(":") { Some(self.ty()?) } else { None };
+        let init = if self.eat_p("=") { Some(self.expr()?) } else { None };
+        if ty.is_none() && init.is_none() {
+            return err(pos, format!("variable '{name}' needs a type or an initializer"));
+        }
+        Ok((name, pos, ty, init))
+    }
+
+    fn signature(&mut self) -> Res<(Vec<Param>, Option<TypeExpr>)> {
+        self.expect_p("(")?;
+        let mut params = Vec::new();
+        if !self.eat_p(")") {
+            loop {
+                let (name, pos) = self.ident()?;
+                self.expect_p(":")?;
+                let ty = self.ty()?;
+                params.push(Param { name, ty, pos });
+                if self.eat_p(")") {
+                    break;
+                }
+                self.expect_p(",")?;
+                if self.eat_p(")") {
+                    break;
+                }
+            }
+        }
+        let ret = if self.eat_p("->") { Some(self.ty()?) } else { None };
+        Ok((params, ret))
+    }
+
+    fn ty(&mut self) -> Res<TypeExpr> {
+        if self.is_p("[") {
+            let pos = self.next().pos;
+            self.enter()?;
+            let elem = self.ty();
+            self.depth -= 1;
+            let elem = elem?;
+            self.expect_p(";")?;
+            let n = self.expr()?;
+            self.expect_p("]")?;
+            return Ok(TypeExpr::Array(Box::new(elem), Box::new(n), pos));
+        }
+        match self.peek().clone() {
+            Tok::Ident(s) => {
+                let pos = self.next().pos;
+                Ok(TypeExpr::Named(s, pos))
+            }
+            _ => self.unexpected("a type"),
+        }
+    }
+
+    // ---- 文 ----
+
+    fn block(&mut self) -> Res<Block> {
+        self.enter()?;
+        let b = self.block_inner();
+        self.depth -= 1;
+        b
+    }
+
+    fn block_inner(&mut self) -> Res<Block> {
+        self.skip_newlines();
+        self.expect_p("{")?;
+        let mut stmts = Vec::new();
+        loop {
+            self.skip_newlines();
+            if self.is_p("}") {
+                let end = self.next().pos;
+                return Ok(Block { stmts, end });
+            }
+            if self.peek() == &Tok::Eof {
+                return self.unexpected("'}'");
+            }
+            stmts.push(self.stmt()?);
+            self.end_of_item()?;
+        }
+    }
+
+    fn stmt(&mut self) -> Res<Stmt> {
+        let pos = self.pos();
+        let kind = match self.peek() {
+            Tok::Kw(Kw::Var) => {
+                self.next();
+                let (name, _, ty, init) = self.var_rest()?;
+                StmtKind::Var { name, ty, init }
+            }
+            Tok::Kw(Kw::If) => return self.if_stmt(),
+            Tok::Kw(Kw::While) => {
+                self.next();
+                let cond = self.expr()?;
+                let body = self.block()?;
+                StmtKind::While { cond, body }
+            }
+            Tok::Kw(Kw::Loop) => {
+                self.next();
+                StmtKind::Loop(self.block()?)
+            }
+            Tok::Kw(Kw::Break) => {
+                self.next();
+                StmtKind::Break
+            }
+            Tok::Kw(Kw::Continue) => {
+                self.next();
+                StmtKind::Continue
+            }
+            Tok::Kw(Kw::Return) => {
+                self.next();
+                if matches!(self.peek(), Tok::Newline | Tok::Eof | Tok::P("}")) {
+                    StmtKind::Return(None)
+                } else {
+                    StmtKind::Return(Some(self.expr()?))
+                }
+            }
+            Tok::P("{") => StmtKind::Block(self.block()?),
+            Tok::Kw(k @ (Kw::Const | Kw::Fn | Kw::Struct | Kw::Extern | Kw::Export)) => {
+                return err(pos, format!("'{}' is only allowed at the top level", format!("{k:?}").to_lowercase()));
+            }
+            _ => {
+                let target = self.expr()?;
+                let op = match self.peek() {
+                    Tok::P("=") => Some(None),
+                    Tok::P("+=") => Some(Some(BinOp::Add)),
+                    Tok::P("-=") => Some(Some(BinOp::Sub)),
+                    Tok::P("*=") => Some(Some(BinOp::Mul)),
+                    Tok::P("/=") => Some(Some(BinOp::Div)),
+                    Tok::P("%=") => Some(Some(BinOp::Rem)),
+                    Tok::P("&=") => Some(Some(BinOp::And)),
+                    Tok::P("|=") => Some(Some(BinOp::Or)),
+                    Tok::P("^=") => Some(Some(BinOp::Xor)),
+                    Tok::P("<<=") => Some(Some(BinOp::Shl)),
+                    Tok::P(">>=") => Some(Some(BinOp::Shr)),
+                    _ => None,
+                };
+                match op {
+                    Some(op) => {
+                        self.next();
+                        let value = self.expr()?;
+                        StmtKind::Assign { target, op, value }
+                    }
+                    None => StmtKind::Expr(target),
+                }
+            }
+        };
+        Ok(Stmt { kind, pos })
+    }
+
+    fn if_stmt(&mut self) -> Res<Stmt> {
+        let pos = self.next().pos; // if
+        let cond = self.expr()?;
+        let then = self.block()?;
+        // `}` の次の行の else も受け付ける
+        let mut j = 0;
+        while self.peek_at(j) == &Tok::Newline {
+            j += 1;
+        }
+        let els = if self.peek_at(j) == &Tok::Kw(Kw::Else) {
+            self.skip_newlines();
+            let epos = self.next().pos;
+            if self.is_kw(Kw::If) {
+                Some(Box::new(self.if_stmt()?))
+            } else {
+                Some(Box::new(Stmt { kind: StmtKind::Block(self.block()?), pos: epos }))
+            }
+        } else {
+            None
+        };
+        Ok(Stmt { kind: StmtKind::If { cond, then, els }, pos })
+    }
+
+    // ---- 式 ----
+
+    pub fn expr(&mut self) -> Res<Expr> {
+        self.enter()?;
+        let e = self.binary(1);
+        self.depth -= 1;
+        e
+    }
+
+    fn binop(&self) -> Option<(BinOp, u8)> {
+        let Tok::P(p) = self.peek() else { return None };
+        Some(match *p {
+            "||" => (BinOp::OrOr, 1),
+            "&&" => (BinOp::AndAnd, 2),
+            "==" => (BinOp::Eq, 3),
+            "!=" => (BinOp::Ne, 3),
+            "<" => (BinOp::Lt, 3),
+            "<=" => (BinOp::Le, 3),
+            ">" => (BinOp::Gt, 3),
+            ">=" => (BinOp::Ge, 3),
+            "|" => (BinOp::Or, 4),
+            "^" => (BinOp::Xor, 5),
+            "&" => (BinOp::And, 6),
+            "<<" => (BinOp::Shl, 7),
+            ">>" => (BinOp::Shr, 7),
+            "+" => (BinOp::Add, 8),
+            "-" => (BinOp::Sub, 8),
+            "*" => (BinOp::Mul, 9),
+            "/" => (BinOp::Div, 9),
+            "%" => (BinOp::Rem, 9),
+            _ => return None,
+        })
+    }
+
+    fn binary(&mut self, min: u8) -> Res<Expr> {
+        let base = self.depth;
+        let r = self.binary_chain(min);
+        self.depth = base;
+        r
+    }
+
+    /// 左結合の連なりも木の深さになるので、演算子1つごとに depth を増やす
+    fn binary_chain(&mut self, min: u8) -> Res<Expr> {
+        let mut lhs = self.cast()?;
+        let mut lhs_is_cmp = false;
+        while let Some((op, prec)) = self.binop() {
+            if prec < min {
+                break;
+            }
+            self.enter()?;
+            let pos = self.next().pos;
+            if op.is_cmp() && lhs_is_cmp {
+                return err(pos, "comparison operators cannot be chained");
+            }
+            let rhs = self.binary(prec + 1)?;
+            lhs_is_cmp = op.is_cmp();
+            lhs = Expr { kind: ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)), pos };
+        }
+        Ok(lhs)
+    }
+
+    fn cast(&mut self) -> Res<Expr> {
+        let mut e = self.unary()?;
+        while self.is_kw(Kw::As) {
+            let pos = self.next().pos;
+            let ty = self.ty()?;
+            e = Expr { kind: ExprKind::Cast(Box::new(e), ty), pos };
+        }
+        Ok(e)
+    }
+
+    fn unary(&mut self) -> Res<Expr> {
+        let op = match self.peek() {
+            Tok::P("-") => UnOp::Neg,
+            Tok::P("!") => UnOp::Not,
+            Tok::P("~") => UnOp::BitNot,
+            _ => return self.postfix(),
+        };
+        let pos = self.next().pos;
+        self.enter()?;
+        let e = self.unary();
+        self.depth -= 1;
+        let e = e?;
+        Ok(Expr { kind: ExprKind::Unary(op, Box::new(e)), pos })
+    }
+
+    fn postfix(&mut self) -> Res<Expr> {
+        let mut e = self.primary()?;
+        loop {
+            if self.is_p("[") {
+                let pos = self.next().pos;
+                let idx = self.expr()?;
+                self.expect_p("]")?;
+                e = Expr { kind: ExprKind::Index(Box::new(e), Box::new(idx)), pos };
+            } else if self.is_p(".") {
+                let pos = self.next().pos;
+                let (f, _) = self.ident()?;
+                e = Expr { kind: ExprKind::Field(Box::new(e), f), pos };
+            } else if self.is_p("(") {
+                let pos = self.pos();
+                let ExprKind::Ident(name) = &e.kind else {
+                    return err(pos, "only a function name can be called");
+                };
+                let name = name.clone();
+                self.next();
+                let mut args = Vec::new();
+                if !self.eat_p(")") {
+                    loop {
+                        args.push(self.expr()?);
+                        if self.eat_p(")") {
+                            break;
+                        }
+                        self.expect_p(",")?;
+                        if self.eat_p(")") {
+                            break;
+                        }
+                    }
+                }
+                e = Expr { kind: ExprKind::Call(name, args), pos: e.pos };
+            } else {
+                return Ok(e);
+            }
+        }
+    }
+
+    fn primary(&mut self) -> Res<Expr> {
+        let pos = self.pos();
+        let tok = self.peek().clone();
+        if matches!(tok, Tok::Newline | Tok::Eof | Tok::P(_) | Tok::Kw(_))
+            && !matches!(tok, Tok::P("(") | Tok::Kw(Kw::True | Kw::False))
+        {
+            return Err(Diag::new(pos, format!("expected an expression, found {}", describe(&tok))));
+        }
+        self.next();
+        let kind = match tok {
+            Tok::Int(v) => ExprKind::Int(v),
+            Tok::Float(v) => ExprKind::Float(v),
+            Tok::Str(s) => ExprKind::Str(s),
+            Tok::Kw(Kw::True) => ExprKind::Bool(true),
+            Tok::Kw(Kw::False) => ExprKind::Bool(false),
+            Tok::Ident(s) => ExprKind::Ident(s),
+            Tok::P("(") => {
+                let e = self.expr()?;
+                self.expect_p(")")?;
+                ExprKind::Paren(Box::new(e))
+            }
+            _ => unreachable!(),
+        };
+        Ok(Expr { kind, pos })
+    }
+}

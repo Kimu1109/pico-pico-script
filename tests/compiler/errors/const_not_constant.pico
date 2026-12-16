@@ -1,0 +1,5 @@
+// const の初期化式は定数式
+// error: 5:16: 'g' is not a constant
+
+var g: i32 = 1
+const C: i32 = g + 1

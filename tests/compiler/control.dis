@@ -1,0 +1,51 @@
+; ppb version=0 flags=0x0000 globals=0 rom=0 code=66
+.native tick 0 1    ; #0
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=1 locals=1 max_stack=2 ret=1    ; branch
+  0001  LDL0
+  0002  PUSH_0
+  0003  LT_S
+  0004  JZ_S 0009
+  0006  PUSH_I8 -1
+  0008  RET1
+  0009  LDL0
+  000a  EQZ
+  000b  JZ_S 000f
+  000d  PUSH_0
+  000e  RET1
+  000f  PUSH_1
+  0010  RET1
+
+.func 2 args=0 locals=1 max_stack=2 ret=0    ; loops
+  0011  PUSH_0
+  0012  STL 0
+  0014  LDL0
+  0015  PUSH_I8 10
+  0017  LT_S
+  0018  JZ_S 0030
+  001a  LDL0
+  001b  PUSH_I8 5
+  001d  EQ
+  001e  JZ_S 0022
+  0020  JMP_S 0030
+  0022  INCL 0, 1
+  0025  CALLN 0    ; tick
+  0027  JZ_S 002b
+  0029  JMP_S 0014
+  002b  INCL 0, 1
+  002e  JMP_S 0014
+  0030  CALLN 0    ; tick
+  0032  JZ_S 0036
+  0034  JMP_S 0038
+  0036  JMP_S 0030
+  0038  CALLN 0    ; tick
+  003a  EQZ
+  003b  JZ_S 003e
+  003d  RET
+  003e  JMP_S 0038
+
+.func 3 args=0 locals=0 max_stack=0 ret=1    ; forever
+  0040  JMP_S 0040

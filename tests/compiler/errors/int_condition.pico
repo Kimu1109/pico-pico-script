@@ -1,0 +1,6 @@
+// 条件式は bool でなければならない
+// error: 5:8: condition must be bool, found i32
+
+fn f(x: i32) {
+    if x { }
+}

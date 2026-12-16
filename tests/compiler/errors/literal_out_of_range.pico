@@ -1,0 +1,4 @@
+// 整数リテラルが文脈の型の範囲外
+// error: 4:13: integer constant 256 is out of range for type u8
+
+var x: u8 = 256

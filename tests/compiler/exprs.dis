@@ -1,0 +1,123 @@
+; ppb version=0 flags=0x0000 globals=0 rom=0 code=121
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=3 locals=3 max_stack=3 ret=1    ; prec
+  0001  LDL0
+  0002  LDL1
+  0003  LDL2
+  0004  MUL
+  0005  ADD
+  0006  LDL0
+  0007  LDL1
+  0008  SUB
+  0009  LDL2
+  000a  DIV_S
+  000b  PUSH_I8 3
+  000d  REM_S
+  000e  SUB
+  000f  PUSH_1
+  0010  SHL
+  0011  PUSH_I16 240
+  0014  AND
+  0015  LDL0
+  0016  XOR
+  0017  LDL1
+  0018  OR
+  0019  RET1
+
+.func 2 args=2 locals=2 max_stack=2 ret=1    ; unary
+  001a  LDL0
+  001b  NEG
+  001c  LDL0
+  001d  BNOT
+  001e  ADD
+  001f  LDL1
+  0020  BNOT
+  0021  ADD
+  0022  RET1
+
+.func 3 args=2 locals=2 max_stack=2 ret=1    ; cmp_s
+  0023  LDL0
+  0024  LDL1
+  0025  LT_S
+  0026  DUP
+  0027  JNZ_S 0034
+  0029  DROP
+  002a  LDL0
+  002b  LDL1
+  002c  LE_S
+  002d  DUP
+  002e  JZ_S 0034
+  0030  DROP
+  0031  LDL0
+  0032  LDL1
+  0033  GT_S
+  0034  DUP
+  0035  JNZ_S 0042
+  0037  DROP
+  0038  LDL0
+  0039  LDL1
+  003a  GE_S
+  003b  DUP
+  003c  JZ_S 0042
+  003e  DROP
+  003f  LDL0
+  0040  LDL1
+  0041  EQ
+  0042  DUP
+  0043  JNZ_S 0049
+  0045  DROP
+  0046  LDL0
+  0047  LDL1
+  0048  NE
+  0049  RET1
+
+.func 4 args=2 locals=2 max_stack=2 ret=1    ; cmp_u
+  004a  LDL0
+  004b  LDL1
+  004c  LT_U
+  004d  DUP
+  004e  JNZ_S 0054
+  0050  DROP
+  0051  LDL0
+  0052  LDL1
+  0053  LE_U
+  0054  DUP
+  0055  JNZ_S 005b
+  0057  DROP
+  0058  LDL0
+  0059  LDL1
+  005a  GT_U
+  005b  DUP
+  005c  JNZ_S 0062
+  005e  DROP
+  005f  LDL0
+  0060  LDL1
+  0061  GE_U
+  0062  RET1
+
+.func 5 args=2 locals=2 max_stack=2 ret=1    ; logic
+  0063  LDL0
+  0064  EQZ
+  0065  DUP
+  0066  JZ_S 006a
+  0068  DROP
+  0069  LDL1
+  006a  DUP
+  006b  JNZ_S 006f
+  006d  DROP
+  006e  LDL0
+  006f  RET1
+
+.func 6 args=1 locals=1 max_stack=1 ret=1    ; is_zero
+  0070  LDL0
+  0071  EQZ
+  0072  RET1
+
+.func 7 args=1 locals=1 max_stack=1 ret=1    ; add_imm
+  0073  LDL0
+  0074  ADDI8 5
+  0076  ADDI8 -3
+  0078  RET1

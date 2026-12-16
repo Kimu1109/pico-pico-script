@@ -1,0 +1,73 @@
+; ppb version=0 flags=0x0000 globals=388 rom=0 code=137
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=2 locals=3 max_stack=3 ret=1    ; read
+  0001  GADDR 24
+  0004  LDL0
+  0005  BCHK 3
+  0008  IDX 12
+  000b  LD16_S 2
+  000d  STL 2
+  000f  LDL2
+  0010  GADDR 40
+  0013  LD32 0
+  0015  ADD
+  0016  STL 2
+  0018  LDL2
+  0019  GADDR 8
+  001c  LDL1
+  001d  BCHK 5
+  0020  IDX 3
+  0023  LD8_U 2
+  0025  ADD
+  0026  STL 2
+  0028  LDL2
+  0029  GADDR 360
+  002c  LD16_U 0
+  002e  ADD
+  002f  STL 2
+  0031  LDL2
+  0032  GADDR 364
+  0035  LDL0
+  0036  BCHK 3
+  0039  IDX 8
+  003c  LDL1
+  003d  BCHK 4
+  0040  IDX 2
+  0043  LD16_S 0
+  0045  ADD
+  0046  STL 2
+  0048  GADDR 32
+  004b  LD8_U 0
+  004d  JZ_S 0052
+  004f  INCL 2, 1
+  0052  GADDR 21
+  0055  LD8_U 0
+  0057  STG 1
+  005a  LDL2
+  005b  STG 0
+  005e  LDL2
+  005f  RET1
+
+.func 2 args=1 locals=1 max_stack=2 ret=0    ; write
+  0060  GADDR 60
+  0063  LDL0
+  0064  BCHK 300
+  0067  IDX 1
+  006a  PUSH_1
+  006b  ST8 0
+  006d  GADDR 24
+  0070  LDL0
+  0071  BCHK 3
+  0074  IDX 12
+  0077  PUSH_1
+  0078  ST8 8
+  007a  GADDR 380
+  007d  LDL0
+  007e  BCHK 4
+  0081  IDX 2
+  0084  PUSH_I8 -1
+  0086  ST16 0
+  0088  RET

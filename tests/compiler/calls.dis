@@ -1,0 +1,43 @@
+; ppb version=0 flags=0x0000 globals=0 rom=0 code=49
+.native read_u8 0 1    ; #0
+.native read_i16 0 1    ; #1
+.native log2 2 0    ; #2
+.export main -> func 2
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=1 locals=1 max_stack=2 ret=1    ; fib
+  0001  LDL0
+  0002  PUSH_I8 2
+  0004  LT_S
+  0005  JZ_S 0009
+  0007  LDL0
+  0008  RET1
+  0009  LDL0
+  000a  ADDI8 -1
+  000c  CALL 1    ; fib
+  000f  LDL0
+  0010  ADDI8 -2
+  0012  CALL 1    ; fib
+  0015  ADD
+  0016  RET1
+
+.func 2 args=0 locals=2 max_stack=3 ret=0    ; main (export)
+  0017  PUSH_I8 10
+  0019  CALL 1    ; fib
+  001c  DROP
+  001d  CALLN 0    ; read_u8
+  001f  ZEXT8
+  0020  STL 0
+  0022  CALLN 1    ; read_i16
+  0024  SEXT16
+  0025  STL 1
+  0027  LDL0
+  0028  LDL1
+  0029  ADD
+  002a  LDL0
+  002b  PUSH_I8 3
+  002d  GT_U
+  002e  CALLN 2    ; log2
+  0030  RET

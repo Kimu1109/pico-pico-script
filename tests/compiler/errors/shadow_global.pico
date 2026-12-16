@@ -1,0 +1,7 @@
+// ローカル変数でグローバルの名前を隠せない
+// error: 6:5: 'count' is already declared (shadowing is not allowed)
+
+var count: i32
+fn f() {
+    var count = 1
+}

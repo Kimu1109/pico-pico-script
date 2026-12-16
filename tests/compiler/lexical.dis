@@ -1,0 +1,34 @@
+; ppb version=0 flags=0x0000 globals=0 rom=12 code=47
+.native print_i32 1 0    ; #0
+.native print_str 1 0    ; #1
+.export main -> func 1
+; rom 0000: 08 00 61 09 62 0a 22 5c 00 41 00 00              ..a.b."\.A..
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=0 locals=2 max_stack=2 ret=0    ; main (export)
+  0001  PUSH_I16 1000
+  0004  CALLN 0    ; print_i32
+  0006  PUSH_I8 127
+  0008  CALLN 0    ; print_i32
+  000a  PUSH_I8 10
+  000c  CALLN 0    ; print_i32
+  000e  PUSH_I32 70000
+  0013  CALLN 0    ; print_i32
+  0015  PUSH_ROM 0    ; "a\tb\n\"\\\0A"
+  0018  CALLN 1    ; print_str
+  001a  PUSH_I8 3
+  001c  STL 0
+  001e  LDL0
+  001f  PUSH_I8 3
+  0021  MUL
+  0022  STL 1
+  0024  LDL1
+  0025  STL 0
+  0027  LDL1
+  0028  NEG
+  0029  STL 0
+  002b  PUSH_0
+  002c  STL 1
+  002e  RET

@@ -1,0 +1,16 @@
+// 呼び出し：引数は左から順に積む、戻り値を捨てる呼び出しは DROP、狭い型を返すネイティブは拡張し直す、再帰
+extern fn read_u8() -> u8
+extern fn read_i16() -> i16
+extern fn log2(a: i32, b: bool)
+
+fn fib(n: i32) -> i32 {
+    if n < 2 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+export fn main() {
+    fib(10)                     // 戻り値は DROP
+    var a = read_u8()           // ZEXT8
+    var b = read_i16()          // SEXT16
+    log2(a as i32 + b as i32, a > 3)
+}

@@ -1,0 +1,4 @@
+// 配列の長さは 1 以上
+// error: 4:13: array length must be at least 1
+
+var a: [u8; 0]

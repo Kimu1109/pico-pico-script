@@ -1,0 +1,6 @@
+// 二項演算の両辺は同じ型（暗黙の型変換なし）
+// error: 5:14: mismatched types in '+': i32 and u8
+
+fn f(a: i32, b: u8) -> i32 {
+    return a + b
+}

@@ -1,0 +1,6 @@
+// 単項 - は bool に使えない
+// error: 5:12: operator '-' cannot be applied to type bool
+
+fn f(b: bool) -> bool {
+    return -b
+}

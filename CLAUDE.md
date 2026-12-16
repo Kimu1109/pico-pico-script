@@ -36,9 +36,10 @@ Rust（ルートの Cargo workspace：`tools/` と `compiler/`）：
 cargo build && cargo test
 cargo run -q -p ppstools --bin ppsasm -- in.ppsa -o out.ppb
 cargo run -q -p ppstools --bin ppsdis -- out.ppb
+cargo run -q -p ppsc -- prog.pico -o prog.ppb [--disasm]
 ```
 
-アセンブリの構文と VM テストの書き方は `tools/README.md` にあります。
+アセンブリの構文と VM テストの書き方は `tools/README.md`、コンパイラのテスト（`tests/compiler/` のゴールデン、`tests/compiler/errors/` の型エラー、`tests/e2e/` の実行テスト）と、仕様に書かれていない点の扱いは `compiler/README.md` にあります。ゴールデンの期待値は `PPS_BLESS=1 cargo test -p ppsc --test compiler_tests` で書き直せますが、差分を必ず読んで正しいことを確かめてください。
 
 ファジング（clang と libFuzzer が必要。詳しくは `tests/fuzz/README.md`）：
 

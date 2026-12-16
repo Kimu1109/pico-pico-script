@@ -1,0 +1,7 @@
+// 定数には代入できない
+// error: 6:5: cannot assign to constant 'N'
+
+const N = 3
+fn f() {
+    N = 4
+}

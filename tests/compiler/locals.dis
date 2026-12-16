@@ -1,0 +1,53 @@
+; ppb version=0 flags=0x0000 globals=0 rom=0 code=71
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=3 locals=6 max_stack=2 ret=1    ; f
+  0001  LDL0
+  0002  STL 4
+  0004  LDL 4
+  0006  LDL1
+  0007  ADD
+  0008  LDL2
+  0009  ADD
+  000a  LDL3
+  000b  ADD
+  000c  STL 3
+  000e  PUSH_I8 7
+  0010  STL 5
+  0012  LDL3
+  0013  LDL 5
+  0015  ADD
+  0016  STL 3
+  0018  PUSH_0
+  0019  STL 5
+  001b  LDL3
+  001c  LDL 5
+  001e  SUB
+  001f  STL 3
+  0021  INCL 3, 1
+  0024  INCL 3, -128
+  0027  LDL3
+  0028  PUSH_I16 128
+  002b  ADD
+  002c  STL 3
+  002e  LDL3
+  002f  RET1
+
+.func 2 args=0 locals=2 max_stack=2 ret=0    ; loopvar
+  0030  PUSH_0
+  0031  STL 0
+  0033  LDL0
+  0034  PUSH_I8 3
+  0036  LT_S
+  0037  JZ_S 0046
+  0039  PUSH_0
+  003a  STL 1
+  003c  LDL1
+  003d  LDL0
+  003e  ADD
+  003f  STL 1
+  0041  INCL 0, 1
+  0044  JMP_S 0033
+  0046  RET

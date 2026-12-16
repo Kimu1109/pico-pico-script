@@ -1,0 +1,6 @@
+// while の条件も bool
+// error: 5:11: condition must be bool, found u8
+
+fn f(x: u8) {
+    while x { }
+}

@@ -1,0 +1,4 @@
+// スクリプト関数の引数に str は使えない
+// error: 4:9: parameter of type str is not allowed
+
+fn f(s: str) { }

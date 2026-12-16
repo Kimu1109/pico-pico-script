@@ -1,0 +1,10 @@
+// 深すぎる再帰は CALL 時の検査で PPS_E_STACK
+// trap: STACK
+
+fn down(n: i32) -> i32 {
+    return down(n + 1) + 1
+}
+
+export fn main() {
+    down(0)
+}

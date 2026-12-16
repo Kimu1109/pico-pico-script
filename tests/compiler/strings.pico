@@ -1,0 +1,9 @@
+// 文字列リテラル（§4.6）：ROM の定数プールに置き、同じ内容は1つにまとめる
+extern fn print_str(s: str)
+
+export fn main() {
+    print_str("hello")
+    print_str("odd")              // 2 バイト境界から
+    print_str("hello")            // 同じ内容は同じ位置
+    print_str("")
+}

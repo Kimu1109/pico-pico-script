@@ -1,0 +1,29 @@
+// 狭い整数型（§4.5）：演算後の SEXT*/ZEXT*、as の変換（切り詰め・拡張・不要な場合は何も出さない）
+fn wrap8(a: u8, b: u8) -> u8 {
+    return a + b * b - a        // ADD/MUL/SUB の後に ZEXT8
+}
+
+fn wrap_s(a: i8, b: i16) -> i16 {
+    var x = a / a               // i8 の DIV_S は -128 / -1 があるので SEXT8
+    var y = a % a               // REM は不要
+    var z = a & a | a ^ a       // AND/OR/XOR は不要
+    return b << 1 + (x + y + z) as i16 >> 1
+}
+
+fn bits(a: u16) -> u16 {
+    return ~a                   // 符号なしの BNOT は ZEXT16
+}
+
+fn neg(a: i8) -> i8 {
+    return -a                   // NEG の後に SEXT8
+}
+
+fn casts(a: i32, b: u8, c: i8, d: u16) -> i32 {
+    var x = a as u8             // ZEXT8
+    var y = b as i32            // 何もしない
+    var z = c as u16            // ZEXT16（符号拡張済みの値を作り直す）
+    var w = d as i16            // SEXT16
+    var v = b as i16            // u8 は i16 に収まるので何もしない
+    var u = a as u32            // 32bit 同士は何もしない
+    return x as i32 + y + z as i32 + w as i32 + v as i32 + u as i32
+}

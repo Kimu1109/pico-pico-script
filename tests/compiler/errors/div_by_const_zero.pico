@@ -1,0 +1,4 @@
+// 定数式の 0 除算
+// error: 4:19: division by zero
+
+const N: i32 = 10 / (5 - 5)

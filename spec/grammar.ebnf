@@ -1,0 +1,63 @@
+(* pico-pico-script v0 の文法（docs/DESIGN.md §4 から起こしたもの。compiler/src/parser.rs と対応）
+
+   表記：'...' は記号・予約語、{ X } は0回以上、[ X ] は省略可、| は選択。
+   NL は文の区切り。改行と `;` の両方が NL になる。ただし次の改行は NL にならない（字句解析で捨てる）：
+     - `(` `[` の内側の改行
+     - 二項演算子・`,`・`=` などの代入演算子・`->` `:` `.` `!` `~`・`as` で終わる行の後の改行
+   `[T; N]` の中の `;` は区切り記号で、NL にはならない。 *)
+
+module      = { NL } { decl ( NL | EOF ) { NL } } ;
+
+decl        = const_decl | var_decl | struct_decl | extern_decl | fn_decl ;
+const_decl  = 'const' IDENT [ ':' type ] '=' expr ;
+var_decl    = 'var' IDENT [ ':' type ] [ '=' expr ] ;          (* 型か初期化式のどちらかが必須 *)
+struct_decl = 'struct' IDENT '{' { NL } [ field { ( ',' | NL ) { NL } field } [ ',' ] { NL } ] '}' ;
+field       = IDENT ':' type ;
+extern_decl = 'extern' 'fn' IDENT signature ;
+fn_decl     = [ 'export' ] 'fn' IDENT signature block ;
+signature   = '(' [ param { ',' param } [ ',' ] ] ')' [ '->' type ] ;
+param       = IDENT ':' type ;
+
+type        = IDENT                                            (* bool i8 u8 i16 u16 i32 u32 f32 str、構造体名 *)
+            | '[' type ';' expr ']' ;                          (* 長さは整数の定数式 *)
+
+block       = { NL } '{' { NL } [ stmt { NL { NL } stmt } { NL } ] '}' ;   (* 最後の文の後は NL なしで '}' でもよい *)
+stmt        = var_decl
+            | if_stmt
+            | 'while' expr block
+            | 'loop' block
+            | 'break'
+            | 'continue'
+            | 'return' [ expr ]
+            | block
+            | expr [ assign_op expr ] ;                        (* 代入、または関数呼び出しの文 *)
+if_stmt     = 'if' expr block [ { NL } 'else' ( if_stmt | block ) ] ;
+assign_op   = '=' | '+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>=' ;
+
+(* 式。下ほど結合が強い（DESIGN.md §4.5 の表と同じ） *)
+expr        = or_expr ;
+or_expr     = and_expr { '||' and_expr } ;
+and_expr    = cmp_expr { '&&' cmp_expr } ;
+cmp_expr    = bor_expr [ cmp_op bor_expr ] ;                   (* 結合しない：a < b < c はエラー *)
+cmp_op      = '==' | '!=' | '<' | '<=' | '>' | '>=' ;
+bor_expr    = xor_expr { '|' xor_expr } ;
+xor_expr    = band_expr { '^' band_expr } ;
+band_expr   = shift_expr { '&' shift_expr } ;
+shift_expr  = add_expr { ( '<<' | '>>' ) add_expr } ;
+add_expr    = mul_expr { ( '+' | '-' ) mul_expr } ;
+mul_expr    = cast_expr { ( '*' | '/' | '%' ) cast_expr } ;
+cast_expr   = unary { 'as' type } ;
+unary       = ( '-' | '!' | '~' ) unary | postfix ;
+postfix     = primary { '[' expr ']' | '.' IDENT }
+            | IDENT '(' [ expr { ',' expr } [ ',' ] ] ')' { '[' expr ']' | '.' IDENT } ;
+primary     = INT | FLOAT | STRING | 'true' | 'false' | IDENT | '(' expr ')' ;
+
+(* 字句（DESIGN.md §4.1） *)
+IDENT       = ( letter | '_' ) { letter | digit | '_' } ;      (* 予約語を除く *)
+INT         = digit { digit | '_' }
+            | '0x' hexdigit { hexdigit | '_' }
+            | '0b' ( '0' | '1' ) { '0' | '1' | '_' } ;         (* 先頭と末尾に _ は置けない *)
+FLOAT       = digit { digit } '.' digit { digit } [ ( 'e' | 'E' ) [ '+' | '-' ] digit { digit } ] ;
+STRING      = '"' { char | escape } '"' ;                      (* 改行を含められない *)
+escape      = '\n' | '\t' | '\r' | '\\' | '\"' | '\0' | '\x' hexdigit hexdigit ;
+(* コメント：// 行末まで、/* ... */（入れ子なし。改行を含むものは改行1つとして扱う） *)

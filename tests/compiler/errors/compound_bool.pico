@@ -1,0 +1,7 @@
+// bool に複合代入はできない
+// error: 6:5: operator '+' cannot be applied to type bool
+
+fn f() {
+    var b = true
+    b += true
+}

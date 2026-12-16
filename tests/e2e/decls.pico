@@ -1,0 +1,56 @@
+// 宣言（DESIGN.md §4.3）：const、グローバル変数と初期化式、struct、extern（戻り値あり／なし）、
+// export、内部関数、前方参照、再帰
+// expect: 25
+// expect: 100
+// expect: 104
+// expect: 7
+// expect: 42
+// expect: 120
+// expect: 13
+// expect: 3
+// expect: 0
+
+const LED: u8 = 25                 // 型つき
+const SCALE = 4                    // 型なし（使う場所の型になる）
+const LIMIT = LIMIT_BASE + SCALE   // 後ろで宣言した定数を参照できる
+const LIMIT_BASE = 100
+const ON = true
+const NEG: i16 = -3
+
+var count: i32
+var limit: i32 = LED as i32 * SCALE
+var after: i32 = limit + 4         // 宣言順に初期化される
+struct Sensor { pin: u8, last: i16 }
+var sensors: [Sensor; 4]
+
+extern fn print_i32(v: i32)
+extern fn test_add(a: i32, b: i32) -> i32
+extern fn assert(c: bool)
+
+export fn main() {
+    print_i32(LED as i32)
+    print_i32(limit)
+    print_i32(after)
+    print_i32(test_add(3, 4))
+    print_i32(helper(40, 2))
+    print_i32(fact(5))
+    sensors[2].pin = 13
+    print_i32(sensors[2].pin as i32)
+    assert(ON)
+    print_i32((LIMIT - 101) as i32)
+    print_i32(count)
+    assert(NEG as i32 == -3)
+    count = 1
+    other()
+}
+
+fn helper(a: i32, b: i32) -> i32 { return a + b }
+
+fn fact(n: i32) -> i32 {
+    if n <= 1 { return 1 }
+    return n * fact(n - 1)
+}
+
+export fn other() {
+    assert(count == 1)
+}

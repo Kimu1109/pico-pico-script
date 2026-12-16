@@ -1,0 +1,4 @@
+// 負の定数は符号なし型にならない
+// error: 4:14: integer constant -1 is out of range for type u32
+
+var x: u32 = -1

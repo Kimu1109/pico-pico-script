@@ -1,0 +1,149 @@
+//! 構文木（DESIGN.md §4）
+
+use crate::diag::Pos;
+
+#[derive(Clone, Debug)]
+pub enum TypeExpr {
+    Named(String, Pos),
+    Array(Box<TypeExpr>, Box<Expr>, Pos),
+}
+
+impl TypeExpr {
+    pub fn pos(&self) -> Pos {
+        match self {
+            TypeExpr::Named(_, p) | TypeExpr::Array(_, _, p) => *p,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnOp {
+    Neg,
+    Not,
+    BitNot,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinOp {
+    Mul,
+    Div,
+    Rem,
+    Add,
+    Sub,
+    Shl,
+    Shr,
+    And,
+    Xor,
+    Or,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    AndAnd,
+    OrOr,
+}
+
+impl BinOp {
+    pub fn is_cmp(self) -> bool {
+        matches!(self, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+    }
+    pub fn is_logic(self) -> bool {
+        matches!(self, BinOp::AndAnd | BinOp::OrOr)
+    }
+    pub fn text(self) -> &'static str {
+        match self {
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Rem => "%",
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Shl => "<<",
+            BinOp::Shr => ">>",
+            BinOp::And => "&",
+            BinOp::Xor => "^",
+            BinOp::Or => "|",
+            BinOp::Eq => "==",
+            BinOp::Ne => "!=",
+            BinOp::Lt => "<",
+            BinOp::Le => "<=",
+            BinOp::Gt => ">",
+            BinOp::Ge => ">=",
+            BinOp::AndAnd => "&&",
+            BinOp::OrOr => "||",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Int(u64),
+    Float(f32),
+    Bool(bool),
+    Str(Vec<u8>),
+    Ident(String),
+    Unary(UnOp, Box<Expr>),
+    Binary(BinOp, Box<Expr>, Box<Expr>),
+    Cast(Box<Expr>, TypeExpr),
+    Call(String, Vec<Expr>),
+    Index(Box<Expr>, Box<Expr>),
+    Field(Box<Expr>, String),
+    Paren(Box<Expr>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub pos: Pos,
+}
+
+#[derive(Clone, Debug)]
+pub struct Block {
+    pub stmts: Vec<Stmt>,
+    /// 閉じ括弧の位置（「return がない」エラーの報告に使う）
+    pub end: Pos,
+}
+
+#[derive(Clone, Debug)]
+pub enum StmtKind {
+    Var { name: String, ty: Option<TypeExpr>, init: Option<Expr> },
+    Assign { target: Expr, op: Option<BinOp>, value: Expr },
+    Expr(Expr),
+    If { cond: Expr, then: Block, els: Option<Box<Stmt>> },
+    While { cond: Expr, body: Block },
+    Loop(Block),
+    Break,
+    Continue,
+    Return(Option<Expr>),
+    Block(Block),
+}
+
+#[derive(Clone, Debug)]
+pub struct Stmt {
+    pub kind: StmtKind,
+    pub pos: Pos,
+}
+
+#[derive(Clone, Debug)]
+pub struct Param {
+    pub name: String,
+    pub ty: TypeExpr,
+    pub pos: Pos,
+}
+
+#[derive(Clone, Debug)]
+pub enum DeclKind {
+    Const { ty: Option<TypeExpr>, init: Expr },
+    Var { ty: Option<TypeExpr>, init: Option<Expr> },
+    Struct { fields: Vec<Param> },
+    Extern { params: Vec<Param>, ret: Option<TypeExpr> },
+    Fn { params: Vec<Param>, ret: Option<TypeExpr>, body: Block, export: bool },
+}
+
+#[derive(Clone, Debug)]
+pub struct Decl {
+    pub name: String,
+    pub pos: Pos,
+    pub kind: DeclKind,
+}

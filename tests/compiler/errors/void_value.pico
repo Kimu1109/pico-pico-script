@@ -1,0 +1,7 @@
+// 戻り値のない関数の呼び出しは値にならない
+// error: 6:13: function 'g' does not return a value
+
+fn g() { }
+fn f() {
+    var x = g()
+}

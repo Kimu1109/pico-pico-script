@@ -1,0 +1,350 @@
+//! 字句解析（DESIGN.md §4.1）
+//!
+//! 改行は文の区切りなので `Tok::Newline` として返す。ただし `(` `[` の内側の改行と、
+//! 二項演算子・`,`・代入演算子などで終わる行の後の改行は捨てる。
+
+use crate::diag::{Diag, Pos};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tok {
+    Ident(String),
+    Int(u64),
+    Float(f32),
+    Str(Vec<u8>),
+    Kw(Kw),
+    P(&'static str),
+    Newline,
+    Eof,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kw {
+    Const,
+    Var,
+    Fn,
+    Struct,
+    Extern,
+    Export,
+    If,
+    Else,
+    While,
+    Loop,
+    Break,
+    Continue,
+    Return,
+    True,
+    False,
+    As,
+}
+
+const KEYWORDS: &[(&str, Kw)] = &[
+    ("const", Kw::Const),
+    ("var", Kw::Var),
+    ("fn", Kw::Fn),
+    ("struct", Kw::Struct),
+    ("extern", Kw::Extern),
+    ("export", Kw::Export),
+    ("if", Kw::If),
+    ("else", Kw::Else),
+    ("while", Kw::While),
+    ("loop", Kw::Loop),
+    ("break", Kw::Break),
+    ("continue", Kw::Continue),
+    ("return", Kw::Return),
+    ("true", Kw::True),
+    ("false", Kw::False),
+    ("as", Kw::As),
+];
+
+/// 長いものから順に並べる（最長一致）
+const PUNCTS: &[&str] = &[
+    "<<=", ">>=", "->", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+    "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "<", ">", "=", "(", ")", "[", "]", "{", "}", ",", ":",
+    ";", ".",
+];
+
+/// この記号で行が終わったら、次の改行は文の区切りにしない
+const CONTINUES: &[&str] = &[
+    "<<=", ">>=", "->", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+    "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "<", ">", "=", ",", ":", ".",
+];
+
+#[derive(Clone, Debug)]
+pub struct Token {
+    pub tok: Tok,
+    pub pos: Pos,
+}
+
+pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
+    let chars: Vec<char> = src.chars().collect();
+    let mut out: Vec<Token> = Vec::new();
+    let mut i = 0;
+    let mut line = 1u32;
+    let mut col = 1u32;
+    let mut depth = 0u32; // ( [ の入れ子
+
+    // 改行を区切りとして出すかどうか
+    fn push_newline(out: &mut Vec<Token>, depth: u32, pos: Pos) {
+        if depth > 0 {
+            return;
+        }
+        match out.last() {
+            None | Some(Token { tok: Tok::Newline, .. }) => {}
+            Some(Token { tok: Tok::P(p), .. }) if CONTINUES.contains(p) => {}
+            Some(Token { tok: Tok::Kw(Kw::As), .. }) => {}
+            _ => out.push(Token { tok: Tok::Newline, pos }),
+        }
+    }
+
+    while i < chars.len() {
+        let c = chars[i];
+        let pos = Pos { line, col };
+        if c == '\n' {
+            push_newline(&mut out, depth, pos);
+            i += 1;
+            line += 1;
+            col = 1;
+            continue;
+        }
+        if c.is_whitespace() {
+            i += 1;
+            col += 1;
+            continue;
+        }
+        if c == '/' && chars.get(i + 1) == Some(&'/') {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && chars.get(i + 1) == Some(&'*') {
+            i += 2;
+            col += 2;
+            let mut had_newline = false;
+            loop {
+                if i >= chars.len() {
+                    return Err(Diag::new(pos, "unterminated block comment"));
+                }
+                if chars[i] == '*' && chars.get(i + 1) == Some(&'/') {
+                    i += 2;
+                    col += 2;
+                    break;
+                }
+                if chars[i] == '\n' {
+                    line += 1;
+                    col = 1;
+                    had_newline = true;
+                } else {
+                    col += 1;
+                }
+                i += 1;
+            }
+            if had_newline {
+                push_newline(&mut out, depth, pos);
+            }
+            continue;
+        }
+        if c.is_ascii_alphabetic() || c == '_' {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            col += (i - start) as u32;
+            let tok = match KEYWORDS.iter().find(|(k, _)| *k == word) {
+                Some((_, kw)) => Tok::Kw(*kw),
+                None => Tok::Ident(word),
+            };
+            out.push(Token { tok, pos });
+            continue;
+        }
+        if c.is_ascii_digit() {
+            let start = i;
+            let tok = lex_number(&chars, &mut i, pos)?;
+            col += (i - start) as u32;
+            out.push(Token { tok, pos });
+            continue;
+        }
+        if c == '"' {
+            let start = i;
+            let s = lex_string(&chars, &mut i, pos)?;
+            col += (i - start) as u32;
+            out.push(Token { tok: Tok::Str(s), pos });
+            continue;
+        }
+        let rest: String = chars[i..(i + 3).min(chars.len())].iter().collect();
+        let Some(p) = PUNCTS.iter().find(|p| rest.starts_with(**p)) else {
+            return Err(Diag::new(pos, format!("unexpected character '{c}'")));
+        };
+        match *p {
+            "(" | "[" => depth += 1,
+            ")" | "]" => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if *p == ";" && depth == 0 {
+            // `;` は改行と同じ扱い（`[T; N]` の中は区切り記号）
+            if !matches!(out.last(), None | Some(Token { tok: Tok::Newline, .. })) {
+                out.push(Token { tok: Tok::Newline, pos });
+            }
+        } else {
+            out.push(Token { tok: Tok::P(p), pos });
+        }
+        i += p.len();
+        col += p.len() as u32;
+    }
+    push_newline(&mut out, 0, Pos { line, col });
+    out.push(Token { tok: Tok::Eof, pos: Pos { line, col } });
+    Ok(out)
+}
+
+fn lex_number(chars: &[char], i: &mut usize, pos: Pos) -> Result<Tok, Diag> {
+    let word_end = |i: usize| {
+        let mut j = i;
+        while j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
+            j += 1;
+        }
+        j
+    };
+    let start = *i;
+    let end = word_end(start);
+    let word: String = chars[start..end].iter().collect();
+
+    // 浮動小数：数字 . 数字 [e[+-]数字]
+    if !word.starts_with("0x") && !word.starts_with("0b") && chars.get(end) == Some(&'.')
+        && chars.get(end + 1).is_some_and(|c| c.is_ascii_digit())
+    {
+        let mut j = end + 1;
+        while j < chars.len() && chars[j].is_ascii_digit() {
+            j += 1;
+        }
+        if matches!(chars.get(j), Some('e' | 'E')) {
+            let mut k = j + 1;
+            if matches!(chars.get(k), Some('+' | '-')) {
+                k += 1;
+            }
+            if chars.get(k).is_some_and(|c| c.is_ascii_digit()) {
+                while k < chars.len() && chars[k].is_ascii_digit() {
+                    k += 1;
+                }
+                j = k;
+            } else {
+                return Err(Diag::new(pos, "malformed float literal"));
+            }
+        }
+        if j < chars.len() && (chars[j].is_ascii_alphanumeric() || chars[j] == '_') {
+            return Err(Diag::new(pos, "malformed float literal"));
+        }
+        let text: String = chars[start..j].iter().collect();
+        if !word.chars().all(|c| c.is_ascii_digit()) {
+            return Err(Diag::new(pos, "malformed float literal"));
+        }
+        let v: f32 = text.parse().map_err(|_| Diag::new(pos, "malformed float literal"))?;
+        if !v.is_finite() {
+            return Err(Diag::new(pos, "float literal out of range"));
+        }
+        *i = j;
+        return Ok(Tok::Float(v));
+    }
+
+    *i = end;
+    let (digits, radix) = if let Some(h) = word.strip_prefix("0x") {
+        (h, 16)
+    } else if let Some(b) = word.strip_prefix("0b") {
+        (b, 2)
+    } else {
+        (word.as_str(), 10)
+    };
+    let bad = || Diag::new(pos, format!("malformed integer literal '{word}'"));
+    if digits.is_empty() || digits.starts_with('_') || digits.ends_with('_') {
+        return Err(bad());
+    }
+    let mut v: u64 = 0;
+    for ch in digits.chars() {
+        if ch == '_' {
+            continue;
+        }
+        let d = ch.to_digit(radix).ok_or_else(bad)? as u64;
+        v = v
+            .checked_mul(radix as u64)
+            .and_then(|v| v.checked_add(d))
+            .filter(|v| *v <= u32::MAX as u64 * 2) // 余裕を持たせ、型の範囲は後で確かめる
+            .ok_or_else(|| Diag::new(pos, "integer literal too large"))?;
+    }
+    Ok(Tok::Int(v))
+}
+
+fn lex_string(chars: &[char], i: &mut usize, pos: Pos) -> Result<Vec<u8>, Diag> {
+    *i += 1;
+    let mut s = Vec::new();
+    loop {
+        let Some(&c) = chars.get(*i) else { return Err(Diag::new(pos, "unterminated string literal")) };
+        *i += 1;
+        match c {
+            '"' => return Ok(s),
+            '\n' => return Err(Diag::new(pos, "unterminated string literal")),
+            '\\' => {
+                let e = chars.get(*i).copied();
+                *i += 1;
+                match e {
+                    Some('n') => s.push(b'\n'),
+                    Some('t') => s.push(b'\t'),
+                    Some('r') => s.push(b'\r'),
+                    Some('\\') => s.push(b'\\'),
+                    Some('"') => s.push(b'"'),
+                    Some('0') => s.push(0),
+                    Some('x') => {
+                        let h: String = chars.get(*i..*i + 2).map(|h| h.iter().collect()).unwrap_or_default();
+                        let v = u8::from_str_radix(&h, 16)
+                            .map_err(|_| Diag::new(pos, format!("bad \\x escape in string literal: \\x{h}")))?;
+                        *i += 2;
+                        s.push(v);
+                    }
+                    Some(e) => return Err(Diag::new(pos, format!("unknown escape '\\{e}' in string literal"))),
+                    None => return Err(Diag::new(pos, "unterminated string literal")),
+                }
+            }
+            c => {
+                let mut buf = [0u8; 4];
+                s.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn toks(s: &str) -> Vec<Tok> {
+        lex(s).unwrap().into_iter().map(|t| t.tok).collect()
+    }
+
+    #[test]
+    fn newline_rules() {
+        // `x = a` の次の行の `-b` は別の文
+        assert_eq!(
+            toks("x = a\n-b"),
+            vec![
+                Tok::Ident("x".into()),
+                Tok::P("="),
+                Tok::Ident("a".into()),
+                Tok::Newline,
+                Tok::P("-"),
+                Tok::Ident("b".into()),
+                Tok::Newline,
+                Tok::Eof
+            ]
+        );
+        // 演算子で終わる行と括弧の中は続く
+        assert_eq!(toks("a +\nb").len(), 5);
+        assert_eq!(toks("f(a,\nb\n)").len(), 8);
+    }
+
+    #[test]
+    fn numbers() {
+        assert_eq!(toks("1_000 0x7F 0b1010")[..3], [Tok::Int(1000), Tok::Int(127), Tok::Int(10)]);
+        assert_eq!(toks("2.5e-3")[0], Tok::Float(2.5e-3));
+        assert!(lex("1__").is_err() || lex("1_").is_err());
+        assert!(lex("0xZZ").is_err());
+    }
+}

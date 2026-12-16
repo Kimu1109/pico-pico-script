@@ -1,0 +1,7 @@
+// 代入でも暗黙の型変換はしない
+// error: 6:9: mismatched types: expected i32, found u8
+
+fn f(b: u8) {
+    var a: i32 = 0
+    a = b
+}

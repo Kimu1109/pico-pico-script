@@ -1,0 +1,5 @@
+// 定数の循環参照
+// error: 4:7: constant 'A' depends on itself
+
+const A = B + 1
+const B = A + 1

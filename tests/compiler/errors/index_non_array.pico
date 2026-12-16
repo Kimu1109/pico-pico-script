@@ -1,0 +1,8 @@
+// 配列でないものの添字
+// error: 7:13: cannot index into a value of type P
+
+struct P { x: i32 }
+var p: P
+fn f() -> i32 {
+    return p[0]
+}

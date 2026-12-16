@@ -1,0 +1,77 @@
+// 型（DESIGN.md §4.2）：狭い整数型のラップ、as による切り詰めと拡張、リテラルの型
+// expect: 4
+// expect: -128
+// expect: 255
+// expect: -128
+// expect: 65535
+// expect: 4294967295
+// expect: 44
+// expect: -56
+// expect: 200
+// expect: 65535
+// expect: 4294967040
+// expect: -32768
+// expect: 0
+// expect: 254
+// expect: 127
+// expect: -2
+// expect: 3000000000
+// expect: 1
+// expect: 0
+
+extern fn print_i32(v: i32)
+extern fn print_u32(v: u32)
+
+export fn main() {
+    var a: u8 = 250
+    a = a + 10              // u8 の幅でラップ
+    print_i32(a as i32)
+    var b: i8 = 127
+    b += 1
+    print_i32(b as i32)
+    var c: u8 = 0
+    c -= 1
+    print_i32(c as i32)
+    var d: i8 = -128
+    d = d / -1              // i8 では -128 に戻る
+    print_i32(d as i32)
+    var e: u16 = 0
+    e = e - 1
+    print_i32(e as i32)
+    var f: u32 = 0
+    f -= 1
+    print_u32(f)
+    // as：切り詰め
+    print_i32(300 as u8 as i32)
+    print_i32(200 as u8 as i8 as i32)
+    // as：拡張（u8 → i32 はそのまま、i8 → u16 はゼロ拡張し直す）
+    var g: u8 = 200
+    print_i32(g as i32)
+    var m: i8 = -1
+    print_i32(m as u16 as i32)
+    print_u32((-256) as u32)
+    var s: i16 = 0x7FFF
+    s += 1
+    print_i32(s as i32)
+    // 範囲外の値を as で狭い型にすると切り詰め（0x100 → 0）
+    print_i32(0x100 as u8 as i32)
+    // ビット反転：u8 は 8bit に収める、i8 は符号拡張のまま
+    var u: u8 = 1
+    print_i32(~u as i32)
+    var sh: u8 = 0xFE
+    print_i32((sh >> 1) as i32)
+    var t: i8 = -4
+    print_i32((t >> 1) as i32)
+    // u32 の範囲の整数リテラル、符号なし比較
+    var big: u32 = 3_000_000_000
+    print_u32(big)
+    var yes = big > 2_000_000_000
+    print_i32(if_i32(yes))
+    var neg: i32 = -1
+    print_i32(if_i32(neg > 0))
+}
+
+fn if_i32(b: bool) -> i32 {
+    if b { return 1 }
+    return 0
+}

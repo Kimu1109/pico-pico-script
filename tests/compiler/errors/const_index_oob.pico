@@ -1,0 +1,7 @@
+// 定数の添字が範囲外
+// error: 6:14: index 4 is out of bounds for an array of length 4
+
+var a: [u8; 4]
+fn f() -> u8 {
+    return a[4]
+}

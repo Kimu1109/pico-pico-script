@@ -1,0 +1,26 @@
+; ppb version=0 flags=0x0000 globals=0 rom=0 code=29
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=1 locals=3 max_stack=3 ret=1    ; f
+  0001  PUSH_I8 -85
+  0003  STL 1
+  0005  PUSH_I8 2
+  0007  STL 2
+  0009  LDL1
+  000a  PUSH_I32 1048576
+  000f  ADD
+  0010  STL 1
+  0012  LDL1
+  0013  LDL2
+  0014  ADD
+  0015  LDL0
+  0016  PUSH_I8 5
+  0018  MUL
+  0019  ADD
+  001a  RET1
+
+.func 2 args=1 locals=1 max_stack=1 ret=1    ; const_if
+  001b  LDL0
+  001c  RET1

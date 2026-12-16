@@ -1,0 +1,8 @@
+// 配列を値として使えない
+// error: 7:15: a value of type [i32; 2] cannot be used here (use its elements or fields)
+
+extern fn print_i32(v: i32)
+var a: [i32; 2]
+fn f() {
+    print_i32(a)
+}

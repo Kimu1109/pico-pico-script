@@ -69,13 +69,14 @@ pico-pico-script/
 │   │   └── nuttx/            # NuttX アプリとしてのポート
 │   └── CMakeLists.txt
 ├── Cargo.toml                # Rust の workspace（tools と compiler）
-├── compiler/                 # PC 側。Rust（Cargo クレート ppsc、§9）
+├── compiler/                 # PC 側。Rust（Cargo クレート ppsc、§9。詳細は compiler/README.md）
 │   └── src/
 │       ├── lexer.rs
-│       ├── parser.rs         # AST を作る
-│       ├── typecheck.rs      # 名前解決・型付け・レイアウト計算
-│       ├── codegen.rs        # バイトコード生成・max_stack 計算
-│       └── module.rs         # .ppb の書き出し
+│       ├── parser.rs         # AST を作る（文法は spec/grammar.ebnf）
+│       ├── compile.rs        # 名前解決・型付け・レイアウト計算・コード生成・モジュールの組み立て
+│       ├── types.rs          # 型と定数畳み込み
+│       ├── emit.rs           # 命令列・ラベル・ジャンプの短縮（max_stack と .ppb の書き出しは tools と共有）
+│       └── bin/ppsctest.rs   # コンパイラのテストランナー
 ├── tools/                    # Rust クレート ppstools（構文は tools/README.md）
 │   ├── build.rs              # pps_opcodes.h から opcode 表を生成
 │   └── src/

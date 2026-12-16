@@ -1,0 +1,6 @@
+// 戻り値のない関数で値を返す
+// error: 5:12: function 'f' does not return a value
+
+fn f() {
+    return 1
+}

@@ -1,0 +1,6 @@
+// 値を返す関数で値なしの return
+// error: 5:5: function 'f' must return a value of type u8
+
+fn f() -> u8 {
+    return
+}

@@ -1,0 +1,4 @@
+// 未定義の型
+// error: 4:8: unknown type 'Sensor'
+
+var s: Sensor

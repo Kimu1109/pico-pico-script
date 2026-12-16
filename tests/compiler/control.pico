@@ -1,0 +1,32 @@
+// 制御文（§4.4）：if / else if / else、while、while true、loop、break、continue、return
+extern fn tick() -> bool
+
+fn branch(v: i32) -> i32 {
+    if v < 0 {
+        return -1
+    } else if v == 0 {
+        return 0
+    } else {
+        return 1
+    }
+}
+
+fn loops() {
+    var n = 0
+    while n < 10 {
+        if n == 5 { break }
+        n += 1
+        if tick() { continue }
+        n += 1
+    }
+    loop {
+        if tick() { break }
+    }
+    while true {
+        if !tick() { return }
+    }
+}
+
+fn forever() -> i32 {
+    loop { }                    // 抜けないループの後ろは到達しない（return 不要）
+}

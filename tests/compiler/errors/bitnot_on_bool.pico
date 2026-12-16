@@ -1,0 +1,6 @@
+// ~ は整数のみ
+// error: 5:12: operator '~' needs an integer, found bool
+
+fn f(b: bool) -> bool {
+    return ~b
+}

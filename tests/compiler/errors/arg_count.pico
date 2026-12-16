@@ -1,0 +1,7 @@
+// 引数の数が違う
+// error: 6:12: function 'test_add' takes 2 argument(s) but 1 were given
+
+extern fn test_add(a: i32, b: i32) -> i32
+fn f() -> i32 {
+    return test_add(1)
+}

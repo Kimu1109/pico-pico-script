@@ -1,0 +1,46 @@
+// requires: f32
+// f32（DESIGN.md §4.2・§4.5）：演算、比較（> >= != は SWAP / EQZ で作る）、変換
+// expect: 7
+// expect: 2
+// expect: 1
+// expect: 1
+// expect: 1
+// expect: 0
+// expect: -3
+// expect: 2147483647
+// expect: 0
+// expect: 1
+// expect: 3000000000
+// expect: 25
+
+extern fn print_i32(v: i32)
+extern fn print_u32(v: u32)
+
+const HALF: f32 = 0.5
+var acc: f32 = 1.5
+
+fn b2i(b: bool) -> i32 {
+    if b { return 1 }
+    return 0
+}
+
+export fn main() {
+    var x: f32 = 2.5
+    var y = x * 2.0 + 2.0          // 7.0
+    print_i32(y as i32)
+    print_i32((y / 3.0) as i32)    // 2.33 → 2（0方向へ切り捨て）
+    print_i32(b2i(y > x))
+    print_i32(b2i(y >= 7.0))
+    print_i32(b2i(y != x))
+    print_i32(b2i(x < -x))
+    print_i32((-3.75) as i32)
+    var huge = 1.0e20
+    print_i32(huge as i32)         // 飽和
+    var z = 0.0
+    var nan = z / z
+    print_i32(nan as i32)          // NaN は 0
+    print_i32(b2i(nan != nan))
+    var u: u32 = 3_000_000_000
+    print_u32(((u as f32) / 2.0) as u32 * 2)   // u32 → f32 は値どおりに変換する
+    print_i32((acc * 10.0 + 10.0 * HALF * 2.0) as i32)
+}

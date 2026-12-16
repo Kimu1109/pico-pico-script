@@ -1,0 +1,4 @@
+// 構造体は自分自身を含められない
+// error: 4:8: struct 'Node' contains itself
+
+struct Node { next: Node, v: i32 }

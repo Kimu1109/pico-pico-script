@@ -208,14 +208,14 @@ fn run(pps_run: &Path, work: &Path, file: &Path) -> Result<bool, String> {
     let asm = assemble(&src).map_err(|e| format!("{}:{e}", file.display()))?;
     std::fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
     let stem = file.file_stem().unwrap().to_string_lossy();
-    let tsb = work.join(format!("{stem}.ppb"));
-    std::fs::write(&tsb, asm.module.to_bytes()).map_err(|e| format!("{}: {e}", tsb.display()))?;
+    let ppb = work.join(format!("{stem}.ppb"));
+    std::fs::write(&ppb, asm.module.to_bytes()).map_err(|e| format!("{}: {e}", ppb.display()))?;
 
     let base = asm.module.to_bytes();
     let mut failures = Vec::new();
     for (ci, c) in spec.cases.iter().enumerate() {
         let path = if c.patches.is_empty() && c.truncate.is_none() {
-            tsb.clone()
+            ppb.clone()
         } else {
             let bytes = apply(c, &base, &asm.module, &asm.labels).map_err(|e| format!("case `{}`: {e}", c.entry))?;
             let p = work.join(format!("{stem}.{ci}.ppb"));
