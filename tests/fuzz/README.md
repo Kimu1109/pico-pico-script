@@ -30,3 +30,4 @@ build-fuzz/tests/fuzz_load -fork=3 -max_total_time=1800 /tmp/fz
 
 | 日付 | 時間 | 実行回数 | 結果 |
 | --- | --- | --- | --- |
+| 2026-12-16 | 35分（3並列、x86-64、clang 18、ASan＋UBSan） | 約 5,740 万回 | クラッシュ・タイムアウト・OOM なし。カバレッジ 2282（corpus 912） |

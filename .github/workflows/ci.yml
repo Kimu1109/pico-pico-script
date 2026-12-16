@@ -58,9 +58,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: install libFuzzer
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libclang-rt-18-dev
-      - run: cmake -S . -B build -DCMAKE_C_COMPILER=clang-18 -DTS_FUZZ=ON -DTS_BUILD_TOOLS=OFF
+      - name: install libFuzzer for the default clang
+        run: |
+          v=$(clang -dumpversion | cut -d. -f1)
+          echo "clang $v"
+          sudo apt-get update -qq && sudo apt-get install -y -qq libclang-rt-$v-dev
+      - run: cmake -S . -B build -DCMAKE_C_COMPILER=clang -DTS_FUZZ=ON -DTS_BUILD_TOOLS=OFF
       - run: cmake --build build --target fuzz_load
       - name: fuzz for 5 minutes
         run: |
