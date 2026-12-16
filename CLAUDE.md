@@ -20,7 +20,7 @@
 
 ## コマンド
 
-VM（C）：
+VM（C）とそのテスト。`ctest` は Rust のツールも cargo でビルドし、`tests/vm/*.tsa` を実行します：
 
 ```sh
 cmake -S . -B build -DTS_ENABLE_F32=ON
@@ -28,12 +28,16 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-CMake のオプション：`TS_ENABLE_F32`（既定 ON）、`TS_USE_COMPUTED_GOTO`（既定 ON、GCC/Clang のみ）、`TS_TRUSTED_BYTECODE`（既定 OFF）、`TS_SANITIZE`（ASan＋UBSan、既定 OFF）。
+CMake のオプション：`TS_ENABLE_F32`（既定 ON）、`TS_USE_COMPUTED_GOTO`（既定 ON、GCC/Clang のみ）、`TS_TRUSTED_BYTECODE`（既定 OFF）、`TS_SANITIZE`（ASan＋UBSan、既定 OFF）、`TS_BUILD_TOOLS`（Rust のツールと VM テスト、既定 ON）。
 
-コンパイラ（Rust）：
+Rust（ルートの Cargo workspace：`tools/` と `compiler/`）：
 
 ```sh
-cd compiler && cargo build && cargo test
+cargo build && cargo test
+cargo run -q -p tstools --bin tsasm -- in.tsa -o out.tsb
+cargo run -q -p tstools --bin tsdis -- out.tsb
 ```
 
-CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、サニタイザ、TRUSTED、コンパイラを回します。
+アセンブリの構文と VM テストの書き方は `tools/README.md` にあります。
+
+CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、サニタイザ、TRUSTED、Rust を回します。

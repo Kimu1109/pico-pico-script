@@ -1,7 +1,7 @@
 /*
- * loader.c — VM の初期化、ヘッダ解析・ネイティブ解決・__init 実行
+ * loader.c — VM の初期化、ヘッダ解析・ネイティブ解決・__init 実行（spec/bytecode.md §6）
  *
- * P0：設定の検査とエクスポート検索の枠だけ。ts_load の本体は P1 で実装する。
+ * 手順1〜4（ヘッダと表の検査）は常に行う。手順5・6 は verify.c（TS_TRUSTED_BYTECODE で省略）。
  */
 #include <string.h>
 
@@ -30,14 +30,126 @@ ts_status ts_vm_init(ts_vm *vm, const ts_config *cfg)
     return TS_OK;
 }
 
-ts_status ts_load(ts_vm *vm, const uint8_t *module, uint32_t size)
+/* ホストの登録表から名前ハッシュで探す */
+static const ts_native_def *find_native(const ts_vm *vm, uint32_t hash)
 {
-    (void)module;
-    (void)size;
+    uint16_t i;
+    for (i = 0; i < vm->cfg.n_natives; i++) {
+        if (vm->cfg.natives[i].name_hash == hash) {
+            return &vm->cfg.natives[i];
+        }
+    }
+    return NULL;
+}
+
+ts_status ts_load(ts_vm *vm, const uint8_t *m, uint32_t size)
+{
+    uint16_t flags, n_funcs, n_natives, n_exports, globals_size, rom_size;
+    uint32_t code_size, off, i;
+    ts_status st;
+
     vm->state = 0u;
     vm->mod = NULL;
-    /* P1 で実装する（spec/bytecode.md §6） */
-    return TS_E_BADMOD;
+    vm->sp = 0u;
+    vm->n_frames = 0u;
+    vm->trap_pc = 0u;
+    vm->trap_arg = 0u;
+
+    /* 手順1：magic・version・flags・各サイズ */
+    if (m == NULL || size < TS_HEADER_SIZE ||
+        m[0] != 'T' || m[1] != 'S' || m[2] != 'B' || m[3] != '0' ||
+        ts_rd16(m + 4) != 0u) {
+        return TS_E_BADMOD;
+    }
+    flags = ts_rd16(m + 6);
+#ifdef TS_ENABLE_F32
+    if ((flags & ~TS_FLAG_F32) != 0u) {
+        return TS_E_BADMOD;
+    }
+#else
+    if (flags != 0u) {
+        return TS_E_BADMOD;
+    }
+#endif
+    n_funcs = ts_rd16(m + 8);
+    n_natives = ts_rd16(m + 10);
+    n_exports = ts_rd16(m + 12);
+    globals_size = ts_rd16(m + 14);
+    rom_size = ts_rd16(m + 16);
+    code_size = ts_rd32(m + 20);
+    if (n_funcs == 0u || n_natives > 256u || n_natives > vm->cfg.max_slots ||
+        (globals_size & 3u) != 0u || (rom_size & 3u) != 0u ||
+        globals_size > vm->cfg.ram_size) {
+        return TS_E_BADMOD;
+    }
+    /* 各項は 16bit 以下なので、合計は 32bit に収まる */
+    off = TS_HEADER_SIZE + TS_ENTRY_SIZE * ((uint32_t)n_natives + n_exports + n_funcs) + rom_size;
+    if (off > size || code_size > size - off) {
+        return TS_E_BADMOD;
+    }
+
+    vm->ntab = m + TS_HEADER_SIZE;
+    vm->exports = vm->ntab + TS_ENTRY_SIZE * (uint32_t)n_natives;
+    vm->funcs = vm->exports + TS_ENTRY_SIZE * (uint32_t)n_exports;
+    vm->rom = vm->funcs + TS_ENTRY_SIZE * (uint32_t)n_funcs;
+    vm->code = vm->rom + rom_size;
+    vm->code_size = code_size;
+    vm->n_funcs = n_funcs;
+    vm->n_exports = n_exports;
+    vm->n_mod_natives = n_natives;
+    vm->globals_size = globals_size;
+    vm->rom_size = rom_size;
+
+    /* 手順2：ネイティブ表をホストの登録表と照合し、番号→関数の対応表を作る */
+    for (i = 0; i < n_natives; i++) {
+        const uint8_t *e = vm->ntab + i * TS_ENTRY_SIZE;
+        const ts_native_def *d = find_native(vm, ts_rd32(e));
+        if (d == NULL || d->fn == NULL || d->n_args != e[4] || d->n_ret != e[5]) {
+            return TS_E_BADMOD;
+        }
+        vm->cfg.native_slots[i] = d->fn;
+    }
+
+    /* 手順3：関数表 */
+    for (i = 0; i < n_funcs; i++) {
+        const uint8_t *f = ts_func_entry(vm, i);
+        if (ts_rd32(f) >= code_size || f[5] < f[4] || f[7] > 1u) {
+            return TS_E_BADMOD;
+        }
+        if (i == 0u && (f[4] != 0u || f[7] != 0u)) {
+            return TS_E_BADMOD;
+        }
+    }
+
+    /* 手順4：エクスポート表 */
+    for (i = 0; i < n_exports; i++) {
+        if (ts_rd16(vm->exports + i * TS_ENTRY_SIZE + 4u) >= n_funcs) {
+            return TS_E_BADMOD;
+        }
+    }
+
+#ifndef TS_TRUSTED_BYTECODE
+    /* 手順5・6 */
+    st = ts_verify(vm);
+    if (st != TS_OK) {
+        return st;
+    }
+#endif
+
+    if (vm->cfg.ram_size != 0u) {
+        memset(vm->cfg.ram, 0, vm->cfg.ram_size);
+    }
+    vm->mod = m;
+    vm->state = TS_ST_LOADED;
+    ts_arena_reset(vm);
+
+    /* 関数0（__init）でグローバルを初期化する */
+    st = ts_call(vm, 0u, NULL, 0u, NULL);
+    if (st != TS_OK) {
+        vm->state = 0u;
+        vm->mod = NULL;
+    }
+    return st;
 }
 
 int32_t ts_find_export(const ts_vm *vm, const char *name)
@@ -50,7 +162,7 @@ int32_t ts_find_export(const ts_vm *vm, const char *name)
     }
     h = ts_fnv1a(name);
     for (i = 0; i < vm->n_exports; i++) {
-        const uint8_t *e = vm->exports + (uint32_t)i * 8u;
+        const uint8_t *e = vm->exports + (uint32_t)i * TS_ENTRY_SIZE;
         if (ts_rd32(e) == h) {
             return (int32_t)ts_rd16(e + 4);
         }

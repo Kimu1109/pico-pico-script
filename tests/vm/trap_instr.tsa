@@ -1,0 +1,13 @@
+; TRAP 命令：オペランドが ts_trap_arg() で取れ、トラップ前の出力は残る
+.native print_i32 1 0
+
+.func main 0 0 0 export
+    PUSH_I8 1
+    CALLN print_i32
+here:
+    TRAP 7
+
+; expect: 1
+; trap: TRAP
+; trap-at: here
+; trap-arg: 7

@@ -1,0 +1,117 @@
+; ref の範囲外と ROM への書き込みは MEM（posix の ts_run は RAM 64KB）
+.globals 8
+.str s "ab"                 ; ROM は 8 バイト（長さ2＋"ab"＋NUL＋詰め物）
+
+; RAM の末尾ちょうどは読めるが、1 バイトでもはみ出すとトラップ
+.func ld8_u 0 0 0 export
+    PUSH_I32 65535
+    LD8_U 0
+    DROP
+    PUSH_I32 65535
+at_ld8_u:
+    LD8_U 1
+    DROP
+    RET
+
+.func ld8_s 0 0 0 export
+    PUSH_I32 0x7FFFFFFF     ; ref + off がオーバーフローしないこと
+at_ld8_s:
+    LD8_S 255
+    DROP
+    RET
+
+.func ld16_u 0 0 0 export
+    PUSH_I32 65535
+at_ld16_u:
+    LD16_U 0
+    DROP
+    RET
+
+.func ld16_s 0 0 0 export
+    PUSH_ROM s
+    LD16_S 6                ; ROM の末尾ちょうど
+    DROP
+    PUSH_ROM s
+at_ld16_s:
+    LD16_S 7
+    DROP
+    RET
+
+.func ld32 0 0 0 export
+    PUSH_I32 0xFFFFFFFF     ; ROM の範囲外
+at_ld32:
+    LD32 0
+    DROP
+    RET
+
+.func st8 0 0 0 export
+    PUSH_ROM s              ; ROM への書き込み
+    PUSH_1
+at_st8:
+    ST8 0
+    RET
+
+.func st16 0 0 0 export
+    PUSH_I32 65534
+    PUSH_1
+    ST16 0
+    PUSH_I32 65535
+    PUSH_1
+at_st16:
+    ST16 0
+    RET
+
+.func st32 0 0 0 export
+    PUSH_I32 65536
+    PUSH_1
+at_st32:
+    ST32 0
+    RET
+
+.func mcopy_dst 0 0 0 export
+    PUSH_ROM s              ; 書き込み先が ROM
+    GADDR 0
+at_mcopy_dst:
+    MCOPY 1
+    RET
+
+.func mcopy_src 0 0 0 export
+    GADDR 0
+    PUSH_ROM s
+    MCOPY 8                 ; ROM の全体はコピーできる
+    GADDR 0
+    PUSH_ROM s
+at_mcopy_src:
+    MCOPY 9
+    RET
+
+; entry: ld8_u
+; trap: MEM
+; trap-at: at_ld8_u
+; entry: ld8_s
+; trap: MEM
+; trap-at: at_ld8_s
+; entry: ld16_u
+; trap: MEM
+; trap-at: at_ld16_u
+; entry: ld16_s
+; trap: MEM
+; trap-at: at_ld16_s
+; entry: ld32
+; trap: MEM
+; trap-at: at_ld32
+; entry: st8
+; trap: MEM
+; trap-at: at_st8
+; entry: st16
+; trap: MEM
+; trap-at: at_st16
+; entry: st32
+; trap: MEM
+; trap-at: at_st32
+; entry: mcopy_dst
+; trap: MEM
+; trap-at: at_mcopy_dst
+; entry: mcopy_src
+; trap: MEM
+; trap-at: at_mcopy_src

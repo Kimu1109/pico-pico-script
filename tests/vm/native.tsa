@@ -1,0 +1,25 @@
+; 0x40 CALLN：引数と戻り値のあるネイティブ呼び出し
+.native test_add 2 1
+.native print_i32 1 0
+.native print_str 1 0
+.native assert 1 0
+.str s "native ok"
+
+.func main 0 0 0 export
+    PUSH_I8 40
+    PUSH_I8 2
+    CALLN test_add
+    CALLN print_i32
+    PUSH_I32 0xFFFFFFFF
+    PUSH_I8 2
+    CALLN test_add      ; ラップ
+    CALLN print_i32
+    PUSH_1
+    CALLN assert
+    PUSH_ROM s
+    CALLN print_str
+    RET
+
+; expect: 42
+; expect: 1
+; expect: native ok

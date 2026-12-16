@@ -1,0 +1,21 @@
+; ALLOC：アリーナ不足は OOM（RAM 64KB、グローバル 4 バイト）
+.native print_i32 1 0
+.globals 4
+
+.func main 0 0 0 export
+    ALLOC 65528             ; 4 + 65528 = 65532
+    CALLN print_i32
+    ALLOC 4                 ; 残りちょうど
+    CALLN print_i32
+    ALLOC 0                 ; 大きさ0は確保できる
+    CALLN print_i32
+at_oom:
+    ALLOC 1                 ; 4 に切り上げると足りない
+    DROP
+    RET
+
+; expect: 4
+; expect: 65532
+; expect: 65536
+; trap: OOM
+; trap-at: at_oom

@@ -5,3 +5,7 @@ version = 4
 [[package]]
 name = "tsc"
 version = "0.0.0"
+
+[[package]]
+name = "tstools"
+version = "0.0.0"

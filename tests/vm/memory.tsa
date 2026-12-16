@@ -1,0 +1,71 @@
+; 0x50 メモリ：LD8_U LD8_S LD16_U LD16_S LD32 ST8 ST16 ST32 IDX BCHK（RAM、リトルエンディアン、非整列）
+.native print_i32 1 0
+.globals 32
+
+.func main 0 0 0 export
+    GADDR 0
+    PUSH_I32 0x11223344
+    ST32 0
+    GADDR 0
+    LD8_U 0             ; リトルエンディアン：先頭は 0x44
+    CALLN print_i32
+    GADDR 0
+    LD16_U 1            ; 非整列：0x2233
+    CALLN print_i32
+    GADDR 1
+    LD32 0              ; 非整列：0x00112233
+    CALLN print_i32
+
+    GADDR 8
+    PUSH_I16 0x1FF      ; 下位8bitだけ書く
+    ST8 3
+    GADDR 8
+    LD8_U 3
+    CALLN print_i32
+    GADDR 8
+    LD8_S 3
+    CALLN print_i32
+    GADDR 8
+    PUSH_I32 0x12348765
+    ST16 5              ; 下位16bitだけ書く
+    GADDR 8
+    LD16_U 5
+    CALLN print_i32
+    GADDR 8
+    LD16_S 5
+    CALLN print_i32
+    GADDR 8
+    LD8_U 7             ; 隣は書かれていない
+    CALLN print_i32
+
+    ; 配列 a: [u16; 4] をバイト位置16に置き、a[2] を読み書きする
+    PUSH_I8 3
+    BCHK 4              ; 範囲内なら値をそのまま残す
+    CALLN print_i32
+    GADDR 16
+    PUSH_I8 2
+    IDX 2
+    PUSH_I16 200
+    ST16 0
+    GADDR 16
+    PUSH_I8 2
+    BCHK 4
+    IDX 2
+    LD16_U 0
+    CALLN print_i32
+    GADDR 16
+    LD16_U 4            ; 同じ要素をオフセットで
+    CALLN print_i32
+    RET
+
+; expect: 68
+; expect: 8755
+; expect: 1122867
+; expect: 255
+; expect: -1
+; expect: 34661
+; expect: -30875
+; expect: 0
+; expect: 3
+; expect: 200
+; expect: 200

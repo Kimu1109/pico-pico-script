@@ -2,12 +2,14 @@
  * ts_run — PC 上で .tsb を実行するテスト用ホスト
  *
  *   ts_run <module.tsb> [export]     export を省略すると "main" を呼ぶ
+ *   ts_run --features                VM のビルド構成を表示する（例："f32 vm"）
  *
  * 終了コード：0 = 正常終了、1 = ロード失敗またはトラップ、2 = 使い方の誤り・入出力エラー
  */
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "natives.h"
 #include "ts_vm.h"
@@ -76,6 +78,16 @@ int main(int argc, char **argv)
     int32_t func;
     uint32_t ret = 0;
 
+    if (argc == 2 && strcmp(argv[1], "--features") == 0) {
+#ifdef TS_ENABLE_F32
+        fputs("f32 ", stdout);
+#endif
+#ifdef TS_TRUSTED_BYTECODE
+        fputs("trusted ", stdout);
+#endif
+        fputs("vm\n", stdout);
+        return 0;
+    }
     if (argc < 2 || argc > 3) {
         fprintf(stderr, "usage: %s <module.tsb> [export]\n", argv[0]);
         return 2;

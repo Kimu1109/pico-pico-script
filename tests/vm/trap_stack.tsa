@@ -1,0 +1,27 @@
+; CALL 時のスタック不足は STACK（posix の ts_run は値スタック 1024 セル、フレーム 64）
+.native print_i32 1 0
+
+; 呼び出しスタックの枯渇
+.func deep 0 0 0 export
+at_deep:
+    CALL deep
+    RET
+
+; 値スタックの枯渇：1 回の呼び出しで 255 セル使う（1024 / 255 → 4 段目で不足）
+.func wide 0 255 0 export
+    PUSH_1
+    CALLN print_i32
+at_wide:
+    CALL wide
+    RET
+
+; entry: deep
+; trap: STACK
+; trap-at: at_deep
+; entry: wide
+; expect: 1
+; expect: 1
+; expect: 1
+; expect: 1
+; trap: STACK
+; trap-at: at_wide

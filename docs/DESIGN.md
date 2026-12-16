@@ -68,6 +68,7 @@ tinyscript/
 │   │   ├── posix/            # PC 上のテスト用ホスト（ts_run コマンド）
 │   │   └── nuttx/            # NuttX アプリとしてのポート
 │   └── CMakeLists.txt
+├── Cargo.toml                # Rust の workspace（tools と compiler）
 ├── compiler/                 # PC 側。Rust（Cargo クレート tsc、§9）
 │   └── src/
 │       ├── lexer.rs
@@ -75,9 +76,11 @@ tinyscript/
 │       ├── typecheck.rs      # 名前解決・型付け・レイアウト計算
 │       ├── codegen.rs        # バイトコード生成・max_stack 計算
 │       └── module.rs         # .tsb の書き出し
-├── tools/
-│   ├── tsasm.*               # アセンブラ
-│   └── tsdis.*               # 逆アセンブラ（opcode 表は ts_opcodes.h から生成）
+├── tools/                    # Rust クレート tstools（構文は tools/README.md）
+│   ├── build.rs              # ts_opcodes.h から opcode 表を生成
+│   └── src/
+│       ├── lib.rs            # opcode 表・.tsb の読み書き・max_stack 計算（コンパイラと共有）
+│       └── bin/              # tsasm（アセンブラ）、tsdis（逆アセンブラ）、tstest（VM テストのランナー）
 ├── tests/
 │   ├── vm/                   # .tsa（アセンブリ）→ 実行結果
 │   ├── compiler/             # .tsl → 期待する逆アセンブル結果（ゴールデン）
@@ -262,7 +265,7 @@ uint32_t    ts_fnv1a(const char *s);
 | P4 | NuttX ポート（RP2350） | 実機で e2e テストの一部が動く。VM の Flash・RAM 使用量を測り、§1 の目標と比べた結果を `bench/README.md` に記録 |
 | P5 | Lua との比較 | 同じ処理（ループ、構造体配列の更新、ネイティブ呼び出し）のコードサイズ・実行時間・RAM を Lua 5.4 と比べて記録 |
 
-テスト用のネイティブ関数として、posix ポートは `print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`assert(c: bool)` を提供します。e2e テストは、`.tsl` ファイル先頭の `// expect:` 行と標準出力を比べます。
+テスト用のネイティブ関数として、posix ポートは `print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`assert(c: bool)`、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.tsl` ファイル先頭の `// expect:` 行と標準出力を比べます。
 
 ## 9. 未決事項
 

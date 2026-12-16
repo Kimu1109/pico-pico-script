@@ -1,0 +1,10 @@
+; requires: !f32
+; f32 なしの VM は、flags bit0 が立ったモジュールを拒否する
+.func main 0 0 0 export
+    PUSH_I32 1.0
+    PUSH_I32 2.0
+    FADD
+    DROP
+    RET
+
+; load: BADMOD

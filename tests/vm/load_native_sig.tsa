@@ -1,0 +1,10 @@
+; ネイティブ関数の引数・戻り値の数がホストの登録と違えば BADMOD
+.native print_i32 2 0
+
+.func main 0 0 0 export
+    PUSH_1
+    PUSH_1
+    CALLN print_i32
+    RET
+
+; load: BADMOD

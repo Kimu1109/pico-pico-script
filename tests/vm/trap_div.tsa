@@ -1,0 +1,45 @@
+; DIV_S DIV_U REM_S REM_U の 0 除算は DIV0
+.func div_s 0 0 0 export
+    PUSH_I8 1
+    PUSH_0
+at_div_s:
+    DIV_S
+    DROP
+    RET
+
+.func div_u 0 0 0 export
+    PUSH_I8 1
+    PUSH_0
+at_div_u:
+    DIV_U
+    DROP
+    RET
+
+.func rem_s 0 0 0 export
+    PUSH_I32 0x80000000
+    PUSH_0
+at_rem_s:
+    REM_S
+    DROP
+    RET
+
+.func rem_u 0 0 0 export
+    PUSH_I8 1
+    PUSH_0
+at_rem_u:
+    REM_U
+    DROP
+    RET
+
+; entry: div_s
+; trap: DIV0
+; trap-at: at_div_s
+; entry: div_u
+; trap: DIV0
+; trap-at: at_div_u
+; entry: rem_s
+; trap: DIV0
+; trap-at: at_rem_s
+; entry: rem_u
+; trap: DIV0
+; trap-at: at_rem_u

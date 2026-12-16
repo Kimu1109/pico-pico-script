@@ -5,6 +5,7 @@ option(TS_ENABLE_F32          "f32 命令を有効にする"                    
 option(TS_TRUSTED_BYTECODE    "ロード時検証（spec §6 手順5・6）を省く"        OFF)
 option(TS_USE_COMPUTED_GOTO   "computed goto でディスパッチする（GCC/Clang）" ON)
 option(TS_SANITIZE            "ASan と UBSan を有効にする（PC 上のテスト用）" OFF)
+option(TS_BUILD_TOOLS         "Rust のツール（tsasm/tsdis/tstest）をビルドして VM テストを回す" ON)
 
 if(TS_USE_COMPUTED_GOTO AND NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     message(STATUS "computed goto はこのコンパイラでは使えないため switch にします")

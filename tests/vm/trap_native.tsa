@@ -1,0 +1,17 @@
+; ネイティブ関数が TS_OK 以外を返すと、そのコードでトラップする（assert は TRAP を返す）
+.native assert 1 0
+.native print_i32 1 0
+
+.func main 0 0 0 export
+    PUSH_1
+    CALLN assert
+    PUSH_I8 5
+    CALLN print_i32
+    PUSH_0
+at_assert:
+    CALLN assert
+    RET
+
+; expect: 5
+; trap: TRAP
+; trap-at: at_assert

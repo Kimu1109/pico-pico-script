@@ -1,0 +1,62 @@
+; 0x10 ローカル：LDL STL TEEL LDL0〜LDL3 INCL、ローカルの0初期化
+.native print_i32 1 0
+
+.func main 0 0 0 export
+    PUSH_I8 10
+    PUSH_I8 20
+    PUSH_I8 30
+    PUSH_I8 40
+    CALL f
+    CALL g
+    CALL g
+    RET
+
+; 引数4つ＋ローカル2つ
+.func f 4 6 0
+    LDL0
+    CALLN print_i32
+    LDL1
+    CALLN print_i32
+    LDL2
+    CALLN print_i32
+    LDL3
+    CALLN print_i32
+    LDL 4               ; 引数以外のローカルは0で始まる
+    CALLN print_i32
+    PUSH_I8 55
+    STL 5
+    LDL 5
+    CALLN print_i32
+    PUSH_I8 66
+    TEEL 4
+    CALLN print_i32
+    LDL 4
+    CALLN print_i32
+    INCL 4, -6
+    LDL 4
+    CALLN print_i32
+    INCL 0, 127
+    LDL 0
+    CALLN print_i32
+    RET
+
+; 呼ぶたびにローカルが0から始まること
+.func g 0 1 0
+    LDL0
+    CALLN print_i32
+    PUSH_I8 99
+    STL 0
+    RET
+
+; expect: 10
+; expect: 20
+; expect: 30
+; expect: 40
+; expect: 0
+; expect: 55
+; expect: 66
+; expect: 66
+; expect: 60
+; expect: 137
+; expect: 0
+; expect: 0

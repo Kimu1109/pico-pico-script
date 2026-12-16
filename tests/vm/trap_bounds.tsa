@@ -1,0 +1,24 @@
+; BCHK：i >= len（符号なし）なら BOUNDS
+.func eq_len 0 0 0 export
+    PUSH_I8 3
+    BCHK 4
+    DROP
+    PUSH_I8 4
+at_eq:
+    BCHK 4
+    DROP
+    RET
+
+.func negative 0 0 0 export
+    PUSH_I8 -1              ; 符号なしでは最大値
+at_neg:
+    BCHK 0xFFFF
+    DROP
+    RET
+
+; entry: eq_len
+; trap: BOUNDS
+; trap-at: at_eq
+; entry: negative
+; trap: BOUNDS
+; trap-at: at_neg

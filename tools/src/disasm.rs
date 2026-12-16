@@ -1,0 +1,137 @@
+//! tsdis：.tsb を人が読める形に戻す（コンパイラの --disasm とゴールデンテストでも使う）
+
+use std::collections::HashMap;
+use std::fmt::Write;
+
+use crate::decode::{decode, Operand};
+use crate::module::{fnv1a, Module};
+use crate::opcodes::op;
+
+/// 名前ハッシュ → 名前の辞書。ハッシュしか持たないネイティブ表・エクスポート表の表示に使う。
+#[derive(Default)]
+pub struct Names(HashMap<u32, String>);
+
+impl Names {
+    pub fn new<I: IntoIterator<Item = S>, S: Into<String>>(names: I) -> Names {
+        let mut n = Names::default();
+        for s in names {
+            n.add(s);
+        }
+        n
+    }
+    pub fn add(&mut self, name: impl Into<String>) {
+        let name = name.into();
+        self.0.insert(fnv1a(&name), name);
+    }
+    fn show(&self, hash: u32) -> String {
+        match self.0.get(&hash) {
+            Some(n) => n.clone(),
+            None => format!("?{hash:08x}"),
+        }
+    }
+}
+
+pub fn disassemble(m: &Module, names: &Names) -> String {
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "; tsb version={} flags={:#06x} globals={} rom={} code={}",
+        m.version,
+        m.flags,
+        m.globals_size,
+        m.rom.len(),
+        m.code.len()
+    );
+    for (i, n) in m.natives.iter().enumerate() {
+        let _ = writeln!(s, ".native {} {} {}    ; #{i}", names.show(n.name_hash), n.n_args, n.n_ret);
+    }
+    for e in &m.exports {
+        let _ = writeln!(s, ".export {} -> func {}", names.show(e.name_hash), e.func);
+    }
+    for (row, chunk) in m.rom.chunks(16).enumerate() {
+        let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
+        let txt: String = chunk.iter().map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '.' }).collect();
+        let _ = writeln!(s, "; rom {:04x}: {:<47}  {}", row * 16, hex.join(" "), txt);
+    }
+
+    let mut order: Vec<usize> = (0..m.funcs.len()).collect();
+    order.sort_by_key(|&i| (m.funcs[i].code_off, i));
+    for i in order {
+        let f = &m.funcs[i];
+        let (start, end) = m.func_range(i);
+        let exported: Vec<String> =
+            m.exports.iter().filter(|e| e.func as usize == i).map(|e| names.show(e.name_hash)).collect();
+        let _ = write!(
+            s,
+            "\n.func {i} args={} locals={} max_stack={} ret={}",
+            f.n_args, f.n_locals, f.max_stack, f.n_ret
+        );
+        if i == 0 {
+            let _ = write!(s, "    ; __init");
+        } else if !exported.is_empty() {
+            let _ = write!(s, "    ; {}", exported.join(", "));
+        }
+        s.push('\n');
+        let mut pc = start;
+        while pc < end {
+            match decode(&m.code, pc, end) {
+                Ok(ins) => {
+                    let _ = writeln!(s, "  {pc:04x}  {}", format_instr(m, names, pc, &ins));
+                    pc += ins.len;
+                }
+                Err(_) => {
+                    let _ = writeln!(s, "  {pc:04x}  .byte {:#04x}", m.code[pc]);
+                    pc += 1;
+                }
+            }
+        }
+    }
+    s
+}
+
+fn format_instr(m: &Module, names: &Names, pc: usize, ins: &crate::decode::Instr) -> String {
+    let name = ins.info.name;
+    let next = (pc + ins.len) as i64;
+    match &ins.operand {
+        Operand::None => name.to_string(),
+        Operand::Rel(_) => format!("{name} {:04x}", ins.targets(pc)[0]),
+        Operand::IncL(i, d) => format!("{name} {i}, {d}"),
+        Operand::Switch { default, cases } => {
+            let mut t = format!("{name} {:04x}", next + *default as i64);
+            for c in cases {
+                let _ = write!(t, ", {:04x}", next + *c as i64);
+            }
+            t
+        }
+        Operand::Int(v) => match ins.info.code {
+            op::CALLN => match m.natives.get(*v as usize) {
+                Some(n) => format!("{name} {v}    ; {}", names.show(n.name_hash)),
+                None => format!("{name} {v}"),
+            },
+            op::PUSH_ROM => match rom_str(&m.rom, *v as usize) {
+                Some(txt) => format!("{name} {v}    ; {txt:?}"),
+                None => format!("{name} {v}"),
+            },
+            op::PUSH_I32 => {
+                let bits = *v as u32;
+                let f = f32::from_bits(bits);
+                if m.flags & crate::module::FLAG_F32 != 0 && f.is_finite() && f != 0.0 && f.fract() != 0.0 && f.abs() < 1e9 {
+                    format!("{name} {v}    ; {f:?}f")
+                } else {
+                    format!("{name} {v}")
+                }
+            }
+            _ => format!("{name} {v}"),
+        },
+    }
+}
+
+/// ROM 上の「u16 長さ＋本体＋NUL」を文字列として読めれば返す
+fn rom_str(rom: &[u8], off: usize) -> Option<String> {
+    let len = u16::from_le_bytes([*rom.get(off)?, *rom.get(off + 1)?]) as usize;
+    let body = rom.get(off + 2..off + 2 + len)?;
+    if *rom.get(off + 2 + len)? != 0 {
+        return None;
+    }
+    std::str::from_utf8(body).ok().map(str::to_string)
+}

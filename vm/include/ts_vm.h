@@ -57,6 +57,7 @@ struct ts_vm {
 
     /* ロード済みモジュール（Flash 上を XIP で直接読む） */
     const uint8_t *mod;          /* モジュール先頭（NULL なら未ロード） */
+    const uint8_t *ntab;         /* ネイティブ表（CALLN が引数・戻り値の数を読む） */
     const uint8_t *exports;      /* エクスポート表 */
     const uint8_t *funcs;        /* 関数表 */
     const uint8_t *rom;          /* 定数プール */

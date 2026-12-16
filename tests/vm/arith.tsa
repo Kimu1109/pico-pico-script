@@ -1,0 +1,97 @@
+; 0x20 整数演算：ADD SUB MUL NEG AND OR XOR BNOT SHL SHR_S SHR_U ADDI8（32bit ラップ）
+.native print_i32 1 0
+.native print_u32 1 0
+
+.func main 0 0 0 export
+    PUSH_I32 0x7FFFFFFF
+    PUSH_1
+    ADD                 ; ラップ
+    CALLN print_i32
+    PUSH_I8 3
+    PUSH_I8 5
+    SUB
+    CALLN print_i32
+    PUSH_I32 0x10000
+    PUSH_I32 0x10000
+    MUL                 ; 下位32bit
+    CALLN print_i32
+    PUSH_I8 -3
+    PUSH_I8 7
+    MUL
+    CALLN print_i32
+    PUSH_I32 0x80000000
+    NEG                 ; INT32_MIN はそのまま
+    CALLN print_i32
+    PUSH_I8 5
+    NEG
+    CALLN print_i32
+    PUSH_I32 0xF0F0
+    PUSH_I32 0xFF00
+    AND
+    CALLN print_i32
+    PUSH_I16 0xF0
+    PUSH_I8 0x0F
+    OR
+    CALLN print_i32
+    PUSH_I16 0xFF
+    PUSH_I8 0x0F
+    XOR
+    CALLN print_i32
+    PUSH_0
+    BNOT
+    CALLN print_i32
+    PUSH_1
+    PUSH_I8 31
+    SHL
+    CALLN print_i32
+    PUSH_1
+    PUSH_I8 33          ; シフト量は下位5bit
+    SHL
+    CALLN print_i32
+    PUSH_I8 -16
+    PUSH_I8 2
+    SHR_S
+    CALLN print_i32
+    PUSH_I8 -1
+    PUSH_I8 31
+    SHR_S
+    CALLN print_i32
+    PUSH_I16 0x4000
+    PUSH_I8 4
+    SHR_S
+    CALLN print_i32
+    PUSH_I8 -16
+    PUSH_I8 28
+    SHR_U
+    CALLN print_i32
+    PUSH_I8 -16
+    PUSH_I8 32          ; 32 & 31 = 0
+    SHR_U
+    CALLN print_u32
+    PUSH_I8 10
+    ADDI8 -3
+    CALLN print_i32
+    PUSH_I32 0x7FFFFFFF
+    ADDI8 1
+    CALLN print_i32
+    RET
+
+; expect: -2147483648
+; expect: -2
+; expect: 0
+; expect: -21
+; expect: -2147483648
+; expect: -5
+; expect: 61440
+; expect: 255
+; expect: 240
+; expect: -1
+; expect: -2147483648
+; expect: 2
+; expect: -4
+; expect: -1
+; expect: 1024
+; expect: 15
+; expect: 4294967280
+; expect: 7
+; expect: -2147483648

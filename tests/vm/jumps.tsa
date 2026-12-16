@@ -1,0 +1,89 @@
+; 0x40 分岐：JMP JZ JNZ JMP_S JZ_S JNZ_S（前方・後方）
+.native print_i32 1 0
+
+.func main 0 1 0 export
+    ; 後方の JNZ_S でループ：3, 2, 1
+    PUSH_I8 3
+    STL 0
+loop_s:
+    LDL0
+    CALLN print_i32
+    INCL 0, -1
+    LDL0
+    JNZ_S loop_s
+
+    ; 後方の JNZ（rel16）でループ：2, 1
+    PUSH_I8 2
+    STL 0
+loop_l:
+    LDL0
+    CALLN print_i32
+    INCL 0, -1
+    LDL0
+    JNZ loop_l
+
+    ; JZ_S / JZ：条件が0なら飛ぶ
+    PUSH_0
+    JZ_S skip1
+    PUSH_I8 -1
+    CALLN print_i32
+skip1:
+    PUSH_1
+    JZ_S not_taken1     ; 1 なので飛ばない
+    PUSH_I8 10
+    CALLN print_i32
+not_taken1:
+    PUSH_0
+    JZ skip2
+    PUSH_I8 -2
+    CALLN print_i32
+skip2:
+    PUSH_1
+    JZ not_taken2
+    PUSH_I8 11
+    CALLN print_i32
+not_taken2:
+    PUSH_0
+    JNZ_S not_taken3    ; 0 なので飛ばない
+    PUSH_I8 12
+    CALLN print_i32
+not_taken3:
+    PUSH_0
+    JNZ not_taken4
+    PUSH_I8 13
+    CALLN print_i32
+not_taken4:
+    PUSH_I8 7           ; 0 以外は真
+    JNZ_S skip3
+    PUSH_I8 -3
+    CALLN print_i32
+skip3:
+    JMP_S skip4
+    PUSH_I8 -4
+    CALLN print_i32
+skip4:
+    JMP skip5
+    PUSH_I8 -5
+    CALLN print_i32
+skip5:
+    PUSH_I8 99
+    CALLN print_i32
+    JMP done
+back:
+    PUSH_I8 100
+    CALLN print_i32
+    RET
+done:
+    JMP back            ; 後方の JMP
+
+; expect: 3
+; expect: 2
+; expect: 1
+; expect: 2
+; expect: 1
+; expect: 10
+; expect: 11
+; expect: 12
+; expect: 13
+; expect: 99
+; expect: 100

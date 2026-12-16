@@ -1,0 +1,30 @@
+; 0x30 変換：SEXT8 ZEXT8 SEXT16 ZEXT16
+.native print_i32 1 0
+
+.func main 0 0 0 export
+    PUSH_I16 0x80
+    SEXT8
+    CALLN print_i32
+    PUSH_I16 0x17F      ; 上位ビットは捨てる
+    SEXT8
+    CALLN print_i32
+    PUSH_I8 -1
+    ZEXT8
+    CALLN print_i32
+    PUSH_I32 0x8000
+    SEXT16
+    CALLN print_i32
+    PUSH_I32 0x17FFF
+    SEXT16
+    CALLN print_i32
+    PUSH_I8 -1
+    ZEXT16
+    CALLN print_i32
+    RET
+
+; expect: -128
+; expect: 127
+; expect: 255
+; expect: -32768
+; expect: 32767
+; expect: 65535

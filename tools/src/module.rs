@@ -1,0 +1,190 @@
+//! `.tsb` モジュール形式（spec/bytecode.md §6）の読み書き
+
+pub const MAGIC: &[u8; 4] = b"TSB0";
+pub const HEADER_SIZE: usize = 24;
+pub const ENTRY_SIZE: usize = 8;
+/// ヘッダ flags bit0：f32 命令を使う
+pub const FLAG_F32: u16 = 0x0001;
+
+/// FNV-1a 32bit（offset basis 2166136261、prime 16777619）
+pub fn fnv1a(s: &str) -> u32 {
+    let mut h: u32 = 2166136261;
+    for b in s.bytes() {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    h
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Native {
+    pub name_hash: u32,
+    pub n_args: u8,
+    pub n_ret: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Export {
+    pub name_hash: u32,
+    pub func: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Func {
+    pub code_off: u32,
+    pub n_args: u8,
+    pub n_locals: u8,
+    pub max_stack: u8,
+    pub n_ret: u8,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Module {
+    pub version: u16,
+    pub flags: u16,
+    pub globals_size: u16,
+    pub reserved: u16,
+    pub natives: Vec<Native>,
+    pub exports: Vec<Export>,
+    pub funcs: Vec<Func>,
+    /// 定数プール。長さは 4 の倍数にすること（to_bytes は検査しない）
+    pub rom: Vec<u8>,
+    pub code: Vec<u8>,
+}
+
+fn rd16(b: &[u8], o: usize) -> u16 {
+    u16::from_le_bytes([b[o], b[o + 1]])
+}
+
+fn rd32(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+
+impl Module {
+    /// モジュールのバイト列を作る。各数値は表の長さからそのまま書く（検証はしない）。
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(MAGIC);
+        out.extend_from_slice(&self.version.to_le_bytes());
+        out.extend_from_slice(&self.flags.to_le_bytes());
+        out.extend_from_slice(&(self.funcs.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(self.natives.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(self.exports.len() as u16).to_le_bytes());
+        out.extend_from_slice(&self.globals_size.to_le_bytes());
+        out.extend_from_slice(&(self.rom.len() as u16).to_le_bytes());
+        out.extend_from_slice(&self.reserved.to_le_bytes());
+        out.extend_from_slice(&(self.code.len() as u32).to_le_bytes());
+        for n in &self.natives {
+            out.extend_from_slice(&n.name_hash.to_le_bytes());
+            out.push(n.n_args);
+            out.push(n.n_ret);
+            out.extend_from_slice(&[0, 0]);
+        }
+        for e in &self.exports {
+            out.extend_from_slice(&e.name_hash.to_le_bytes());
+            out.extend_from_slice(&e.func.to_le_bytes());
+            out.extend_from_slice(&[0, 0]);
+        }
+        for f in &self.funcs {
+            out.extend_from_slice(&f.code_off.to_le_bytes());
+            out.push(f.n_args);
+            out.push(f.n_locals);
+            out.push(f.max_stack);
+            out.push(f.n_ret);
+        }
+        out.extend_from_slice(&self.rom);
+        out.extend_from_slice(&self.code);
+        out
+    }
+
+    /// バイト列を表に分解する。セクションがはみ出す場合だけエラーにする（内容の検証はしない）。
+    pub fn parse(b: &[u8]) -> Result<Module, String> {
+        if b.len() < HEADER_SIZE {
+            return Err(format!("module too short ({} bytes)", b.len()));
+        }
+        if &b[0..4] != MAGIC {
+            return Err("bad magic".into());
+        }
+        let n_funcs = rd16(b, 8) as usize;
+        let n_natives = rd16(b, 10) as usize;
+        let n_exports = rd16(b, 12) as usize;
+        let rom_size = rd16(b, 16) as usize;
+        let code_size = rd32(b, 20) as usize;
+        let mut m = Module {
+            version: rd16(b, 4),
+            flags: rd16(b, 6),
+            globals_size: rd16(b, 14),
+            reserved: rd16(b, 18),
+            ..Default::default()
+        };
+        let need = HEADER_SIZE + ENTRY_SIZE * (n_funcs + n_natives + n_exports) + rom_size + code_size;
+        if need > b.len() {
+            return Err(format!("sections end at {need}, beyond module size {}", b.len()));
+        }
+        let mut o = HEADER_SIZE;
+        for _ in 0..n_natives {
+            m.natives.push(Native { name_hash: rd32(b, o), n_args: b[o + 4], n_ret: b[o + 5] });
+            o += ENTRY_SIZE;
+        }
+        for _ in 0..n_exports {
+            m.exports.push(Export { name_hash: rd32(b, o), func: rd16(b, o + 4) });
+            o += ENTRY_SIZE;
+        }
+        for _ in 0..n_funcs {
+            m.funcs.push(Func {
+                code_off: rd32(b, o),
+                n_args: b[o + 4],
+                n_locals: b[o + 5],
+                max_stack: b[o + 6],
+                n_ret: b[o + 7],
+            });
+            o += ENTRY_SIZE;
+        }
+        m.rom = b[o..o + rom_size].to_vec();
+        o += rom_size;
+        m.code = b[o..o + code_size].to_vec();
+        Ok(m)
+    }
+
+    /// 関数 i のコード範囲（spec §6 手順5：code_off が次に大きい関数の手前まで）
+    pub fn func_range(&self, i: usize) -> (usize, usize) {
+        let start = self.funcs[i].code_off as usize;
+        let end = self
+            .funcs
+            .iter()
+            .map(|f| f.code_off as usize)
+            .filter(|&o| o > start)
+            .min()
+            .unwrap_or(self.code.len());
+        (start, end.min(self.code.len()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fnv1a_vectors() {
+        assert_eq!(fnv1a(""), 0x811C9DC5);
+        assert_eq!(fnv1a("a"), 0xE40C292C);
+        assert_eq!(fnv1a("foobar"), 0xBF9CF968);
+    }
+
+    #[test]
+    fn roundtrip() {
+        let m = Module {
+            flags: 1,
+            globals_size: 8,
+            natives: vec![Native { name_hash: 1, n_args: 2, n_ret: 1 }],
+            exports: vec![Export { name_hash: 7, func: 0 }],
+            funcs: vec![Func { code_off: 0, n_args: 0, n_locals: 1, max_stack: 2, n_ret: 0 }],
+            rom: vec![1, 0, b'x', 0],
+            code: vec![0x4A],
+            ..Default::default()
+        };
+        let b = m.to_bytes();
+        assert_eq!(b.len(), HEADER_SIZE + 3 * ENTRY_SIZE + 4 + 1);
+        assert_eq!(Module::parse(&b).unwrap(), m);
+    }
+}

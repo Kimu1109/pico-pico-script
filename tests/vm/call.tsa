@@ -1,0 +1,73 @@
+; 0x40 呼び出し：CALL RET RET1、再帰、入れ子、戻り値
+.native print_i32 1 0
+
+; n! を再帰で
+.func fact 1 1 1
+    LDL0
+    PUSH_1
+    LE_S
+    JZ_S rec
+    PUSH_1
+    RET1
+rec:
+    LDL0
+    LDL0
+    ADDI8 -1
+    CALL fact
+    MUL
+    RET1
+
+; fib(n)：二重の再帰
+.func fib 1 1 1
+    LDL0
+    PUSH_I8 2
+    LT_S
+    JZ_S rec2
+    LDL0
+    RET1
+rec2:
+    LDL0
+    ADDI8 -1
+    CALL fib
+    LDL0
+    ADDI8 -2
+    CALL fib
+    ADD
+    RET1
+
+; 呼び出し元の作業値が壊れないこと
+.func sub3 3 3 1
+    LDL0
+    LDL1
+    SUB
+    LDL2
+    SUB
+    RET1
+
+.func say 1 1 0
+    LDL0
+    CALLN print_i32
+    RET
+
+.func main 0 0 0 export
+    PUSH_I8 10
+    CALL fact
+    CALLN print_i32
+    PUSH_I8 20
+    CALL fib
+    CALLN print_i32
+    PUSH_I8 100         ; 作業値を残したまま呼ぶ
+    PUSH_I8 50
+    PUSH_I8 20
+    PUSH_I8 5
+    CALL sub3
+    ADD                 ; 100 + 25
+    CALLN print_i32
+    PUSH_I8 77
+    CALL say
+    RET
+
+; expect: 3628800
+; expect: 6765
+; expect: 125
+; expect: 77

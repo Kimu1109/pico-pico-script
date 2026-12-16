@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+# VM のテスト（ctest）は Rust のツール（tsasm/tstest）を cargo でビルドして使う。
+# ubuntu-latest には Rust が入っている。
+
 jobs:
   vm:
     runs-on: ubuntu-latest
@@ -23,6 +26,18 @@ jobs:
       - name: test
         run: ctest --test-dir build --output-on-failure
 
+  vm-release:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+
   vm-sanitize:
     runs-on: ubuntu-latest
     steps:
@@ -39,12 +54,9 @@ jobs:
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
 
-  compiler:
+  rust:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: compiler
     steps:
       - uses: actions/checkout@v4
-      - run: cargo build --locked
-      - run: cargo test --locked
+      - run: cargo build --locked --workspace
+      - run: cargo test --locked --workspace

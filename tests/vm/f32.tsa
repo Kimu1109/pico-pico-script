@@ -1,0 +1,112 @@
+; requires: f32
+; 0x60 f32：FADD FSUB FMUL FDIV FNEG FEQ FLT FLE I2F F2I
+.native print_i32 1 0
+.native print_u32 1 0
+
+.func main 0 0 0 export
+    PUSH_I32 1.5
+    PUSH_I32 2.25
+    FADD                ; 3.75
+    PUSH_I32 4.0
+    FMUL                ; 15.0
+    F2I
+    CALLN print_i32
+    PUSH_I32 1.0
+    PUSH_I32 3.5
+    FSUB                ; -2.5 → 0 方向へ切り捨て
+    F2I
+    CALLN print_i32
+    PUSH_I32 7.0
+    PUSH_I32 2.0
+    FDIV
+    PUSH_I32 10.0
+    FMUL
+    F2I
+    CALLN print_i32
+    PUSH_I32 1.0
+    PUSH_I32 0.0
+    FDIV                ; +inf → 飽和
+    F2I
+    CALLN print_i32
+    PUSH_I32 -1.0
+    PUSH_I32 0.0
+    FDIV                ; -inf → 飽和
+    F2I
+    CALLN print_i32
+    PUSH_I32 0.0
+    PUSH_I32 0.0
+    FDIV                ; NaN → 0
+    F2I
+    CALLN print_i32
+    PUSH_I32 3e9
+    F2I
+    CALLN print_i32
+    PUSH_I32 -2147483648.0
+    F2I                 ; ちょうど INT32_MIN は範囲内
+    CALLN print_i32
+    PUSH_I32 2.5
+    FNEG
+    F2I
+    CALLN print_i32
+    PUSH_I32 0.0
+    FNEG                ; -0.0（符号ビットだけ反転）
+    CALLN print_u32
+    PUSH_I8 -7
+    I2F
+    F2I
+    CALLN print_i32
+    PUSH_I32 0x80000000
+    I2F                 ; INT32_MIN
+    F2I
+    CALLN print_i32
+    PUSH_1
+    I2F                 ; 1.0f のビット列
+    CALLN print_u32
+    ; 比較
+    PUSH_I32 1.0
+    PUSH_I32 1.0
+    FEQ
+    CALLN print_i32
+    PUSH_I32 0.0
+    PUSH_I32 0.0
+    FDIV
+    DUP
+    FEQ                 ; NaN == NaN は 0
+    CALLN print_i32
+    PUSH_I32 -1.0
+    PUSH_I32 1.0
+    FLT
+    CALLN print_i32
+    PUSH_I32 1.0
+    PUSH_I32 -1.0
+    FLT
+    CALLN print_i32
+    PUSH_I32 2.0
+    PUSH_I32 2.0
+    FLE
+    CALLN print_i32
+    PUSH_I32 3.0
+    PUSH_I32 2.0
+    FLE
+    CALLN print_i32
+    RET
+
+; expect: 15
+; expect: -2
+; expect: 35
+; expect: 2147483647
+; expect: -2147483648
+; expect: 0
+; expect: 2147483647
+; expect: -2147483648
+; expect: -2
+; expect: 2147483648
+; expect: -7
+; expect: -2147483648
+; expect: 1065353216
+; expect: 1
+; expect: 0
+; expect: 1
+; expect: 0
+; expect: 1
+; expect: 0

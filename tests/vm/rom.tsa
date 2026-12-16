@@ -1,0 +1,36 @@
+; PUSH_ROM と ROM からの読み出し、print_str
+.native print_i32 1 0
+.native print_str 1 0
+.str hello "hello"
+.str world "w\x6frld\t!"
+.bytes data 0x01 0x02 0x80 0xFF
+
+.func main 0 0 0 export
+    PUSH_ROM hello
+    CALLN print_str
+    PUSH_ROM world
+    CALLN print_str
+    PUSH_ROM hello
+    LD16_U 0            ; 長さフィールド
+    CALLN print_i32
+    PUSH_ROM hello
+    LD8_U 2             ; 'h'
+    CALLN print_i32
+    PUSH_ROM data
+    LD8_S 2             ; 0x80 → -128
+    CALLN print_i32
+    PUSH_ROM data
+    LD16_U 0            ; 0x0201
+    CALLN print_i32
+    PUSH_ROM data
+    LD32 0              ; 0xFF800201
+    CALLN print_i32
+    RET
+
+; expect: hello
+; expect: world	!
+; expect: 5
+; expect: 104
+; expect: -128
+; expect: 513
+; expect: -8388095

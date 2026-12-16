@@ -1,5 +1,6 @@
 /*
- * natives.c — print_i32 / print_u32 / print_str / assert
+ * natives.c — print_i32 / print_u32 / print_str / assert（DESIGN.md §8）
+ *              test_add（戻り値のあるネイティブ呼び出しのテスト用）
  *
  * ポート側なので stdio を使ってよい（VM 本体では禁止）。
  */
@@ -54,11 +55,19 @@ static ts_status n_assert(ts_vm *vm, const uint32_t *args, uint32_t *ret)
     return TS_OK;
 }
 
+static ts_status n_test_add(ts_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    (void)vm;
+    *ret = args[0] + args[1];
+    return TS_OK;
+}
+
 static ts_native_def natives[] = {
     { "print_i32", 0, 1, 0, n_print_i32 },
     { "print_u32", 0, 1, 0, n_print_u32 },
     { "print_str", 0, 1, 0, n_print_str },
     { "assert",    0, 1, 0, n_assert    },
+    { "test_add",  0, 2, 1, n_test_add  },
 };
 
 const ts_native_def *ts_posix_natives(uint16_t *n)

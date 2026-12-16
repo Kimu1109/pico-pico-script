@@ -1,0 +1,84 @@
+; 0x30 比較：EQ NE LT_S LE_S GT_S GE_S LT_U LE_U GT_U GE_U EQZ（結果は0か1）
+; a = -1（符号なしでは最大値）、b = 1 で、符号付きと符号なしの違いを見る
+.native print_i32 1 0
+
+.func cmp 2 2 0
+    LDL0
+    LDL1
+    EQ
+    CALLN print_i32
+    LDL0
+    LDL1
+    NE
+    CALLN print_i32
+    LDL0
+    LDL1
+    LT_S
+    CALLN print_i32
+    LDL0
+    LDL1
+    LE_S
+    CALLN print_i32
+    LDL0
+    LDL1
+    GT_S
+    CALLN print_i32
+    LDL0
+    LDL1
+    GE_S
+    CALLN print_i32
+    LDL0
+    LDL1
+    LT_U
+    CALLN print_i32
+    LDL0
+    LDL1
+    LE_U
+    CALLN print_i32
+    LDL0
+    LDL1
+    GT_U
+    CALLN print_i32
+    LDL0
+    LDL1
+    GE_U
+    CALLN print_i32
+    RET
+
+.func main 0 0 0 export
+    PUSH_I8 -1
+    PUSH_1
+    CALL cmp            ; -1 と 1
+    PUSH_I8 5
+    PUSH_I8 5
+    CALL cmp            ; 等しい
+    PUSH_0
+    EQZ
+    CALLN print_i32
+    PUSH_I8 5
+    EQZ
+    CALLN print_i32
+    RET
+
+; expect: 0
+; expect: 1
+; expect: 1
+; expect: 1
+; expect: 0
+; expect: 0
+; expect: 0
+; expect: 0
+; expect: 1
+; expect: 1
+; expect: 1
+; expect: 0
+; expect: 0
+; expect: 1
+; expect: 0
+; expect: 1
+; expect: 0
+; expect: 1
+; expect: 0
+; expect: 1
+; expect: 1
+; expect: 0

@@ -1,0 +1,8 @@
+[package]
+name = "tstools"
+version = "0.0.0"
+edition = "2021"
+description = "tinyscript bytecode tools: opcode table, .tsb module format, tsasm, tsdis, tstest"
+publish = false
+
+[dependencies]
