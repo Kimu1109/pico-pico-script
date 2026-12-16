@@ -1,3 +1,4 @@
 /build*/
 /target/
 *.tsb
+!/tests/fuzz/corpus/**
