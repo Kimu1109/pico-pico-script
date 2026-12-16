@@ -1,0 +1,78 @@
+; 検証 手順1：magic・version・flags・各サイズ・セクションの終端（どれも BADMOD）
+; ヘッダ：0 magic, 4 version, 6 flags, 8 n_funcs, 10 n_natives, 12 n_exports,
+;         14 globals_size, 16 rom_size, 18 reserved, 20 code_size
+.native print_i32 1 0
+.globals 8
+.str s "x"
+
+.func main 0 0 0 export
+    PUSH_1
+    CALLN print_i32
+    RET
+
+; entry: main
+; expect: 1
+
+; entry: main
+; patch: hdr+0 0x58
+; load: BADMOD
+
+; entry: main
+; patch: hdr+3 0x31
+; load: BADMOD
+
+; entry: main
+; patch: hdr+4 1
+; load: BADMOD
+
+; entry: main
+; patch: hdr+6 2
+; load: BADMOD
+
+; entry: main
+; patch: hdr+7 0x80
+; load: BADMOD
+
+; entry: main
+; patch: hdr+8 0 0
+; load: BADMOD
+
+; entry: main
+; patch: hdr+10 1 1
+; load: BADMOD
+
+; entry: main
+; patch: hdr+14 6 0
+; load: BADMOD
+
+; entry: main
+; patch: hdr+16 6 0
+; load: BADMOD
+
+; entry: main
+; vm-args: --ram 4
+; load: BADMOD
+
+; entry: main
+; vm-args: --ram 8
+; expect: 1
+
+; entry: main
+; patch: hdr+12 0xFF 0xFF
+; load: BADMOD
+
+; entry: main
+; patch: hdr+20 0xFF 0xFF 0xFF 0xFF
+; load: BADMOD
+
+; entry: main
+; truncate: size-1
+; load: BADMOD
+
+; entry: main
+; truncate: 23
+; load: BADMOD
+
+; entry: main
+; truncate: 0
+; load: BADMOD

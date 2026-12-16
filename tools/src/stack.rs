@@ -5,6 +5,9 @@ use crate::decode::{decode, Operand};
 use crate::module::Module;
 use crate::opcodes::op;
 
+/// max_stack の上限（spec/bytecode.md §6 手順6）
+pub const MAX_STACK: u8 = 254;
+
 /// 関数 fi のコードを検査し、作業スタックの最大深さを返す。
 /// 深さはローカルを含まない（フレーム内の作業値の数）。
 pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
@@ -130,5 +133,9 @@ pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
             _ => next(&mut work)?,
         }
     }
-    u8::try_from(max).map_err(|_| format!("max stack depth {max} exceeds 255"))
+    // VM の検証器は深さ＋1 を 1 バイトに入れるので、254 までしか扱えない
+    if max > MAX_STACK as i32 {
+        return Err(format!("max stack depth {max} exceeds {MAX_STACK}"));
+    }
+    Ok(max as u8)
 }

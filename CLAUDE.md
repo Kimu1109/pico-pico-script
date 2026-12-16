@@ -40,4 +40,12 @@ cargo run -q -p tstools --bin tsdis -- out.tsb
 
 アセンブリの構文と VM テストの書き方は `tools/README.md` にあります。
 
-CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、サニタイザ、TRUSTED、Rust を回します。
+ファジング（clang と libFuzzer が必要。詳しくは `tests/fuzz/README.md`）：
+
+```sh
+cmake -S . -B build-fuzz -DCMAKE_C_COMPILER=clang -DTS_FUZZ=ON
+cmake --build build-fuzz --target fuzz_load
+build-fuzz/tests/fuzz_load -max_total_time=60 tests/fuzz/corpus
+```
+
+CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust を回します。

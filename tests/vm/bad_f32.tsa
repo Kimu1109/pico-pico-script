@@ -1,0 +1,13 @@
+; requires: !trusted
+; requires: f32
+; 検証 手順5：f32 命令は flags bit0 が立ったモジュールでだけ使える
+.flags 0
+
+.func main 0 0 0 export
+    PUSH_I32 1.0
+    PUSH_I32 2.0
+    FADD
+    DROP
+    RET
+
+; load: BADMOD

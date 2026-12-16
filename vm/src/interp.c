@@ -119,6 +119,16 @@ static inline void ts_push_frame(uint8_t *fr, uint32_t ret_pc, uint32_t fp, uint
     ts_wr16(fr + 6, func);
 }
 
+/*
+ * TS_STEP_LIMIT：ファジング専用。1 回の ts_call で実行する命令数の上限で、超えると TS_E_TRAP。
+ * 無限ループするモジュールでファザが止まらないようにする。通常のビルドでは定義しない。
+ */
+#ifdef TS_STEP_LIMIT
+#define STEP_CHECK if (++steps > (uint32_t)(TS_STEP_LIMIT)) { st = TS_E_TRAP; ip++; goto trap; }
+#else
+#define STEP_CHECK
+#endif
+
 #ifdef TS_USE_COMPUTED_GOTO
 /* computed goto は GCC/Clang の拡張なので、-Wpedantic の警告をこのファイルの残りで止める */
 #pragma GCC diagnostic ignored "-Wpedantic"
@@ -128,13 +138,13 @@ static inline void ts_push_frame(uint8_t *fr, uint32_t ret_pc, uint32_t fp, uint
 #pragma GCC diagnostic ignored "-Woverride-init"
 #endif
 #define CASE(name)     L_##name:
-#define NEXT           goto *ts_dispatch[*ip++]
+#define NEXT           do { STEP_CHECK goto *ts_dispatch[*ip++]; } while (0)
 #define DISPATCH_BEGIN NEXT;
 #define DISPATCH_END
 #else
 #define CASE(name)     case TS_OP_##name:
 #define NEXT           continue
-#define DISPATCH_BEGIN switch (*ip++) {
+#define DISPATCH_BEGIN STEP_CHECK switch (*ip++) {
 #define DISPATCH_END   default: goto bad_op; }
 #endif
 
@@ -166,6 +176,9 @@ static ts_status ts_run(ts_vm *vm, uint32_t func, uint32_t *ret)
     uint32_t a = 0u;
     int has_ret = 0;
     ts_status st;
+#ifdef TS_STEP_LIMIT
+    uint32_t steps = 0u;
+#endif
 
     for (;;) {
         DISPATCH_BEGIN

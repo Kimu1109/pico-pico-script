@@ -78,5 +78,12 @@ loop:                          ; コードラベル（関数内で有効）
 | `; trap-at: LABEL` | トラップした命令の位置（コードラベル） |
 | `; trap-arg: N` | `TRAP` 命令のオペランド |
 | `; load: CODE` | `ts_load` が返すべき状態 |
+| `; patch: EXPR B0 B1 ...` | このケースのモジュールの EXPR の位置にバイト列を上書きする（壊れたモジュールのテスト用） |
+| `; truncate: EXPR` | このケースのモジュールを EXPR バイトに切り詰める |
+| `; vm-args: ARGS` | このケースで `ts_run` に渡すオプション（`--ram N`、`--verify-buf N`） |
+
+`EXPR` は整数と名前を `+` と `-` でつないだ式です。名前は `hdr` `natives` `exports` `funcs` `rom` `code` `size`（各セクションの先頭とモジュールの大きさ）と、コードラベル（`code` からの位置）です。たとえば `funcs+8+5` は関数1の n_locals、`loop+1` はラベル `loop` の命令のオペランドです。
+
+`requires` に使える名前は `ts_run --features` が表示するもの（`f32`、`trusted`）です。検証器に頼るテスト（`bad_code` など）は `; requires: !trusted` を付けます。
 
 `tstest coverage tests/vm` は、全 opcode と全トラップコードがどこかのテストで使われていることを確かめます（CTest の `vm.coverage`）。

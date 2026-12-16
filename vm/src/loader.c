@@ -42,18 +42,11 @@ static const ts_native_def *find_native(const ts_vm *vm, uint32_t hash)
     return NULL;
 }
 
-ts_status ts_load(ts_vm *vm, const uint8_t *m, uint32_t size)
+/* 手順1〜6。成功すれば vm の各ポインタが設定されている。 */
+static ts_status check_module(ts_vm *vm, const uint8_t *m, uint32_t size)
 {
     uint16_t flags, n_funcs, n_natives, n_exports, globals_size, rom_size;
     uint32_t code_size, off, i;
-    ts_status st;
-
-    vm->state = 0u;
-    vm->mod = NULL;
-    vm->sp = 0u;
-    vm->n_frames = 0u;
-    vm->trap_pc = 0u;
-    vm->trap_arg = 0u;
 
     /* 手順1：magic・version・flags・各サイズ */
     if (m == NULL || size < TS_HEADER_SIZE ||
@@ -88,6 +81,7 @@ ts_status ts_load(ts_vm *vm, const uint8_t *m, uint32_t size)
         return TS_E_BADMOD;
     }
 
+    vm->mod = m;
     vm->ntab = m + TS_HEADER_SIZE;
     vm->exports = vm->ntab + TS_ENTRY_SIZE * (uint32_t)n_natives;
     vm->funcs = vm->exports + TS_ENTRY_SIZE * (uint32_t)n_exports;
@@ -130,16 +124,32 @@ ts_status ts_load(ts_vm *vm, const uint8_t *m, uint32_t size)
 
 #ifndef TS_TRUSTED_BYTECODE
     /* 手順5・6 */
-    st = ts_verify(vm);
+    return ts_verify(vm);
+#else
+    return TS_OK;
+#endif
+}
+
+ts_status ts_load(ts_vm *vm, const uint8_t *m, uint32_t size)
+{
+    ts_status st;
+
+    vm->state = 0u;
+    vm->mod = NULL;
+    vm->sp = 0u;
+    vm->n_frames = 0u;
+    vm->trap_pc = 0u;
+    vm->trap_arg = 0u;
+
+    st = check_module(vm, m, size);
     if (st != TS_OK) {
+        vm->mod = NULL;
         return st;
     }
-#endif
 
     if (vm->cfg.ram_size != 0u) {
         memset(vm->cfg.ram, 0, vm->cfg.ram_size);
     }
-    vm->mod = m;
     vm->state = TS_ST_LOADED;
     ts_arena_reset(vm);
 

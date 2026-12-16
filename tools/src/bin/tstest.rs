@@ -13,12 +13,19 @@
 //!   ; trap-at: LABEL         トラップ位置（コードラベル）
 //!   ; trap-arg: N            TRAP 命令のオペランド
 //!   ; load: CODE             ts_load が返すべき状態
+//!   ; patch: EXPR B0 B1 ...  このケースのモジュールの EXPR の位置にバイト列を上書きする
+//!   ; truncate: EXPR         このケースのモジュールを EXPR バイトに切り詰める
+//!   ; vm-args: ARGS          このケースで ts_run に渡すオプション（--ram N、--verify-buf N）
+//!
+//! EXPR は整数と名前を + と - でつないだ式。名前は hdr natives exports funcs rom code size
+//! （各セクションの先頭とモジュールの大きさ）と、コードラベル（code からの位置）。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use tstools::asm::assemble;
+use tstools::asm::{assemble, parse_int};
+use tstools::module::{Module, ENTRY_SIZE, HEADER_SIZE};
 use tstools::opcodes::OPCODES;
 
 const SKIP: u8 = 77;
@@ -32,6 +39,9 @@ struct Case {
     trap_at: Option<String>,
     trap_arg: Option<String>,
     load: Option<String>,
+    patches: Vec<(String, Vec<String>)>,
+    truncate: Option<String>,
+    vm_args: Vec<String>,
 }
 
 #[derive(Default)]
@@ -48,7 +58,7 @@ fn parse_spec(src: &str) -> Result<Spec, String> {
         let rest = rest.trim_start();
         let Some((key, val)) = rest.split_once(':') else { continue };
         let key = key.trim();
-        if !matches!(key, "requires" | "entry" | "expect" | "trap" | "trap-at" | "trap-arg" | "load") {
+        if !matches!(key, "requires" | "entry" | "expect" | "trap" | "trap-at" | "trap-arg" | "load" | "patch" | "truncate" | "vm-args") {
             continue;
         }
         // expect は先頭の空白 1 個だけを取り除き、残りはそのまま比べる
@@ -80,6 +90,17 @@ fn parse_spec(src: &str) -> Result<Spec, String> {
             }
             "trap-at" => c.trap_at = Some(v),
             "trap-arg" => c.trap_arg = Some(v),
+            "patch" => {
+                let mut it = v.split_whitespace().map(str::to_string);
+                let at = it.next().ok_or(format!("line {}: patch needs a position", i + 1))?;
+                let bytes: Vec<String> = it.collect();
+                if bytes.is_empty() {
+                    return Err(format!("line {}: patch needs bytes", i + 1));
+                }
+                c.patches.push((at, bytes));
+            }
+            "truncate" => c.truncate = Some(v),
+            "vm-args" => c.vm_args.extend(v.split_whitespace().map(str::to_string)),
             _ => unreachable!(),
         }
     }
@@ -90,6 +111,78 @@ fn parse_spec(src: &str) -> Result<Spec, String> {
         spec.cases.push(Case { entry: "main".into(), ..Default::default() });
     }
     Ok(spec)
+}
+
+/// 整数と名前を + / - でつないだ式を評価する
+fn eval(expr: &str, name: &dyn Fn(&str) -> Option<i64>) -> Result<i64, String> {
+    let mut total = 0i64;
+    let mut sign = 1i64;
+    let mut term = String::new();
+    let flush = |term: &mut String, sign: i64, total: &mut i64| -> Result<(), String> {
+        let t = term.trim();
+        if t.is_empty() {
+            return Err(format!("bad expression `{expr}`"));
+        }
+        let v = parse_int(t).or_else(|| name(t)).ok_or(format!("unknown name `{t}` in `{expr}`"))?;
+        *total += sign * v;
+        term.clear();
+        Ok(())
+    };
+    for ch in expr.chars() {
+        if (ch == '+' || ch == '-') && !term.trim().is_empty() {
+            flush(&mut term, sign, &mut total)?;
+            sign = if ch == '+' { 1 } else { -1 };
+        } else {
+            term.push(ch);
+        }
+    }
+    flush(&mut term, sign, &mut total)?;
+    Ok(total)
+}
+
+/// ケースの patch と truncate をモジュールに当てる
+fn apply(c: &Case, base: &[u8], m: &Module, labels: &HashMap<String, Option<u32>>) -> Result<Vec<u8>, String> {
+    let natives = HEADER_SIZE as i64;
+    let exports = natives + (ENTRY_SIZE * m.natives.len()) as i64;
+    let funcs = exports + (ENTRY_SIZE * m.exports.len()) as i64;
+    let rom = funcs + (ENTRY_SIZE * m.funcs.len()) as i64;
+    let code = rom + m.rom.len() as i64;
+    let size = base.len() as i64;
+    let name = |n: &str| -> Option<i64> {
+        Some(match n {
+            "hdr" => 0,
+            "natives" => natives,
+            "exports" => exports,
+            "funcs" => funcs,
+            "rom" => rom,
+            "code" => code,
+            "size" => size,
+            label => code + (*labels.get(label)?)? as i64,
+        })
+    };
+    let mut out = base.to_vec();
+    for (at, bytes) in &c.patches {
+        let mut pos = eval(at, &name)?;
+        for b in bytes {
+            let v = eval(b, &name)?;
+            if !(-128..=255).contains(&v) {
+                return Err(format!("patch byte {v} out of range"));
+            }
+            if pos < 0 || pos as usize >= out.len() {
+                return Err(format!("patch position {pos} is outside the module"));
+            }
+            out[pos as usize] = v as u8;
+            pos += 1;
+        }
+    }
+    if let Some(t) = &c.truncate {
+        let n = eval(t, &name)?;
+        if n < 0 || n as usize > out.len() {
+            return Err(format!("truncate to {n} is outside the module"));
+        }
+        out.truncate(n as usize);
+    }
+    Ok(out)
 }
 
 fn features(ts_run: &Path) -> Result<Vec<String>, String> {
@@ -119,10 +212,20 @@ fn run(ts_run: &Path, work: &Path, file: &Path) -> Result<bool, String> {
     let tsb = work.join(format!("{stem}.tsb"));
     std::fs::write(&tsb, asm.module.to_bytes()).map_err(|e| format!("{}: {e}", tsb.display()))?;
 
+    let base = asm.module.to_bytes();
     let mut failures = Vec::new();
-    for c in &spec.cases {
+    for (ci, c) in spec.cases.iter().enumerate() {
+        let path = if c.patches.is_empty() && c.truncate.is_none() {
+            tsb.clone()
+        } else {
+            let bytes = apply(c, &base, &asm.module, &asm.labels).map_err(|e| format!("case `{}`: {e}", c.entry))?;
+            let p = work.join(format!("{stem}.{ci}.tsb"));
+            std::fs::write(&p, bytes).map_err(|e| format!("{}: {e}", p.display()))?;
+            p
+        };
         let out = Command::new(ts_run)
-            .arg(&tsb)
+            .args(&c.vm_args)
+            .arg(&path)
             .arg(&c.entry)
             .output()
             .map_err(|e| format!("{}: {e}", ts_run.display()))?;

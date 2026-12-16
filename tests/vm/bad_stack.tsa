@@ -1,0 +1,86 @@
+; requires: !trusted
+; 検証 手順6：スタックの深さ（どれも BADMOD）
+; 関数：0 = __init, 1 = val, 2 = main
+.native print_i32 1 0
+
+.func val 0 0 1
+vpush:
+    PUSH_1
+    PUSH_1
+vdrop:
+    DROP
+    RET1
+
+.func main 0 0 0 export
+first:
+    PUSH_1
+    JZ_S skip
+    PUSH_1
+pop1:
+    DROP
+skip:
+    CALL val
+calln:
+    CALLN print_i32
+    RET
+
+; entry: main
+; expect: 1
+
+; 合流点で深さが一致しない（DROP を NOP に）
+; entry: main
+; patch: pop1 0x00
+; load: BADMOD
+
+; 深さが負になる（最初の PUSH_1 を NOP に）
+; entry: main
+; patch: first 0x00
+; load: BADMOD
+
+; 深さが max_stack を超える
+; entry: main
+; patch: funcs+16+6 0
+; load: BADMOD
+
+; max_stack は 254 まで
+; entry: main
+; patch: funcs+16+6 255
+; load: BADMOD
+
+; entry: main
+; patch: funcs+16+6 254
+; expect: 1
+
+; RET の時点で深さが 0 でない（CALLN を NOP NOP に）
+; entry: main
+; patch: calln 0x00 0x00
+; load: BADMOD
+
+; RET1 の時点で深さが 1 でない（DROP を NOP にして深さ 2）
+; entry: main
+; patch: vdrop 0x00
+; load: BADMOD
+
+; RET1 は n_ret = 1 の関数だけ（val の n_ret を 0 に）
+; entry: main
+; patch: funcs+8+7 0
+; load: BADMOD
+
+; RET は n_ret = 0 の関数だけ（val を NOP NOP NOP RET に）
+; entry: main
+; patch: vpush 0x00 0x00 0x00 0x4A
+; load: BADMOD
+
+; CALL の引数が足りない（val の n_args を 1 に）
+; entry: main
+; patch: funcs+8+4 1 1
+; load: BADMOD
+
+; 作業領域が関数のコードより小さい
+; entry: main
+; vm-args: --verify-buf 4
+; load: BADMOD
+
+; entry: main
+; vm-args: --verify-buf 16
+; expect: 1

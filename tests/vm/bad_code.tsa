@@ -1,0 +1,156 @@
+; requires: !trusted
+; 検証 手順5：opcode・オペランドの範囲・ジャンプ先・関数の末尾（どれも BADMOD）
+; 関数：0 = __init, 1 = helper, 2 = main
+.native print_i32 1 0
+.globals 8
+.str s "x"                  ; ROM は 4 バイト
+
+.func helper 1 1 1
+    LDL0
+    RET1
+
+.func main 0 2 0 export
+op1:
+    PUSH_1
+stl:
+    STL 1
+ldl:
+    LDL 1
+teel:
+    TEEL 1
+    DROP
+incl:
+    INCL 1, 1
+ldg:
+    LDG 1
+    DROP
+gaddr:
+    GADDR 4
+    DROP
+    PUSH_0
+call:
+    CALL helper
+    DROP
+ldl1:
+    LDL1
+calln:
+    CALLN print_i32
+pushrom:
+    PUSH_ROM s
+    DROP
+    PUSH_0
+stg:
+    STG 1
+jmp:
+    JMP_S j1
+j1:
+    PUSH_0
+jz:
+    JZ j2
+j2:
+    PUSH_0
+sw:
+    TSWITCH j3, j3
+j3:
+last:
+    RET
+
+; entry: main
+; expect: 2
+
+; 未定義の opcode、予約（SUSPEND）、スーパー命令用の領域
+; entry: main
+; patch: op1 0x05
+; load: BADMOD
+
+; entry: main
+; patch: op1 0x3B
+; load: BADMOD
+
+; entry: main
+; patch: op1 0x70
+; load: BADMOD
+
+; entry: main
+; patch: op1 0xFF
+; load: BADMOD
+
+; ローカル番号 >= n_locals（n_locals = 2）
+; entry: main
+; patch: stl+1 2
+; load: BADMOD
+
+; entry: main
+; patch: ldl+1 2
+; load: BADMOD
+
+; entry: main
+; patch: teel+1 2
+; load: BADMOD
+
+; entry: main
+; patch: incl+1 2
+; load: BADMOD
+
+; entry: main
+; patch: ldl1 0x15
+; load: BADMOD
+
+; グローバル：idx*4+4 <= globals_size、GADDR の off < globals_size（globals_size = 8）
+; entry: main
+; patch: ldg+1 2
+; load: BADMOD
+
+; entry: main
+; patch: stg+1 2
+; load: BADMOD
+
+; entry: main
+; patch: gaddr+1 8
+; load: BADMOD
+
+; 関数・ネイティブ・ROM の番号
+; entry: main
+; patch: call+1 3
+; load: BADMOD
+
+; entry: main
+; patch: calln+1 1
+; load: BADMOD
+
+; entry: main
+; patch: pushrom+1 4
+; load: BADMOD
+
+; ジャンプ先が関数の外（後ろ・前）
+; entry: main
+; patch: jmp+1 0x7F
+; load: BADMOD
+
+; entry: main
+; patch: jmp+1 0x80
+; load: BADMOD
+
+; ジャンプ先が命令の途中（JZ 自身のオペランド）
+; entry: main
+; patch: jz+1 0xFF 0xFF
+; load: BADMOD
+
+; TSWITCH：表の項目が関数の外、表が関数をはみ出す
+; entry: main
+; patch: sw+4 0x00 0x10
+; load: BADMOD
+
+; entry: main
+; patch: sw+1 200
+; load: BADMOD
+
+; オペランドが関数の末尾をはみ出す（RET を PUSH_I32 に）
+; entry: main
+; patch: last 0x0C
+; load: BADMOD
+
+; 関数が RET・RET1・JMP・JMP_S・TRAP で終わらない
+; entry: main
+; patch: last 0x00
+; load: BADMOD

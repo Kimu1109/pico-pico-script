@@ -1,0 +1,59 @@
+; 検証 手順2〜4：ネイティブ表・関数表・エクスポート表（どれも BADMOD）
+; 関数：0 = __init, 1 = helper, 2 = main。関数表の 1 エントリは
+;   +0 code_off u32, +4 n_args, +5 n_locals, +6 max_stack, +7 n_ret
+.native print_i32 1 0
+
+.func helper 1 1 1
+    LDL0
+    RET1
+
+.func main 0 0 0 export
+    PUSH_1
+    CALL helper
+    CALLN print_i32
+    RET
+
+; entry: main
+; expect: 1
+
+; ネイティブ表：名前が登録と違う、引数・戻り値の数が違う
+; entry: main
+; patch: natives+0 0
+; load: BADMOD
+
+; entry: main
+; patch: natives+4 2
+; load: BADMOD
+
+; entry: main
+; patch: natives+5 1
+; load: BADMOD
+
+; 関数表：code_off がコード領域の外
+; entry: main
+; patch: funcs+8 0xFF 0xFF 0 0
+; load: BADMOD
+
+; 関数表：n_locals < n_args
+; entry: main
+; patch: funcs+8+5 0
+; load: BADMOD
+
+; 関数表：n_ret > 1
+; entry: main
+; patch: funcs+8+7 2
+; load: BADMOD
+
+; 関数表：関数0の n_args と n_ret は 0
+; entry: main
+; patch: funcs+4 1 1
+; load: BADMOD
+
+; entry: main
+; patch: funcs+7 1
+; load: BADMOD
+
+; エクスポート表：func >= n_funcs
+; entry: main
+; patch: exports+4 3 0
+; load: BADMOD

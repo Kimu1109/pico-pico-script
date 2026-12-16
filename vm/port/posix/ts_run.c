@@ -1,7 +1,9 @@
 /*
  * ts_run — PC 上で .tsb を実行するテスト用ホスト
  *
- *   ts_run <module.tsb> [export]     export を省略すると "main" を呼ぶ
+ *   ts_run [options] <module.tsb> [export]     export を省略すると "main" を呼ぶ
+ *     --ram N          RAM 領域を N バイトにする（既定 64KB、最大も 64KB）
+ *     --verify-buf N   検証用の作業領域を N バイトにする（既定 64KB、最大も 64KB）
  *   ts_run --features                VM のビルド構成を表示する（例："f32 vm"）
  *
  * 終了コード：0 = 正常終了、1 = ロード失敗またはトラップ、2 = 使い方の誤り・入出力エラー
@@ -68,6 +70,22 @@ static uint8_t *read_file(const char *path, uint32_t *size)
     return buf;
 }
 
+/* 10進の非負整数を読む。max を超えたら失敗。 */
+static int parse_size(const char *s, uint32_t max, uint32_t *out)
+{
+    unsigned long v;
+    char *end;
+    if (s == NULL || *s < '0' || *s > '9') {
+        return 0;
+    }
+    v = strtoul(s, &end, 10);
+    if (*end != '\0' || v > max) {
+        return 0;
+    }
+    *out = (uint32_t)v;
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     ts_config cfg;
@@ -77,6 +95,9 @@ int main(int argc, char **argv)
     const char *entry = "main";
     int32_t func;
     uint32_t ret = 0;
+    uint32_t ram_size = RAM_SIZE;
+    uint32_t verify_size = VERIFY_BUF;
+    int i = 1;
 
     if (argc == 2 && strcmp(argv[1], "--features") == 0) {
 #ifdef TS_ENABLE_F32
@@ -88,26 +109,40 @@ int main(int argc, char **argv)
         fputs("vm\n", stdout);
         return 0;
     }
-    if (argc < 2 || argc > 3) {
-        fprintf(stderr, "usage: %s <module.tsb> [export]\n", argv[0]);
+    for (; i + 1 < argc && argv[i][0] == '-' && argv[i][1] == '-'; i += 2) {
+        int ok;
+        if (strcmp(argv[i], "--ram") == 0) {
+            ok = parse_size(argv[i + 1], RAM_SIZE, &ram_size);
+        } else if (strcmp(argv[i], "--verify-buf") == 0) {
+            ok = parse_size(argv[i + 1], VERIFY_BUF, &verify_size);
+        } else {
+            ok = 0;
+        }
+        if (!ok) {
+            fprintf(stderr, "bad option: %s %s\n", argv[i], argv[i + 1]);
+            return 2;
+        }
+    }
+    if (argc - i < 1 || argc - i > 2) {
+        fprintf(stderr, "usage: %s [--ram N] [--verify-buf N] <module.tsb> [export]\n", argv[0]);
         return 2;
     }
-    if (argc == 3) {
-        entry = argv[2];
+    if (argc - i == 2) {
+        entry = argv[i + 1];
     }
 
-    mod = read_file(argv[1], &size);
+    mod = read_file(argv[i], &size);
     if (mod == NULL) {
-        fprintf(stderr, "%s: cannot read file\n", argv[1]);
+        fprintf(stderr, "%s: cannot read file\n", argv[i]);
         return 2;
     }
 
     cfg.stack = stack;               cfg.stack_cells = STACK_CELLS;
     cfg.frames = frames;             cfg.max_frames = MAX_FRAMES;
-    cfg.ram = ram;                   cfg.ram_size = RAM_SIZE;
+    cfg.ram = ram;                   cfg.ram_size = ram_size;
     cfg.natives = ts_posix_natives(&cfg.n_natives);
     cfg.native_slots = slots;        cfg.max_slots = MAX_SLOTS;
-    cfg.verify_buf = verify_buf;     cfg.verify_buf_size = VERIFY_BUF;
+    cfg.verify_buf = verify_buf;     cfg.verify_buf_size = verify_size;
 
     st = ts_vm_init(&vm, &cfg);
     if (st == TS_OK) {
