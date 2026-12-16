@@ -68,12 +68,13 @@ tinyscript/
 │   │   ├── posix/            # PC 上のテスト用ホスト（ts_run コマンド）
 │   │   └── nuttx/            # NuttX アプリとしてのポート
 │   └── CMakeLists.txt
-├── compiler/                 # PC 側（実装言語は §9 で決める）
-│   ├── lexer.*
-│   ├── parser.*              # AST を作る
-│   ├── typecheck.*           # 名前解決・型付け・レイアウト計算
-│   ├── codegen.*             # バイトコード生成・max_stack 計算
-│   └── module.*              # .tsb の書き出し
+├── compiler/                 # PC 側。Rust（Cargo クレート tsc、§9）
+│   └── src/
+│       ├── lexer.rs
+│       ├── parser.rs         # AST を作る
+│       ├── typecheck.rs      # 名前解決・型付け・レイアウト計算
+│       ├── codegen.rs        # バイトコード生成・max_stack 計算
+│       └── module.rs         # .tsb の書き出し
 ├── tools/
 │   ├── tsasm.*               # アセンブラ
 │   └── tsdis.*               # 逆アセンブラ（opcode 表は ts_opcodes.h から生成）
@@ -265,9 +266,12 @@ uint32_t    ts_fnv1a(const char *s);
 
 ## 9. 未決事項
 
+決定済み：
+
+1. **コンパイラの実装言語は Rust**（`compiler/` に Cargo クレート `tsc` として置く）。enum とパターンマッチで AST と型検査を書きやすく、単一バイナリで配布できるため。
+
 着手前にユーザーに確認すること：
 
-1. **コンパイラの実装言語**（推奨は Rust。enum とパターンマッチで AST と型検査を書きやすく、単一バイナリで配布できる。Python なら試作は速いが、規模が大きくなると型の不整合を見逃しやすい）
 2. **正式な言語名**（`tinyscript`/`ts_` は仮。拡張子 `.tsl`/`.tsb` も合わせて変わる）
 
 実装中に決めればよいもの（v1 候補）：
