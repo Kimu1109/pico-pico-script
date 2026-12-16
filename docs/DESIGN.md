@@ -58,7 +58,9 @@ pico-pico-script/
 ├── vm/                       # デバイス側。C99、標準ライブラリは <stdint.h> <stddef.h> <string.h> のみ
 │   ├── include/
 │   │   ├── pps_opcodes.h      # opcode 定義（X-macro、唯一の正）
-│   │   └── pps_vm.h           # 公開 API（§6）
+│   │   ├── pps_vm.h           # 公開 API（§6）
+│   │   ├── pps_bind.h         # バインド用の変換ヘルパー（C99、§6.1）
+│   │   └── pps_bind.hpp       # C++ のバインド（C++17、ヘッダのみ、§6.1）
 │   ├── src/
 │   │   ├── interp.c          # ディスパッチループ
 │   │   ├── loader.c          # ヘッダ解析・ネイティブ解決・__init 実行
@@ -76,7 +78,9 @@ pico-pico-script/
 │       ├── compile.rs        # 名前解決・型付け・レイアウト計算・コード生成・モジュールの組み立て
 │       ├── types.rs          # 型と定数畳み込み
 │       ├── emit.rs           # 命令列・ラベル・ジャンプの短縮（max_stack と .ppb の書き出しは tools と共有）
-│       └── bin/ppsctest.rs   # コンパイラのテストランナー
+│       └── bin/              # ppsctest（テストランナー）、ppsbind（C のバインド生成器、§6.1）
+├── bind/
+│   └── rust/                 # Rust のバインド（クレート pps-native、no_std、§6.1）
 ├── tools/                    # Rust クレート ppstools（構文は tools/README.md）
 │   ├── build.rs              # pps_opcodes.h から opcode 表を生成
 │   └── src/
@@ -203,6 +207,8 @@ return / return expr
 5. **max_stack の計算**：生成したコードを検証器と同じ規則で抽象実行して求めます。
 6. **モジュール出力**：spec/bytecode.md §6 の形式で書き出します。`--disasm` オプションで逆アセンブル結果も出せるようにします。
 
+入力ファイルは複数指定できます（`ppsc main.pico gpio.pico -o out.ppb`）。すべてのファイルの宣言を1つのモジュールの名前空間にまとめて扱い（宣言の順序はファイルの指定順）、`import` 文は設けません。`extern fn` の宣言ファイル（§6.1）を複数のスクリプトで共有するためです。
+
 エラーメッセージは `file:line:col: error: ...` の形式とし、最初のエラーで止めてかまいません（v0）。
 
 v0 ではコード上の最適化（共通部分式の除去など）はしません。定数畳み込みと `BCHK` の省略（添字が定数の場合）だけを行います。
@@ -219,12 +225,13 @@ typedef struct pps_vm pps_vm;
 typedef pps_status (*pps_native_fn)(pps_vm *vm, const uint32_t *args, uint32_t *ret);
 
 typedef struct {
-    const char  *name;       /* 登録時にハッシュを計算してもよいが、事前計算を推奨 */
+    const char  *name;       /* 表示・デバッグ用。VM は使わないので NULL でよい（生成した表は NULL） */
     uint32_t     name_hash;  /* FNV-1a 32bit */
     uint8_t      n_args;
     uint8_t      n_ret;
+    uint16_t     sig;        /* 型シグネチャ（spec/bytecode.md §6）。0 なら照合しない */
     pps_native_fn fn;
-} pps_native_def;
+} pps_native_def;            /* 32bit ターゲットで 16B（sig は既存のすき間に入る） */
 
 typedef struct {
     uint32_t     *stack;        uint16_t stack_cells;   /* 値スタック */
@@ -233,6 +240,7 @@ typedef struct {
     const pps_native_def *natives; uint16_t n_natives;   /* ホストが提供する関数 */
     pps_native_fn *native_slots; uint16_t max_slots;     /* モジュール内番号→関数の対応表（RAM） */
     uint8_t      *verify_buf;   uint32_t verify_buf_size; /* 検証用の作業領域（TRUSTED なら NULL 可） */
+    uint8_t       natives_sorted; /* 1 なら natives は name_hash の昇順（ロード時に二分探索）。§6.1 */
 } pps_config;
 
 pps_status   pps_vm_init(pps_vm *vm, const pps_config *cfg);
@@ -246,9 +254,86 @@ const char *pps_rom_str(const pps_vm *vm, uint32_t ref, uint16_t *len); /* str �
 uint32_t    pps_fnv1a(const char *s);
 ```
 
+- `natives_sorted` が 1 のとき、`pps_vm_init` は表が name_hash の狭義の昇順になっていることを確かめ（O(n)）、なっていなければ `PPS_E_BADMOD` を返します。0 のときは今までどおり線形探索です。
+
 - `pps_call` は、`n_args` が関数表と一致しない場合に `PPS_E_BADMOD` を返します。
 - `pps_call` はネイティブ関数の中から再入しないものとします（v0 では検出してエラーにする）。
 - モジュールのバイト列は、`pps_vm` が使っている間は有効でなければなりません（XIP でそのまま読むため）。
+
+### 6.1 ネイティブ関数のバインド
+
+C・C++・Rust の関数をスクリプトから呼べるようにする仕組みです。**VM 側の呼び出し規約（`pps_native_fn`）は変えず、
+その形のラッパー（サンク）を人が書かずに、言語ごとにコンパイル時に自動生成します。**
+
+- **関数ポインタを型を偽ってキャストして直接呼ぶ方式は採りません。** 型の違う関数ポインタ経由の呼び出しは C の未定義動作だからです（§7）。
+- サンクは元の関数と同じ翻訳単位に生成するので、コンパイラが元の関数をサンクの中に展開できます。呼び出しの費用は `CALLN` の間接呼び出し1回と型変換だけで、型変換はほぼ命令を使いません（スタック上の狭い整数型は拡張済みで、ネイティブの戻り値の再拡張はスクリプト側のコンパイラが行うため）。
+- 1関数あたりの費用の目安：Flash は登録表 16B＋サンク（数〜20B 程度。元の関数が展開されれば実質それだけ）。RAM はモジュールが使う関数1つにつき 4B（`native_slots`）だけで、生成した表は Flash 上の定数です。
+- 名前ハッシュと型シグネチャ（`sig`）はコンパイル時に計算します。`name` は NULL にし、文字列を Flash に置きません。
+- 生成した登録表は name_hash の昇順に並べ、`natives_sorted = 1` でロード時の探索を二分探索にします。
+- 型の取り違え（スクリプト側の `extern fn f(x: u8)` とホスト側の `f(int32_t)` など）は、ネイティブ表の `sig` の照合でロード時に `PPS_E_BADMOD` として検出します（spec/bytecode.md §6 手順2）。
+
+#### 引数・戻り値の型の対応
+
+| スクリプトの型 | C | C++ | Rust | サンクでの変換 |
+| --- | --- | --- | --- | --- |
+| `bool` | `bool` | `bool` | `bool` | `args[i] != 0` |
+| `i8` `i16` `i32` | `int8_t` `int16_t` `int32_t` | 同左 | `i8` `i16` `i32` | 拡張済みの値を符号付きに（実装定義の変換を避けるヘルパーを使う） |
+| `u8` `u16` `u32` | `uint8_t` `uint16_t` `uint32_t` | 同左 | `u8` `u16` `u32` | そのまま切り詰め |
+| `f32` | `float` | `float` | `f32` | ビット列を `memcpy` / `from_bits` |
+| `str`（引数のみ） | `const char *` | `const char *` | `PpsStr`（`&[u8]` を返す） | `pps_rom_str` で取り出す。不正な ref なら `PPS_E_MEM` を返す。NUL 終端つき |
+
+戻り値は `void` か上の型のどれか1つ（`str` を除く）です。サンクが `PPS_OK` 以外を返す手段として、関数が
+`pps_status` を返す形（戻り値なし）も使えます。C++・Rust のオブジェクトは、生のポインタをスクリプトに渡さず、
+ホスト側の表を引く整数のハンドル（`u32`）で扱います。
+
+#### C++：ヘッダ `vm/include/pps_bind.hpp`（C++17、ヘッダのみ）
+
+関数の型からテンプレートでサンクを作り、name_hash と sig を `constexpr` で計算します。道具は要りません。
+
+```cpp
+#include "pps_bind.hpp"
+static constexpr auto natives = pps::sorted({     // constexpr で name_hash 順に並べる
+    PPS_BIND(gpio_write),                          // void gpio_write(uint8_t, bool)
+    PPS_BIND(millis),                              // uint32_t millis()
+    PPS_BIND_AS("led_set", Led::set),              // 静的メンバ関数・キャプチャなしラムダも可
+});
+// cfg.natives = natives.data(); cfg.n_natives = natives.size(); cfg.natives_sorted = 1;
+```
+
+#### Rust：クレート `pps-native`（`bind/rust/`、`no_std`）
+
+`macro_rules!` で `extern "C"` のサンクと、Flash に置く `static` の登録表を作ります。ハッシュと sig は `const fn` で計算し、表は並べ替え済みにします。
+VM の型（`pps_vm`・`pps_native_def` など）は `#[repr(C)]` で写したものをこのクレートが持ちます。
+
+```rust
+pps_native::natives! {
+    pub static NATIVES = [
+        gpio_write(pin: u8, on: bool)  => hal::gpio_write,
+        millis() -> u32                => hal::millis,
+    ];
+}
+```
+
+#### C：生成器 `ppsbind`（PC 側、Rust。`compiler/` のパーサを使う）
+
+C のプリプロセッサでは文字列のハッシュを定数にできないので、スクリプト用の `extern fn` 宣言ファイルを入力にして
+グルーコードを生成します。宣言ファイルはスクリプトのコンパイルにもそのまま使います（§5 の複数入力）。
+
+```
+// gpio.pico
+// ppsbind-include: "hal_gpio.h"
+extern fn gpio_write(pin: u8, on: bool)   // ppsbind: hal_gpio_set
+extern fn millis() -> u32
+```
+
+`ppsbind gpio.pico -o gpio_bind.c --table gpio_natives` で、サンク（`static` 関数）と、並べ替え済みの
+`const pps_native_def gpio_natives[]` および個数の定数を出力します。`// ppsbind: NAME` で C 側の関数名を変えられます（省略時は同じ名前）。
+C のサンクの型変換には、共通のヘッダ `vm/include/pps_bind.h`（C99、`static inline` の変換ヘルパー）を使います。C++ ヘッダもこれを使います。
+
+#### 入れないもの（v1 候補、§9）
+
+- スライス型 `[u8]`（ネイティブの引数に配列を ref＋長さで渡す）と、範囲検査つきの `pps_mem(vm, ref, len)`
+- 番号固定モード（ホストとモジュールでネイティブ番号を揃え、`native_slots` とロード時の探索をなくす）
 
 ## 7. 実装上の制約（VM）
 
@@ -267,6 +352,7 @@ uint32_t    pps_fnv1a(const char *s);
 | P1 | インタプリタとローダ（TRUSTED モード）、`ppsasm`、`ppsdis` | 全 opcode について、`tests/vm/` に正常系とトラップ系のテストがある。f32 あり／なし、computed goto あり／なしの4構成で通る |
 | P2 | 検証器 | spec/bytecode.md §6 の検証項目ごとに、拒否されるべきモジュールのテストがある。ローダと検証器を libFuzzer（または AFL++）で30分以上回してクラッシュなし。ASan と UBSan を有効にして全テストが通る |
 | P3 | コンパイラ | §4 の全構文に `tests/compiler/` のゴールデンテストと `tests/e2e/` の実行テストがある。型エラーの代表例（20個以上）がエラーになるテストがある |
+| P3b | ネイティブ関数のバインド（§6.1）と複数入力（§5） | C（`ppsbind`）・C++（`pps_bind.hpp`）・Rust（`pps-native`）のそれぞれでバインドした関数を、e2e テストから呼ぶテストがある（全型の引数・戻り値を含む）。sig の不一致がロード時に `PPS_E_BADMOD` になる VM テストと、`natives_sorted` で並んでいない表が `pps_vm_init` で拒否されるテストがある。複数入力のコンパイルのテストがある。バインド1関数あたりの Flash 使用量を ARM 向けビルドで測り、`bind/README.md` に記録 |
 | P4 | NuttX ポート（RP2350） | 実機で e2e テストの一部が動く。VM の Flash・RAM 使用量を測り、§1 の目標と比べた結果を `bench/README.md` に記録 |
 | P5 | Lua との比較 | 同じ処理（ループ、構造体配列の更新、ネイティブ呼び出し）のコードサイズ・実行時間・RAM を Lua 5.4 と比べて記録 |
 
@@ -280,7 +366,12 @@ uint32_t    pps_fnv1a(const char *s);
 
 2. **言語名は pico-pico-script**。C の接頭辞 `pps_`/`PPS_`、ソース `.pico`、モジュール `.ppb`（magic `"PPB0"`）、アセンブリ `.ppsa`、コマンド `ppsc`/`ppsasm`/`ppsdis`/`pps_run`。
 
+3. **ネイティブ関数のバインドは §6.1 の方式**（言語ごとにサンクをコンパイル時に生成、表は Flash、sig の照合、二分探索）。
+
 実装中に決めればよいもの（v1 候補）：
+
+- ネイティブの引数のスライス型 `[u8]` と `pps_mem`（§6.1）
+- ネイティブ番号の固定モード（§6.1）
 
 - 間接呼び出し `CALLI`（コールバック・イベント表に必要）
 - コルーチン `SUSPEND`（コンパイラが状態機械に変換し、状態は寿命の長いアリーナに置く）
