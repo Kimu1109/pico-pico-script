@@ -1,9 +1,9 @@
-; ppb version=0 flags=0x0000 globals=56 rom=68 code=212
+; ppb version=0 flags=0x0000 globals=56 rom=80 code=180
 ; rom 0000: 01 02 04 08 ff ff 02 00 03 00 fc ff 00 00 00 00  ................
 ; rom 0010: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
 ; rom 0020: 00 00 00 00 00 00 00 00 00 00 00 00 05 00 00 00  ................
 ; rom 0030: 00 00 00 00 07 00 00 00 01 00 02 00 03 00 04 00  ................
-; rom 0040: 05 00 06 00                                      ....
+; rom 0040: 05 00 06 00 06 00 05 00 04 00 03 00 02 00 01 00  ................
 
 .func 0 args=0 locals=0 max_stack=2 ret=0    ; __init
   0000  GADDR 0
@@ -92,21 +92,6 @@
 
 .func 3 args=0 locals=0 max_stack=2 ret=0    ; cp
   00aa  GADDR 12
-  00ad  PUSH_I8 6
-  00af  ST16 0
-  00b1  GADDR 14
-  00b4  PUSH_I8 5
-  00b6  ST16 0
-  00b8  GADDR 16
-  00bb  PUSH_I8 4
-  00bd  ST16 0
-  00bf  GADDR 18
-  00c2  PUSH_I8 3
-  00c4  ST16 0
-  00c6  GADDR 20
-  00c9  PUSH_I8 2
-  00cb  ST16 0
-  00cd  GADDR 22
-  00d0  PUSH_1
-  00d1  ST16 0
-  00d3  RET
+  00ad  PUSH_ROM 68
+  00b0  MCOPY 12
+  00b3  RET

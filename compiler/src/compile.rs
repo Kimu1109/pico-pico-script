@@ -971,12 +971,13 @@ impl<'a> Compiler<'a> {
         }
         let mut ents = Vec::new();
         self.lit_flat(value, ty, 0, &mut ents)?;
-        // 初期値で要素がすべて定数なら ROM の像から MCOPY（DESIGN.md §4.7）。0 だけなら書かない
-        if let (true, Some(bytes)) = (init, self.lit_bytes(&ents, ty)) {
-            if bytes.iter().all(|&b| b == 0) {
+        // 要素がすべて定数なら ROM の像から MCOPY（DESIGN.md §4.7）：初期値はいつも（0 だけなら書かない）、
+        // 代入はスカラーが 5 個以上のとき
+        if let Some(bytes) = self.lit_bytes(&ents, ty) {
+            if init && bytes.iter().all(|&b| b == 0) {
                 return Ok(());
             }
-            {
+            if init || ents.len() >= 5 {
                 let off = self.rom_table(&bytes, value.pos)?;
                 self.gen_addr_full(dst);
                 self.em().imm(op::PUSH_ROM, off as i64);
