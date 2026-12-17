@@ -76,6 +76,8 @@ sim)
     ;;
 rp2350)
     configure "raspberrypi-pico-2:${2:-nsh}"
+    # pps selftest の時間をサイクルカウンタで測る（ないとシステムティックの 10 ms 単位になる）
+    kconfig-tweak --enable ARCH_PERF_EVENTS
     if ! command -v picotool >/dev/null 2>&1; then
         echo "picotool がないので UF2 は作りません（ELF の nuttx だけ）" >&2
         kconfig-tweak --disable RP23XX_UF2_BINARY

@@ -19,6 +19,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef CONFIG_ARCH_PERF_EVENTS
+#  include <nuttx/clock.h> /* perf_gettime・perf_getfreq */
+#endif
+
 #include "pps_host.h"
 #include "pps_natives.h"
 #include "pps_tests.h"
@@ -116,12 +120,38 @@ static const char *status_name(pps_status s)
     return "?";
 }
 
-static uint64_t now_us(void)
+/*
+ * 時間を測る。CONFIG_ARCH_PERF_EVENTS があればハードウェアのカウンタ（Cortex-M では DWT のサイクル
+ * カウンタ）を使う。clock_gettime はシステムティック（既定 10 ms）単位なので、テスト1件の時間は測れない。
+ * カウンタは 32 ビットで回り込むので、差を 32 ビットで取る（RP2350 の 150 MHz で約 28 秒まで測れる）。
+ */
+#ifdef CONFIG_ARCH_PERF_EVENTS
+typedef uint32_t stamp_t;
+
+static stamp_t now_stamp(void)
+{
+    return (uint32_t)perf_gettime();
+}
+
+static uint32_t elapsed_us(stamp_t t0, stamp_t t1)
+{
+    return (uint32_t)((uint64_t)(uint32_t)(t1 - t0) * 1000000u / perf_getfreq());
+}
+#else
+typedef uint64_t stamp_t;
+
+static stamp_t now_stamp(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }
+
+static uint32_t elapsed_us(stamp_t t0, stamp_t t1)
+{
+    return (uint32_t)(t1 - t0);
+}
+#endif
 
 struct run_result {
     pps_status load;     /* PPS_OK 以外ならロードの失敗 */
@@ -137,7 +167,7 @@ static struct run_result run(const uint8_t *module, uint32_t size, const char *e
     pps_config cfg;
     int32_t func;
     uint32_t ret = 0;
-    uint64_t t0, t1, t2;
+    stamp_t t0, t1, t2;
 
     memset(&r, 0, sizeof(r));
     memset(&cfg, 0, sizeof(cfg));
@@ -150,13 +180,13 @@ static struct run_result run(const uint8_t *module, uint32_t size, const char *e
     cfg.native_slots = g_slots;    cfg.max_slots = MAX_SLOTS;
     cfg.verify_buf = g_verify;     cfg.verify_buf_size = VERIFY_BUF;
 
-    t0 = now_us();
+    t0 = now_stamp();
     r.load = pps_vm_init(&g_vm, &cfg);
     if (r.load == PPS_OK) {
         r.load = pps_load(&g_vm, module, size);
     }
-    t1 = now_us();
-    r.load_us = (uint32_t)(t1 - t0);
+    t1 = now_stamp();
+    r.load_us = elapsed_us(t0, t1);
     if (r.load != PPS_OK) {
         return r;
     }
@@ -166,8 +196,8 @@ static struct run_result run(const uint8_t *module, uint32_t size, const char *e
         return r;
     }
     r.call = pps_call(&g_vm, (uint16_t)func, NULL, 0, &ret);
-    t2 = now_us();
-    r.call_us = (uint32_t)(t2 - t1);
+    t2 = now_stamp();
+    r.call_us = elapsed_us(t1, t2);
     return r;
 }
 

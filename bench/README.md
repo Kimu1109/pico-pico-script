@@ -11,7 +11,7 @@ P5（Lua 5.4 との比較）の結果もここに足します。
 | VM の固定 RAM（`pps_vm` 構造体） | 128B 以下＋ホストが渡すバッファ | **104 B**（＋ホストが渡すバッファ） | 達成 |
 | 実行中の動的確保 | なし | VM のオブジェクトが外から使う関数は `memcpy`・`memmove`・`memset`（と、f32・除算のための libgcc の関数）だけ | 達成 |
 | Cortex-M0+ でも動くこと | — | M0+ 向けにビルドできる（f32 なし 4,322 B）。実機では未確認 | ビルドのみ |
-| 主なターゲット RP2350（Pico 2 W、NuttX） | — | NuttX のアプリとしてビルドでき、NuttX の sim で e2e テスト 12 件が通る。**実機では未確認**（下の「実機での確認」） | 実機は未 |
+| 主なターゲット RP2350（Pico 2 W、NuttX） | — | Pico 2 W の実機で、埋め込んだ e2e テスト 12 件が `pps selftest` で通る（下の「実機での確認」） | 達成 |
 
 ## VM 単体の大きさ
 
@@ -77,8 +77,34 @@ RAM の増分（+29,104 B の bss）はすべて `pps_main.c` の静的バッフ
 
 ## 実機での確認
 
-**まだです**（このリポジトリの作業環境には RP2350 の実機がありません）。手順は `vm/port/nuttx/README.md` にあります。
-`pps selftest` の結果（12 件の PASS と、それぞれのロード・実行時間）をここに記録してください。
+Raspberry Pi Pico 2 W（RP2350、Cortex-M33 150 MHz、プログラムは XIP の Flash から実行）で、2026-12-17 に確かめました。
+`sh vm/port/nuttx/build.sh rp2350 usbnsh`（NuttX `d389871a`、arm-none-eabi-gcc 13.2.1、`CONFIG_DEBUG_FULLOPT`、
+f32 あり、computed goto あり）でビルドし、USB のシリアルから実行しました。12 件すべて通ります。
+
+時間は DWT のサイクルカウンタ（`CONFIG_ARCH_PERF_EVENTS`）で測った1回分です。load は `pps_vm_init` と
+`pps_load`（検証を含む）、run はエクスポートの呼び出し（ネイティブの出力を集める `snprintf` を含む）です。
+続けて2回走らせると、どちらも数％以内で同じでした。
+
+```
+nsh> pps selftest
+pico-pico-script selftest: 12 tests (f32)
+PASS decls        load    662 us  run      207 us
+PASS exprs        load    771 us  run      279 us
+PASS f32          load    676 us  run      201 us
+PASS lexical      load    533 us  run      135 us
+PASS longjump     load    758 us  run      135 us
+PASS memory       load    680 us  run      186 us
+PASS multi        load    475 us  run       73 us
+PASS stmts        load    885 us  run      271 us
+PASS trap_bounds  load    474 us  run       56 us
+PASS trap_div0    load    428 us  run        7 us
+PASS trap_stack   load    430 us  run       32 us
+PASS types        load    665 us  run      232 us
+12 passed, 0 failed, 0 skipped
+```
+
+ロードは PC の sim（30〜50 µs）の約 10 倍、6〜13 万サイクルかかっています。原因（Flash からの実行か、検証器か、
+`pps_vm_init` の初期化か）はまだ調べていません。
 
 NuttX の sim（x86_64 の Linux 上で動く NuttX）では、`sh vm/port/nuttx/build.sh sim` で次のとおり通ります（時間は PC のものです）：
 

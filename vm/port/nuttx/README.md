@@ -38,6 +38,10 @@ VM の `vm/src`・`vm/include` を `apps/external/` と `apps/external/vm/` に�
 「pico-pico-script VM (pps)」（`CONFIG_PICO_PICO_SCRIPT`）を有効にします。make と CMake のどちらのビルドでも使えます。
 シンボリックリンクで置くと、NuttX がオブジェクトファイルをリポジトリの中に作ってしまうので、コピーしてください。
 
+`pps selftest` の時間は、`CONFIG_ARCH_PERF_EVENTS` があればハードウェアのカウンタ（Cortex-M では DWT のサイクルカウンタ）で、
+なければ `clock_gettime` で測ります。`clock_gettime` はシステムティック（既定 10 ms）単位なので、実機では
+`CONFIG_ARCH_PERF_EVENTS` を有効にしてください（`build.sh rp2350` は有効にします）。
+
 設定（`CONFIG_PPS_*`）：f32 命令、TRUSTED、computed goto、値スタック・呼び出しスタック・RAM 領域・スロット・
 検証用バッファの大きさ、ファイルから読むモジュールの最大の大きさ、タスクのスタック。
 
