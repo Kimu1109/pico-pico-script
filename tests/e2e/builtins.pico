@@ -14,9 +14,6 @@
 // expect: 8
 // expect: -128
 // expect: 5
-// expect: 1
-// expect: 2
-// expect: 1
 // expect: 12
 // expect: 8
 // expect: 0
@@ -75,12 +72,6 @@ export fn main() {
     var x: i8 = -128
     print_i32(abs(x) as i32)
     print_i32(abs(n - 15))
-    // f32：NaN でない方を返す
-    var z: f32 = 0.0
-    var nan = z / z
-    print_i32(min(nan, 1.0) as i32)
-    print_i32(max(2.0, nan) as i32)
-    print_i32(abs(-1.5) as i32)
     print_i32(min(grid.len, 3) * 4)
     print_i32(max(tbl[1], tbl[2]) - 2)
     assert(s == 45)

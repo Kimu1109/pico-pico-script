@@ -1,0 +1,20 @@
+// requires: f32
+// P7（DESIGN.md §4.7）：f32 の min・max・abs。片方が NaN ならもう片方を返す
+// expect: 1
+// expect: 2
+// expect: 1
+// expect: 3
+// expect: 0
+
+extern fn print_i32(v: i32)
+
+export fn main() {
+    var z: f32 = 0.0
+    var nan = z / z
+    print_i32(min(nan, 1.0) as i32)
+    print_i32(max(2.0, nan) as i32)
+    print_i32(abs(-1.5) as i32)
+    print_i32(max(-4.0, 3.5) as i32)
+    var n = -0.0
+    if 1.0 / abs(n) > 0.0 { print_i32(0) }   // abs(-0.0) は +0.0
+}
