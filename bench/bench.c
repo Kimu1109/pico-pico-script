@@ -238,9 +238,8 @@ static void bench_lua(const struct bench_workload *w, const struct bench_clock *
     s->load_us = elapsed_us(clk, t0);
     s->ram_load = (uint32_t)h.peak;
 
-    lua_gc(L, LUA_GCCOLLECT);
-    h.peak = h.cur;
     s->run_us = UINT32_MAX;
+    s->ram = 0u;
     for (i = 0; i < repeat; i++) {
         uint32_t us;
         if (lua_getglobal(L, "setup") == LUA_TFUNCTION) {
@@ -250,6 +249,10 @@ static void bench_lua(const struct bench_workload *w, const struct bench_clock *
         } else {
             lua_pop(L, 1);
         }
+        /* setup が前の回のテーブルをごみにするので、毎回 run の前に完全な GC をして、GC の状態を回ごとにそろえる
+           （時間にも RAM にも、前の回のごみが影響しないように）。RAM は run の間のピークの、回ごとの最大 */
+        lua_gc(L, LUA_GCCOLLECT);
+        h.peak = h.cur;
         lua_getglobal(L, "run");
         lua_pushinteger(L, n);
         t0 = clk->now();
@@ -260,10 +263,12 @@ static void bench_lua(const struct bench_workload *w, const struct bench_clock *
         if (us < s->run_us) {
             s->run_us = us;
         }
+        if (h.peak > s->ram) {
+            s->ram = (uint32_t)h.peak;
+        }
         s->result = (int32_t)lua_tointeger(L, -1);
         lua_pop(L, 1);
     }
-    s->ram = (uint32_t)h.peak;
     if (s->ram_load < s->ram) {
         s->ram_load = s->ram;
     }
