@@ -1,0 +1,6 @@
+// リテラルは値として使えない
+// error: 5:15: an array or struct literal cannot be indexed or used as a value here
+extern fn print_i32(v: i32)
+fn f() {
+    print_i32([1, 2][0])
+}

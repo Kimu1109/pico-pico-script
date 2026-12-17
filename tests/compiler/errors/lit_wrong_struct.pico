@@ -1,0 +1,5 @@
+// 構造体リテラルの型は代入先と同じ
+// error: 5:12: mismatched types: expected P, found Q
+struct P { x: i32 }
+struct Q { x: i32 }
+var p: P = Q { x: 1 }

@@ -1,0 +1,3 @@
+// 空の配列リテラルはない
+// error: 3:19: an array literal needs at least one element
+var a: [i32; 1] = []

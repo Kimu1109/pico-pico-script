@@ -141,11 +141,17 @@ fn format_instr(m: &Module, names: &Names, func_names: &[String], pc: usize, ins
     }
 }
 
-/// ROM 上の「u16 長さ＋本体＋NUL」を文字列として読めれば返す
+/// ROM 上の「u16 長さ＋本体＋NUL」を文字列として読めれば返す。
+/// 定数の表（DESIGN.md §4.7）を文字列と見誤らないよう、制御文字（NUL・タブ・改行を除く）を含むものは文字列としない
 fn rom_str(rom: &[u8], off: usize) -> Option<String> {
     let len = u16::from_le_bytes([*rom.get(off)?, *rom.get(off + 1)?]) as usize;
     let body = rom.get(off + 2..off + 2 + len)?;
     if *rom.get(off + 2 + len)? != 0 {
+        return None;
+    }
+    if body.iter().any(|&c| (c < 0x20 && !matches!(c, 0 | b'\t' | b'\n' | b'\r')) || c == 0x7F)
+        || (!body.is_empty() && body.iter().all(|&c| c == 0))
+    {
         return None;
     }
     std::str::from_utf8(body).ok().map(str::to_string)

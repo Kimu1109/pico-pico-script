@@ -1,0 +1,3 @@
+// 配列リテラルの要素の数は型の N と同じ
+// error: 3:19: this array literal has 2 elements, but type [i32; 3] needs 3
+var a: [i32; 3] = [1, 2]

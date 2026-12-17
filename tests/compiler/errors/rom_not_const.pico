@@ -1,0 +1,4 @@
+// ROM の表の要素は定数式
+// error: 4:22: 'x' is not a constant
+var x: i32
+const T: [i32; 2] = [x, 1]

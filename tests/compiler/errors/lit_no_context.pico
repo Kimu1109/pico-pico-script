@@ -1,0 +1,3 @@
+// リテラルの型は文脈から決まる。文脈がなければエラー
+// error: 3:9: an array or struct literal needs its type from context (a typed variable or constant, or an assignment)
+var a = [1, 2]

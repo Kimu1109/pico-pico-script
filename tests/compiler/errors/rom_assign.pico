@@ -1,0 +1,6 @@
+// ROM の表には代入できない
+// error: 5:6: cannot assign to a constant table (it is in ROM)
+const T: [i32; 2] = [1, 2]
+fn f() {
+    T[0] = 3
+}

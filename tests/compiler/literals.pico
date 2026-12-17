@@ -1,0 +1,27 @@
+// P7（DESIGN.md §4.7）のリテラルと ROM の表のコード
+struct P { x: i16, y: i16 }
+
+const TBL: [u8; 4] = [1, 2, 4, 8]                 // ROM の表
+const PS: [P; 2] = [P { x: -1, y: 2 }, P { x: 3, y: -4 }]
+const SAME: [u8; 4] = [1, 2, 4, 8]                // 同じ内容はまとめる
+const ZS: [i32; 8] = [0; 8]
+
+var small: [i32; 3] = [5, 0, 7]                   // 要素がすべて定数なら ROM の像から MCOPY
+var large: [u16; 6] = [1, 2, 3, 4, 5, 6]
+var zero: [P; 4] = [P { x: 0, y: 0 }; 4]          // 0 だけなら何もしない
+var ps: [P; 4]
+
+fn rd(i: i32) -> i32 {
+    return TBL[i] as i32 + PS[1].y as i32 + SAME.len + ZS[i]
+}
+
+fn wr(i: i32, v: i16) {
+    ps[i] = P { x: v, y: v + 1 }                   // 番地を 1 回だけ計算して一時ローカルに置く
+    ps[0] = P { y: 9, x: 0 }                       // 代入では 0 も書く
+    ps = [P { x: v, y: 0 }; 4]                     // [e; N] の e は 1 回だけ評価して写す
+    small = [1, 2, 3]
+}
+
+fn cp() {
+    large = [6, 5, 4, 3, 2, 1]                     // 代入は要素ごとに書く
+}

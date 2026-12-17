@@ -1,0 +1,4 @@
+// 構造体リテラルではすべてのフィールドを書く
+// error: 4:12: missing field 'y' in this P literal
+struct P { x: i32, y: i32 }
+var p: P = P { x: 1 }

@@ -1,0 +1,5 @@
+// 要素の集約型はリテラルで書く
+// error: 5:18: an element of type P must be written as a literal here
+struct P { x: i32 }
+var q: P
+var a: [P; 1] = [q]

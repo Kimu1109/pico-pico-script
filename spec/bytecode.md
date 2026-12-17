@@ -239,7 +239,7 @@ Flash 上に4バイト境界で置けば、コピーせずにそのまま実行�
 | ネイティブ表 | 8B | name_hash u32, n_args u8, n_ret u8, sig u16 |
 | エクスポート表 | 8B | name_hash u32, func u16, reserved u16 |
 | 関数表 | 8B | code_off u32（コード領域の先頭から）, n_args u8, n_locals u8（引数を含む）, max_stack u8, n_ret u8 |
-| ROM | rom_size | 定数プール。文字列は「u16 長さ＋本体＋NUL」で、次の項目は2バイト境界から |
+| ROM | rom_size | 定数プール。文字列は「u16 長さ＋本体＋NUL」で、次の項目は2バイト境界から。集約型の const の表（DESIGN.md §4.7）は4バイト境界から、RAM と同じレイアウト・リトルエンディアンで置く |
 | コード | code_size | 全関数のバイトコード |
 
 - **name_hash** は、UTF-8 の名前に対する FNV-1a 32bit です（offset basis 2166136261、prime 16777619）。

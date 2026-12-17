@@ -1,0 +1,3 @@
+// 集約型の const は型を省略できない
+// error: 3:11: an array or struct literal needs its type from context (a typed variable or constant, or an assignment)
+const T = [1, 2]

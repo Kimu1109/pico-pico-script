@@ -90,6 +90,12 @@ pub enum ExprKind {
     Index(Box<Expr>, Box<Expr>),
     Field(Box<Expr>, String),
     Paren(Box<Expr>),
+    /// [e1, e2, ...]
+    ArrayLit(Vec<Expr>),
+    /// [e; N]
+    ArrayRep(Box<Expr>, Box<Expr>),
+    /// NAME { f: e, ... }
+    StructLit(String, Vec<(String, Pos, Expr)>),
 }
 
 #[derive(Clone, Debug)]

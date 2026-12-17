@@ -1,0 +1,112 @@
+; ppb version=0 flags=0x0000 globals=56 rom=68 code=212
+; rom 0000: 01 02 04 08 ff ff 02 00 03 00 fc ff 00 00 00 00  ................
+; rom 0010: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
+; rom 0020: 00 00 00 00 00 00 00 00 00 00 00 00 05 00 00 00  ................
+; rom 0030: 00 00 00 00 07 00 00 00 01 00 02 00 03 00 04 00  ................
+; rom 0040: 05 00 06 00                                      ....
+
+.func 0 args=0 locals=0 max_stack=2 ret=0    ; __init
+  0000  GADDR 0
+  0003  PUSH_ROM 44
+  0006  MCOPY 12
+  0009  GADDR 12
+  000c  PUSH_ROM 56
+  000f  MCOPY 12
+  0012  RET
+
+.func 1 args=1 locals=1 max_stack=3 ret=1    ; rd
+  0013  PUSH_ROM 0
+  0016  LDL0
+  0017  BCHK 4
+  001a  IDX 1
+  001d  LD8_U 0
+  001f  PUSH_ROM 10
+  0022  LD16_S 0
+  0024  ADD
+  0025  ADDI8 4
+  0027  PUSH_ROM 12    ; ""
+  002a  LDL0
+  002b  BCHK 8
+  002e  IDX 4
+  0031  LD32 0
+  0033  ADD
+  0034  RET1
+
+.func 2 args=2 locals=3 max_stack=2 ret=0    ; wr
+  0035  GADDR 40
+  0038  LDL0
+  0039  BCHK 4
+  003c  IDX 4
+  003f  STL 2
+  0041  LDL2
+  0042  LDL1
+  0043  ST16 0
+  0045  LDL2
+  0046  LDL1
+  0047  ADDI8 1
+  0049  SEXT16
+  004a  ST16 2
+  004c  GADDR 42
+  004f  PUSH_I8 9
+  0051  ST16 0
+  0053  GADDR 40
+  0056  PUSH_0
+  0057  ST16 0
+  0059  GADDR 40
+  005c  LDL1
+  005d  ST16 0
+  005f  GADDR 42
+  0062  PUSH_0
+  0063  ST16 0
+  0065  GADDR 44
+  0068  GADDR 40
+  006b  LD16_S 0
+  006d  ST16 0
+  006f  GADDR 46
+  0072  PUSH_0
+  0073  ST16 0
+  0075  GADDR 48
+  0078  GADDR 40
+  007b  LD16_S 0
+  007d  ST16 0
+  007f  GADDR 50
+  0082  PUSH_0
+  0083  ST16 0
+  0085  GADDR 52
+  0088  GADDR 40
+  008b  LD16_S 0
+  008d  ST16 0
+  008f  GADDR 54
+  0092  PUSH_0
+  0093  ST16 0
+  0095  GADDR 0
+  0098  PUSH_1
+  0099  ST32 0
+  009b  GADDR 4
+  009e  PUSH_I8 2
+  00a0  ST32 0
+  00a2  GADDR 8
+  00a5  PUSH_I8 3
+  00a7  ST32 0
+  00a9  RET
+
+.func 3 args=0 locals=0 max_stack=2 ret=0    ; cp
+  00aa  GADDR 12
+  00ad  PUSH_I8 6
+  00af  ST16 0
+  00b1  GADDR 14
+  00b4  PUSH_I8 5
+  00b6  ST16 0
+  00b8  GADDR 16
+  00bb  PUSH_I8 4
+  00bd  ST16 0
+  00bf  GADDR 18
+  00c2  PUSH_I8 3
+  00c4  ST16 0
+  00c6  GADDR 20
+  00c9  PUSH_I8 2
+  00cb  ST16 0
+  00cd  GADDR 22
+  00d0  PUSH_1
+  00d1  ST16 0
+  00d3  RET

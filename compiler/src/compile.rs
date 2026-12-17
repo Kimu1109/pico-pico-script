@@ -48,6 +48,27 @@ enum CVal {
     /// 型の付いていない整数定数（文脈の型になる。DESIGN.md §4.2）
     Untyped(i64),
     Typed(Ty, u32),
+    /// 集約型の const：ROM の表（ref = 0x80000000 | ROM のオフセット）
+    Rom(Ty, u32),
+}
+
+/// リテラルを平らにした 1 つのスカラー：(先頭からのオフセット, 型, 値, 位置)
+type LitEnt = (u32, Ty, LitV, Pos);
+
+#[derive(Clone, Debug)]
+enum LitV {
+    Te(TE),
+    /// [e; N] の 2 個目以降：先に書いた同じ位置（このオフセット）の値を写す
+    Copy(u32),
+}
+
+/// 集約型のリテラルの式か
+fn is_lit(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Paren(x) => is_lit(x),
+        ExprKind::ArrayLit(_) | ExprKind::ArrayRep(..) | ExprKind::StructLit(..) => true,
+        _ => false,
+    }
 }
 
 enum CState {
@@ -366,16 +387,13 @@ impl<'a> Compiler<'a> {
         let mut aggs = Vec::new();
         for i in 0..self.globals.len() {
             let d = &decls[self.globals[i].decl];
-            let DeclKind::Var { ty, init } = &d.kind else { unreachable!() };
+            let DeclKind::Var { ty, .. } = &d.kind else { unreachable!() };
             if let Some(t) = ty {
                 let t = self.resolve_ty(t)?;
                 if t == Ty::Str {
                     return err(d.pos, "variables of type str are not allowed");
                 }
                 if t.is_aggregate() {
-                    if let Some(e) = init {
-                        return err(e.pos, "array and struct variables cannot have an initializer");
-                    }
                     aggs.push(i);
                 }
                 self.globals[i].ty = Some(t);
@@ -405,6 +423,12 @@ impl<'a> Compiler<'a> {
             let d = &decls[self.globals[i].decl];
             let DeclKind::Var { init: Some(e), .. } = &d.kind else { continue };
             let want = self.globals[i].ty.clone();
+            if let (Some(t), GLoc::Mem(off)) = (&want, &self.globals[i].loc) {
+                // 集約型の初期値（DESIGN.md §4.7）
+                let dst = Place { base: *off, steps: Vec::new() };
+                self.store_agg(&dst, &t.clone(), e, true)?;
+                continue;
+            }
             let (te, t) = self.check(e, want.as_ref())?;
             if let Some(w) = &want {
                 self.expect_ty(w, &t, e.pos)?;
@@ -420,8 +444,12 @@ impl<'a> Compiler<'a> {
         }
         self.em().op(op::RET);
         let fx = self.fx.take().unwrap();
+        if fx.temp_overflow {
+            return err(Pos::default(), "too many temporaries in global initializers");
+        }
         codes.push(fx.em.encode().map_err(|m| Diag::new(Pos::default(), m))?);
-        n_locals.push(0u8);
+        // 初期化式の min・max などが使う一時ローカル
+        n_locals.push(fx.max as u8);
 
         // 6. 関数本体
         for i in 0..self.funcs.len() {
@@ -701,6 +729,14 @@ impl<'a> Compiler<'a> {
         let DeclKind::Const { ty, init } = &d.kind else { unreachable!() };
         let v = if let Some(t) = ty {
             let t = self.resolve_ty(t)?;
+            if t.is_aggregate() {
+                // ROM に置く定数の表（DESIGN.md §4.7）
+                let bytes = self.lit_const_bytes(init, &t)?;
+                let off = self.rom_table(&bytes, d.pos)?;
+                let v = CVal::Rom(t, 0x8000_0000 | off);
+                self.consts[i].state = CState::Done(v.clone());
+                return Ok(v);
+            }
             if !t.is_scalar() {
                 return err(d.pos, "a constant must have type bool, an integer type or f32");
             }
@@ -751,37 +787,246 @@ impl<'a> Compiler<'a> {
                 Some(Found::Sym(Sym::Const(i))) => matches!(self.const_val(i)?, CVal::Untyped(_)),
                 _ => false,
             },
-            ExprKind::Field(b, f) => f == "len" && self.static_arr_len(b).is_some(),
+            ExprKind::Field(b, f) => f == "len" && self.static_arr_len(b)?.is_some(),
             _ => false,
         })
     }
 
     /// `a.len` の a が長さの決まった配列なら、その長さ（式は評価しない）
-    fn static_arr_len(&self, e: &Expr) -> Option<u32> {
-        match self.static_place_ty(e)? {
-            Ty::Arr(_, n) => Some(n),
+    fn static_arr_len(&mut self, e: &Expr) -> Res<Option<u32>> {
+        Ok(match self.static_place_ty(e)? {
+            Some(Ty::Arr(_, n)) => Some(n),
             _ => None,
-        }
+        })
     }
 
     /// 集約型の位置の式の型（添字の式は検査も評価もしない）
-    fn static_place_ty(&self, e: &Expr) -> Option<Ty> {
-        match &e.kind {
-            ExprKind::Paren(x) => self.static_place_ty(x),
+    fn static_place_ty(&mut self, e: &Expr) -> Res<Option<Ty>> {
+        Ok(match &e.kind {
+            ExprKind::Paren(x) => self.static_place_ty(x)?,
             ExprKind::Ident(n) => match self.lookup(n) {
                 Some(Found::Sym(Sym::Global(i))) => self.globals[i].ty.clone().filter(Ty::is_aggregate),
+                Some(Found::Sym(Sym::Const(i))) => match self.const_val(i)? {
+                    CVal::Rom(t, _) => Some(t),
+                    _ => None,
+                },
                 _ => None,
             },
             ExprKind::Index(b, _) => match self.static_place_ty(b)? {
-                Ty::Arr(el, _) => Some(*el),
+                Some(Ty::Arr(el, _)) => Some(*el),
                 _ => None,
             },
             ExprKind::Field(b, f) => match self.static_place_ty(b)? {
-                Ty::Struct(si) => self.structs[si].fields.iter().find(|(n, _, _)| n == f).map(|(_, t, _)| t.clone()),
+                Some(Ty::Struct(si)) => {
+                    self.structs[si].fields.iter().find(|(n, _, _)| n == f).map(|(_, t, _)| t.clone())
+                }
                 _ => None,
             },
             _ => None,
+        })
+    }
+
+    /// ROM に表を置く（4 バイト境界。同じ内容がもうあればそれを使う）
+    fn rom_table(&mut self, bytes: &[u8], pos: Pos) -> Res<u32> {
+        let n = bytes.len();
+        let mut o = 0;
+        while o + n <= self.rom.len() {
+            if &self.rom[o..o + n] == bytes {
+                return Ok(o as u32);
+            }
+            o += 4;
         }
+        while !self.rom.len().is_multiple_of(4) {
+            self.rom.push(0);
+        }
+        let off = self.rom.len();
+        if off + n > 0xFFFF {
+            return err(pos, "constant tables and string literals use more than 64KB of ROM");
+        }
+        self.rom.extend_from_slice(bytes);
+        Ok(off as u32)
+    }
+
+    /// リテラルを型 ty に合わせて検査し、スカラーごとに平らにする（DESIGN.md §4.7）
+    fn lit_flat(&mut self, e: &Expr, ty: &Ty, off: u32, out: &mut Vec<LitEnt>) -> Res<()> {
+        match (&e.kind, ty) {
+            (ExprKind::Paren(x), _) => self.lit_flat(x, ty, off, out),
+            (ExprKind::ArrayLit(es), Ty::Arr(el, n)) => {
+                if es.len() != *n as usize {
+                    return err(
+                        e.pos,
+                        format!("this array literal has {} elements, but type {} needs {n}", es.len(), self.tn(ty)),
+                    );
+                }
+                let size = self.size_of(el);
+                for (k, x) in es.iter().enumerate() {
+                    self.lit_flat(x, el, off + k as u32 * size, out)?;
+                }
+                Ok(())
+            }
+            (ExprKind::ArrayRep(x, cnt), Ty::Arr(el, n)) => {
+                let c = self.const_int(cnt)?;
+                if c != *n as i64 {
+                    return err(cnt.pos, format!("this array literal has {c} elements, but type {} needs {n}", self.tn(ty)));
+                }
+                let size = self.size_of(el);
+                let start = out.len();
+                self.lit_flat(x, el, off, out)?;
+                let first: Vec<LitEnt> = out[start..].to_vec();
+                for k in 1..*n {
+                    for (o, t, v, p) in &first {
+                        let v = match v {
+                            LitV::Te(TE::Const(c)) => LitV::Te(TE::Const(*c)),
+                            _ => LitV::Copy(*o),
+                        };
+                        out.push((o + k * size, t.clone(), v, *p));
+                    }
+                }
+                Ok(())
+            }
+            (ExprKind::StructLit(name, fs), Ty::Struct(si)) => {
+                match self.syms.get(name) {
+                    Some(Sym::Struct(j)) if j == si => {}
+                    Some(Sym::Struct(_)) => {
+                        return err(e.pos, format!("mismatched types: expected {}, found {name}", self.tn(ty)));
+                    }
+                    _ => return err(e.pos, format!("'{name}' is not a struct")),
+                }
+                let fields = self.structs[*si].fields.clone();
+                for (k, (f, fpos, _)) in fs.iter().enumerate() {
+                    if !fields.iter().any(|(n, _, _)| n == f) {
+                        return err(*fpos, format!("struct {name} has no field '{f}'"));
+                    }
+                    if fs[..k].iter().any(|(g, _, _)| g == f) {
+                        return err(*fpos, format!("field '{f}' is given more than once"));
+                    }
+                }
+                if let Some((f, _, _)) = fields.iter().find(|(n, _, _)| !fs.iter().any(|(g, _, _)| g == n)) {
+                    return err(e.pos, format!("missing field '{f}' in this {name} literal"));
+                }
+                for (f, _, x) in fs {
+                    let (_, ft, foff) = fields.iter().find(|(n, _, _)| n == f).unwrap();
+                    self.lit_flat(x, ft, off + foff, out)?;
+                }
+                Ok(())
+            }
+            (ExprKind::ArrayLit(_) | ExprKind::ArrayRep(..), _) => {
+                err(e.pos, format!("mismatched types: expected {}, found an array literal", self.tn(ty)))
+            }
+            (ExprKind::StructLit(name, _), _) => {
+                err(e.pos, format!("mismatched types: expected {}, found {name}", self.tn(ty)))
+            }
+            (_, Ty::Arr(..) | Ty::Struct(_)) => {
+                err(e.pos, format!("an element of type {} must be written as a literal here", self.tn(ty)))
+            }
+            _ => {
+                let (te, t) = self.check(e, Some(ty))?;
+                self.expect_ty(ty, &t, e.pos)?;
+                out.push((off, ty.clone(), LitV::Te(te), e.pos));
+                Ok(())
+            }
+        }
+    }
+
+    /// 定数だけのリテラルのバイト列（RAM・ROM と同じリトルエンディアン）。定数でなければ None
+    fn lit_bytes(&self, ents: &[LitEnt], ty: &Ty) -> Option<Vec<u8>> {
+        let mut b = vec![0u8; self.size_of(ty) as usize];
+        for (o, t, v, _) in ents {
+            let LitV::Te(TE::Const(c)) = v else { return None };
+            let n = t.scalar_size() as usize;
+            b[*o as usize..*o as usize + n].copy_from_slice(&c.to_le_bytes()[..n]);
+        }
+        Some(b)
+    }
+
+    /// 集約型の const の初期値（要素はすべて定数式）
+    fn lit_const_bytes(&mut self, e: &Expr, ty: &Ty) -> Res<Vec<u8>> {
+        if !is_lit(e) {
+            return err(e.pos, format!("a constant of type {} needs an array or struct literal", self.tn(ty)));
+        }
+        let saved = self.const_ctx;
+        self.const_ctx = true;
+        let mut ents = Vec::new();
+        let r = self.lit_flat(e, ty, 0, &mut ents);
+        self.const_ctx = saved;
+        r?;
+        if let Some((_, _, _, p)) = ents.iter().find(|x| !matches!(x.2, LitV::Te(TE::Const(_)) | LitV::Copy(_))) {
+            return err(*p, "expected a constant expression");
+        }
+        Ok(self.lit_bytes(&ents, ty).unwrap())
+    }
+
+    /// 集約型の場所 dst に value（リテラルか、同じ型の集約型の場所）を書く。
+    /// init は __init の中（RAM は 0 で始まるので、0 だけの像は書かない）
+    fn store_agg(&mut self, dst: &Place, ty: &Ty, value: &Expr, init: bool) -> Res<()> {
+        let size = self.size_of(ty);
+        if !is_lit(value) {
+            // 丸ごとのコピー（読み出し元は ROM の表でもよい）
+            let (src, st) = self.place(value).map_err(|_| Diag::new(value.pos, "expected an array or struct variable or literal"))?;
+            self.expect_ty(ty, &st, value.pos)?;
+            self.gen_addr_full(dst);
+            self.gen_addr_full(&src);
+            self.em().imm(op::MCOPY, size as i64);
+            return Ok(());
+        }
+        let mut ents = Vec::new();
+        self.lit_flat(value, ty, 0, &mut ents)?;
+        // 初期値で要素がすべて定数なら ROM の像から MCOPY（DESIGN.md §4.7）。0 だけなら書かない
+        if let (true, Some(bytes)) = (init, self.lit_bytes(&ents, ty)) {
+            if bytes.iter().all(|&b| b == 0) {
+                return Ok(());
+            }
+            {
+                let off = self.rom_table(&bytes, value.pos)?;
+                self.gen_addr_full(dst);
+                self.em().imm(op::PUSH_ROM, off as i64);
+                self.em().imm(op::MCOPY, size as i64);
+                return Ok(());
+            }
+        }
+        // 要素・フィールドごとに書く。番地に添字があれば先に 1 回だけ計算して一時ローカルに置く
+        let dynamic = dst.steps.iter().any(|s| matches!(s, Step::Index(..)));
+        let tmp = if dynamic {
+            self.gen_addr_full(dst);
+            let (_, t) = self.spill_top();
+            t
+        } else {
+            None
+        };
+        let at = |this: &mut Self, o: u32| -> u32 {
+            match tmp {
+                Some(t) => {
+                    this.em().ldl(t);
+                    if o > 255 {
+                        this.add_const(o);
+                        0
+                    } else {
+                        o
+                    }
+                }
+                None => {
+                    let mut p = dst.clone();
+                    p.steps.push(Step::Off(o));
+                    this.gen_addr(&p)
+                }
+            }
+        };
+        for (o, t, v, _) in &ents {
+            if init && matches!(v, LitV::Te(TE::Const(0))) {
+                continue;
+            }
+            let so = at(self, *o);
+            match v {
+                LitV::Te(te) => self.gen(te),
+                LitV::Copy(src) => {
+                    let lo = at(self, *src);
+                    self.em().imm(t.load_op(), lo as i64);
+                }
+            }
+            self.em().imm(t.store_op(), so as i64);
+        }
+        self.free_temp(tmp);
+        Ok(())
     }
 
     fn eval_untyped(&mut self, e: &Expr) -> Res<i64> {
@@ -794,11 +1039,11 @@ impl<'a> Compiler<'a> {
             ExprKind::Ident(n) => match self.lookup(n) {
                 Some(Found::Sym(Sym::Const(i))) => match self.const_val(i)? {
                     CVal::Untyped(v) => v,
-                    CVal::Typed(..) => unreachable!(),
+                    CVal::Typed(..) | CVal::Rom(..) => unreachable!(),
                 },
                 _ => unreachable!(),
             },
-            ExprKind::Field(b, _) => self.static_arr_len(b).unwrap() as i64,
+            ExprKind::Field(b, _) => self.static_arr_len(b)?.unwrap() as i64,
             ExprKind::Binary(o, a, b) => {
                 let (x, y) = (self.eval_untyped(a)? as i128, self.eval_untyped(b)? as i128);
                 let r = match o {
@@ -910,6 +1155,7 @@ impl<'a> Compiler<'a> {
                 Some(Found::Sym(sym)) => match sym {
                     Sym::Const(i) => match self.const_val(i)? {
                         CVal::Typed(t, v) => Ok((TE::Const(v), t)),
+                        CVal::Rom(t, _) => err(e.pos, self.agg_value_msg(&t)),
                         CVal::Untyped(_) => unreachable!(),
                     },
                     Sym::Global(_) if self.const_ctx => err(e.pos, format!("'{n}' is not a constant")),
@@ -1037,6 +1283,10 @@ impl<'a> Compiler<'a> {
                     None => err(e.pos, format!("function '{n}' does not return a value")),
                 }
             }
+            ExprKind::ArrayLit(_) | ExprKind::ArrayRep(..) | ExprKind::StructLit(..) => err(
+                e.pos,
+                "an array or struct literal needs its type from context (a typed variable or constant, or an assignment)",
+            ),
             ExprKind::Field(b, f) if self.enum_of(b).is_some() => {
                 let i = self.enum_of(b).unwrap();
                 self.enum_vals(i)?;
@@ -1219,6 +1469,10 @@ impl<'a> Compiler<'a> {
                     (GLoc::Mem(off), Some(t)) => Ok((Place { base: *off, steps: Vec::new() }, t.clone())),
                     _ => err(e.pos, format!("'{n}' is not an array or struct")),
                 },
+                Some(Found::Sym(Sym::Const(i))) => match self.const_val(i)? {
+                    CVal::Rom(t, base) => Ok((Place { base, steps: Vec::new() }, t)),
+                    _ => err(e.pos, format!("'{n}' is not an array or struct")),
+                },
                 Some(_) => err(e.pos, format!("'{n}' is not an array or struct")),
             },
             ExprKind::Index(b, i) => {
@@ -1257,6 +1511,7 @@ impl<'a> Compiler<'a> {
                 p.steps.push(Step::Off(off));
                 Ok((p, ft))
             }
+            _ if is_lit(e) => err(e.pos, "an array or struct literal cannot be indexed or used as a value here"),
             _ => err(e.pos, "expression is not an array or struct"),
         }
     }
@@ -1278,6 +1533,9 @@ impl<'a> Compiler<'a> {
             },
             ExprKind::Index(..) | ExprKind::Field(..) => {
                 let (p, t) = self.place(e)?;
+                if p.base & 0x8000_0000 != 0 {
+                    return err(e.pos, "cannot assign to a constant table (it is in ROM)");
+                }
                 Ok(LV::Mem(p, t))
             }
             _ => err(e.pos, "cannot assign to this expression"),
@@ -1892,14 +2150,8 @@ impl<'a> Compiler<'a> {
             if aop.is_some() {
                 return err(pos, format!("compound assignment cannot be applied to type {}", self.tn(&ty)));
             }
-            let (src, st) = self.place(value).map_err(|_| Diag::new(value.pos, "expected an array or struct variable"))?;
-            self.expect_ty(&ty, &st, value.pos)?;
             let LV::Mem(dst, _) = lv else { unreachable!() };
-            let size = self.size_of(&ty);
-            self.gen_addr_full(&dst);
-            self.gen_addr_full(&src);
-            self.em().imm(op::MCOPY, size as i64);
-            return Ok(());
+            return self.store_agg(&dst, &ty, value, false);
         }
         let (rhs, rt) = self.check(value, Some(&ty))?;
         let rhs = match aop {
@@ -1988,14 +2240,14 @@ impl<'a> Compiler<'a> {
                                 self.em().ldl(slot);
                                 continue;
                             }
-                            self.em().imm(op::GADDR, stat as i64);
+                            self.push_base(stat);
                             self.em().ldl(*ix);
                             self.em().imm(op::BCHK, *len as i64);
                             self.em().imm(op::IDX, *size as i64);
                             self.cache_add(stat, *ix, *len, *size);
                             continue;
                         }
-                        self.em().imm(op::GADDR, stat as i64);
+                        self.push_base(stat);
                     } else {
                         self.add_const(off);
                         off = 0;
@@ -2007,7 +2259,7 @@ impl<'a> Compiler<'a> {
             }
         }
         if !have_ref {
-            self.em().imm(op::GADDR, stat as i64);
+            self.push_base(stat);
             return 0;
         }
         if off > 255 {
@@ -2015,6 +2267,15 @@ impl<'a> Compiler<'a> {
             return 0;
         }
         off
+    }
+
+    /// 静的なアドレスの ref を積む（bit31 が立っていれば ROM）
+    fn push_base(&mut self, stat: u32) {
+        if stat & 0x8000_0000 != 0 {
+            self.em().imm(op::PUSH_ROM, (stat & 0xFFFF) as i64);
+        } else {
+            self.em().imm(op::GADDR, stat as i64);
+        }
     }
 
     fn gen_addr_full(&mut self, p: &Place) {
@@ -2168,6 +2429,24 @@ impl<'a> Compiler<'a> {
         };
         fx.dirty[slot as usize] = true;
         self.gen(te);
+        self.em().imm(op::STL, slot as i64);
+        self.wrote_local(slot);
+        (TE::Local(slot), Some(slot))
+    }
+
+    /// スタックの一番上の値を一時ローカルに置く
+    fn spill_top(&mut self) -> (TE, Option<u8>) {
+        let fx = self.fx.as_mut().unwrap();
+        let slot = if fx.next >= 255 {
+            fx.temp_overflow = true;
+            254
+        } else {
+            let s = fx.next as u8;
+            fx.next += 1;
+            fx.max = fx.max.max(fx.next);
+            s
+        };
+        fx.dirty[slot as usize] = true;
         self.em().imm(op::STL, slot as i64);
         self.wrote_local(slot);
         (TE::Local(slot), Some(slot))

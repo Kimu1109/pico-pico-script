@@ -5,7 +5,7 @@ use crate::diag::{err, Diag, Pos, Res};
 use crate::lexer::{Kw, Tok, Token};
 
 pub fn parse(toks: Vec<Token>) -> Res<Vec<Decl>> {
-    let mut p = Parser { toks, i: 0, depth: 0 };
+    let mut p = Parser { toks, i: 0, depth: 0, no_struct: false };
     let mut decls = Vec::new();
     loop {
         p.skip_newlines();
@@ -22,6 +22,8 @@ struct Parser {
     i: usize,
     /// 式・ブロックの入れ子の深さ（コンパイラ自身のスタックを守る）
     depth: u32,
+    /// if・while・for・match の見出しの式の中（`NAME {` を構造体リテラルにしない）
+    no_struct: bool,
 }
 
 /// 入れ子の上限。これより深いソースはエラーにする。
@@ -292,7 +294,7 @@ impl Parser {
             Tok::Kw(Kw::If) => return self.if_stmt(),
             Tok::Kw(Kw::While) => {
                 self.next();
-                let cond = self.expr()?;
+                let cond = self.head_expr()?;
                 let body = self.block()?;
                 StmtKind::While { cond, body }
             }
@@ -307,7 +309,7 @@ impl Parser {
                     return self.unexpected("'in'");
                 }
                 self.next();
-                let start = self.expr()?;
+                let start = self.head_expr()?;
                 let inclusive = if self.eat_p("..") {
                     false
                 } else if self.eat_p("..=") {
@@ -315,13 +317,13 @@ impl Parser {
                 } else {
                     return self.unexpected("'..' or '..='");
                 };
-                let end = self.expr()?;
+                let end = self.head_expr()?;
                 let body = self.block()?;
                 StmtKind::For { var, var_pos, start, end, inclusive, body }
             }
             Tok::Kw(Kw::Match) => {
                 self.next();
-                let subject = self.expr()?;
+                let subject = self.head_expr()?;
                 self.skip_newlines();
                 self.expect_p("{")?;
                 let (mut arms, mut els) = (Vec::new(), None);
@@ -421,7 +423,7 @@ impl Parser {
 
     fn if_stmt(&mut self) -> Res<Stmt> {
         let pos = self.next().pos; // if
-        let cond = self.expr()?;
+        let cond = self.head_expr()?;
         let then = self.block()?;
         // `}` の次の行の else も受け付ける
         let mut j = 0;
@@ -448,6 +450,22 @@ impl Parser {
         self.enter()?;
         let e = self.binary(1);
         self.depth -= 1;
+        e
+    }
+
+    /// 括弧の中の式（構造体リテラルを書ける）
+    fn inner_expr(&mut self) -> Res<Expr> {
+        let saved = std::mem::replace(&mut self.no_struct, false);
+        let e = self.expr();
+        self.no_struct = saved;
+        e
+    }
+
+    /// 文の見出しの式（後ろに `{` が続くので、構造体リテラルは括弧に入れる）
+    fn head_expr(&mut self) -> Res<Expr> {
+        let saved = std::mem::replace(&mut self.no_struct, true);
+        let e = self.expr();
+        self.no_struct = saved;
         e
     }
 
@@ -533,7 +551,7 @@ impl Parser {
         loop {
             if self.is_p("[") {
                 let pos = self.next().pos;
-                let idx = self.expr()?;
+                let idx = self.inner_expr()?;
                 self.expect_p("]")?;
                 e = Expr { kind: ExprKind::Index(Box::new(e), Box::new(idx)), pos };
             } else if self.is_p(".") {
@@ -550,7 +568,7 @@ impl Parser {
                 let mut args = Vec::new();
                 if !self.eat_p(")") {
                     loop {
-                        args.push(self.expr()?);
+                        args.push(self.inner_expr()?);
                         if self.eat_p(")") {
                             break;
                         }
@@ -571,7 +589,7 @@ impl Parser {
         let pos = self.pos();
         let tok = self.peek().clone();
         if matches!(tok, Tok::Newline | Tok::Eof | Tok::P(_) | Tok::Kw(_))
-            && !matches!(tok, Tok::P("(") | Tok::Kw(Kw::True | Kw::False))
+            && !matches!(tok, Tok::P("(" | "[") | Tok::Kw(Kw::True | Kw::False))
         {
             return Err(Diag::new(pos, format!("expected an expression, found {}", describe(&tok))));
         }
@@ -582,11 +600,57 @@ impl Parser {
             Tok::Str(s) => ExprKind::Str(s),
             Tok::Kw(Kw::True) => ExprKind::Bool(true),
             Tok::Kw(Kw::False) => ExprKind::Bool(false),
+            Tok::Ident(s) if self.is_p("{") && !self.no_struct => {
+                // 構造体リテラル NAME { f: e, ... }（DESIGN.md §4.7）
+                self.next();
+                let saved = std::mem::replace(&mut self.no_struct, false);
+                let mut fields = Vec::new();
+                let r = (|| {
+                    loop {
+                        self.skip_newlines();
+                        if self.eat_p("}") {
+                            return Ok(());
+                        }
+                        let (f, fpos) = self.ident()?;
+                        self.expect_p(":")?;
+                        fields.push((f, fpos, self.expr()?));
+                        self.skip_newlines();
+                        if !self.eat_p(",") && !self.is_p("}") {
+                            return self.unexpected("',' or '}'");
+                        }
+                    }
+                })();
+                self.no_struct = saved;
+                r?;
+                ExprKind::StructLit(s, fields)
+            }
             Tok::Ident(s) => ExprKind::Ident(s),
             Tok::P("(") => {
-                let e = self.expr()?;
+                let e = self.inner_expr()?;
                 self.expect_p(")")?;
                 ExprKind::Paren(Box::new(e))
+            }
+            Tok::P("[") => {
+                // 配列リテラル [e1, e2, ...] / [e; N]
+                if self.is_p("]") {
+                    return err(pos, "an array literal needs at least one element");
+                }
+                let first = self.inner_expr()?;
+                if self.eat_p(";") {
+                    let n = self.inner_expr()?;
+                    self.expect_p("]")?;
+                    ExprKind::ArrayRep(Box::new(first), Box::new(n))
+                } else {
+                    let mut es = vec![first];
+                    while self.eat_p(",") {
+                        if self.is_p("]") {
+                            break;
+                        }
+                        es.push(self.inner_expr()?);
+                    }
+                    self.expect_p("]")?;
+                    ExprKind::ArrayLit(es)
+                }
             }
             _ => unreachable!(),
         };

@@ -1,0 +1,7 @@
+// ROM の表には丸ごとも代入できない
+// error: 6:5: cannot assign to constant 'T'
+const T: [i32; 2] = [1, 2]
+var g: [i32; 2]
+fn f() {
+    T = g
+}

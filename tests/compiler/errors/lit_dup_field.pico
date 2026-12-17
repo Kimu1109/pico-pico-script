@@ -1,0 +1,4 @@
+// 同じフィールドを 2 回書けない
+// error: 4:28: field 'x' is given more than once
+struct P { x: i32, y: i32 }
+var p: P = P { x: 1, y: 2, x: 3 }
