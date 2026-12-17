@@ -10,12 +10,18 @@ pub enum TypeExpr {
     Ref(Box<TypeExpr>, bool, Pos),
     /// &[T]・&mut [T]
     Slice(Box<TypeExpr>, bool, Pos),
+    /// fn(T, ...) -> R
+    Fn(Vec<TypeExpr>, Option<Box<TypeExpr>>, Pos),
 }
 
 impl TypeExpr {
     pub fn pos(&self) -> Pos {
         match self {
-            TypeExpr::Named(_, p) | TypeExpr::Array(_, _, p) | TypeExpr::Ref(_, _, p) | TypeExpr::Slice(_, _, p) => *p,
+            TypeExpr::Named(_, p)
+            | TypeExpr::Array(_, _, p)
+            | TypeExpr::Ref(_, _, p)
+            | TypeExpr::Slice(_, _, p)
+            | TypeExpr::Fn(_, _, p) => *p,
         }
     }
 }
@@ -91,6 +97,8 @@ pub enum ExprKind {
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Cast(Box<Expr>, TypeExpr),
     Call(String, Vec<Expr>),
+    /// 名前でない式の呼び出し（関数の値。`T[i](x)`・`f()(x)`）
+    CallV(Box<Expr>, Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
     Field(Box<Expr>, String),
     Paren(Box<Expr>),

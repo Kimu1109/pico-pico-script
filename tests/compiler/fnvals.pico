@@ -1,0 +1,22 @@
+// P8（DESIGN.md §4.7）の関数の値のコード
+fn idle(ev: u8) { }
+fn run(ev: u8) { st = 0 }
+const HANDLERS: [fn(u8); 2] = [idle, run]      // ROM の表（u16 の関数番号：01 00 02 00。0 は __init）
+var st: i32
+var on_tick: fn(u8) = idle                     // グローバルのセル：PUSH_1; STG
+struct S { k: u8, f: fn(i32, i32) -> i32 }
+var s: S                                       // フィールドは 2 バイト（オフセット 2、LD16_U）
+
+fn add(a: i32, b: i32) -> i32 { return a + b }
+fn sum(v: &[u8]) -> i32 { return v.len }
+fn get() -> fn(u8) { return on_tick }
+
+export fn step(ev: u8) -> i32 {
+    HANDLERS[st](ev)                           // 引数、関数の値の順に積む：…; LD16_U 0; CALLI 1, 0
+    on_tick(ev)                                // LDL0; LDG; CALLI 1, 0
+    get()(ev)                                  // LDL0; CALL; CALLI 1, 0
+    if on_tick == idle { on_tick = run }       // 比較は整数と同じ
+    s.f = add
+    var g: fn(&[u8]) -> i32 = sum
+    return s.f(1, 2) + g(&[1, 2, 3])           // スライスは 2 セル：CALLI 2, 1
+}

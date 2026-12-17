@@ -1,0 +1,6 @@
+// 関数の値に順序はない
+// error: 5:10: operator '<' cannot be applied to type fn()
+fn f() { }
+export fn main() {
+    if f < f { }
+}

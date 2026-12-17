@@ -1,0 +1,27 @@
+// 標準のネイティブ関数（DESIGN.md §4.7、std/std.pico）。posix と NuttX のポートが実装する
+// with: ../../std/std.pico
+// expect: -5
+// expect: 4000000000
+// expect: hello
+// expect: 1
+
+fn spin(n: i32) -> i32 {
+    var s = 0
+    for i in 0..n { s += i }
+    return s
+}
+
+export fn main() {
+    print_i32(-5)
+    print_u32(4000000000)
+    print_str("hello")
+    // millis は減らない（ラップしても差は u32 の引き算で求まる）。値そのものは実行ごとに違うので出さない
+    var t0 = millis()
+    var s = spin(1000)
+    var dt = millis() - t0
+    if dt < 60000 && s == 499500 {
+        print_i32(1)
+    } else {
+        print_i32(0)
+    }
+}

@@ -273,6 +273,15 @@ impl Parser {
             self.expect_p("]")?;
             return Ok(TypeExpr::Array(Box::new(elem), Box::new(n), pos));
         }
+        if self.is_kw(Kw::Fn) {
+            // fn(T, ...) -> R
+            let pos = self.next().pos;
+            self.expect_p("(")?;
+            self.enter()?;
+            let r = self.fn_type_rest(pos);
+            self.depth -= 1;
+            return r;
+        }
         match self.peek().clone() {
             Tok::Ident(s) => {
                 let pos = self.next().pos;
@@ -607,6 +616,24 @@ impl Parser {
         Ok(Expr { kind: ExprKind::Unary(op, Box::new(e)), pos })
     }
 
+    fn fn_type_rest(&mut self, pos: Pos) -> Res<TypeExpr> {
+        let mut params = Vec::new();
+        if !self.eat_p(")") {
+            loop {
+                params.push(self.ty()?);
+                if self.eat_p(")") {
+                    break;
+                }
+                self.expect_p(",")?;
+                if self.eat_p(")") {
+                    break;
+                }
+            }
+        }
+        let ret = if self.eat_p("->") { Some(Box::new(self.ty()?)) } else { None };
+        Ok(TypeExpr::Fn(params, ret, pos))
+    }
+
     fn postfix(&mut self) -> Res<Expr> {
         let mut e = self.primary()?;
         loop {
@@ -620,11 +647,6 @@ impl Parser {
                 let (f, _) = self.ident()?;
                 e = Expr { kind: ExprKind::Field(Box::new(e), f), pos };
             } else if self.is_p("(") {
-                let pos = self.pos();
-                let ExprKind::Ident(name) = &e.kind else {
-                    return err(pos, "only a function name can be called");
-                };
-                let name = name.clone();
                 self.next();
                 let mut args = Vec::new();
                 if !self.eat_p(")") {
@@ -639,7 +661,11 @@ impl Parser {
                         }
                     }
                 }
-                e = Expr { kind: ExprKind::Call(name, args), pos: e.pos };
+                let pos = e.pos;
+                e = match e.kind {
+                    ExprKind::Ident(name) => Expr { kind: ExprKind::Call(name, args), pos },
+                    _ => Expr { kind: ExprKind::CallV(Box::new(e), args), pos },
+                };
             } else {
                 return Ok(e);
             }

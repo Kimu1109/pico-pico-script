@@ -1,0 +1,6 @@
+// 関数の値の呼び出しでも引数の数を確かめる
+// error: 5:5: this function takes 1 argument(s) but 2 were given
+var g: fn(i32)
+export fn main() {
+    g(1, 2)
+}

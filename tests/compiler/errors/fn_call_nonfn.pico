@@ -1,0 +1,6 @@
+// 関数でも関数の値でもない式は呼べない
+// error: 5:6: only a function or a function value can be called, found i32
+var a: [i32; 2]
+export fn main() {
+    a[0](1)
+}

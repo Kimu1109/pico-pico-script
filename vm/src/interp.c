@@ -8,7 +8,7 @@
  * - 各命令はオペランドを ip からの相対位置で読み、最後に ip を進める。
  *   こうしておくと、トラップ時の命令の先頭は常に ip - 1 になる。
  * - 検証済みのコードを前提に、ローカル番号・ジャンプ先・スタックの深さは実行時に検査しない。
- *   実行時に検査するのは ref の範囲・除算の0・BCHK・CALL 時のスタック残量・アリーナ残量だけ。
+ *   実行時に検査するのは ref の範囲・除算の0・BCHK・CALL 時のスタック残量・CALLI の関数の番号と型・アリーナ残量だけ。
  * - 整数演算はすべて uint32_t で行い、符号付きの意味は明示的に組み立てる（未定義動作を書かない）。
  */
 #include <string.h>
@@ -174,6 +174,8 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret)
     uint32_t nf = 1u; /* ホストのフレーム（pps_call が積んだ） */
     uint32_t cur = func;
     uint32_t a = 0u;
+    uint32_t callee;
+    const uint8_t *g;
     int has_ret = 0;
     pps_status st;
 #ifdef PPS_STEP_LIMIT
@@ -425,9 +427,23 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret)
             a = *--sp;
             ip = end + pps_s16(pps_rd16(a < n ? ip + 3u + 2u * a : ip + 1));
         } NEXT;
+        CASE(CALLI) {
+            /* 関数の値：番号は実行時の値なので、範囲と型（引数・戻り値の数）をここで確かめる */
+            a = *--sp;
+            if (a == 0u || a >= vm->n_funcs) {
+                TRAP(PPS_E_BOUNDS);
+            }
+            callee = a;
+            g = pps_func_entry(vm, callee);
+            if (g[4] != ip[0] || g[7] != ip[1]) {
+                TRAP(PPS_E_BOUNDS);
+            }
+            goto do_call; /* CALL と同じくオペランドは 2 バイト */
+        }
         CASE(CALL) {
-            uint32_t callee = pps_rd16(ip);
-            const uint8_t *g = pps_func_entry(vm, callee);
+            callee = pps_rd16(ip);
+            g = pps_func_entry(vm, callee);
+        do_call: {
             uint32_t used = (uint32_t)(sp - stack);
             uint32_t extra = (uint32_t)g[5] - g[4]; /* 引数以外のローカル */
             if (nf >= vm->cfg.max_frames ||
@@ -443,7 +459,7 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret)
             }
             cur = callee;
             ip = code + pps_rd32(g);
-        } NEXT;
+        } } NEXT;
         CASE(CALLN) {
             const uint8_t *ne = vm->ntab + (uint32_t)ip[0] * PPS_ENTRY_SIZE;
             uint32_t r = 0u;

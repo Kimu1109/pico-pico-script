@@ -1,0 +1,6 @@
+// 関数の値に算術はできない
+// error: 5:15: operator '+' cannot be applied to type fn()
+fn f() { }
+export fn main() {
+    var g = f + f
+}

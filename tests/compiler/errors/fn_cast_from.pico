@@ -1,0 +1,6 @@
+// 関数の値を整数にはできない
+// error: 5:14: cannot cast fn() to i32
+fn f() { }
+export fn main() -> i32 {
+    return f as i32
+}

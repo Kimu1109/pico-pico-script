@@ -1,0 +1,6 @@
+// match は関数の値に使えない
+// error: 5:11: match needs an integer, bool or enum value, found fn()
+fn f() { }
+export fn main() {
+    match f { else => { } }
+}

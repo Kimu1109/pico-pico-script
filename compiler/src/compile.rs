@@ -122,6 +122,8 @@ struct FuncInfo {
     decl: usize,
     params: Vec<Ty>,
     ret: Option<Ty>,
+    /// 引数・戻り値の型を解決したか（0 まだ、1 解決中、2 済み。関数の値が const の中で先に要ることがある）
+    sig: u8,
 }
 
 /// 型付きの式。定数部分は畳み込み済み。
@@ -143,6 +145,8 @@ enum TE {
     Cast(Box<TE>, Ty, Ty),
     Call(u16, Vec<TE>),
     CallN(u8, Vec<TE>, Option<Ty>),
+    /// 関数の値の呼び出し（CALLI n_args, n_ret）
+    CallI(Box<TE>, Vec<TE>, u8, bool),
     /// min（false）・max（true）
     MinMax(bool, Box<TE>, Box<TE>, Ty),
     Abs(Box<TE>, Ty),
@@ -351,7 +355,7 @@ impl<'a> Compiler<'a> {
                     Sym::Extern(self.externs.len() - 1)
                 }
                 DeclKind::Fn { .. } => {
-                    self.funcs.push(FuncInfo { decl: i, params: Vec::new(), ret: None });
+                    self.funcs.push(FuncInfo { decl: i, params: Vec::new(), ret: None, sig: 0 });
                     Sym::Func(self.funcs.len() - 1)
                 }
             };
@@ -380,7 +384,8 @@ impl<'a> Compiler<'a> {
             for p in params {
                 let t = self.resolve_ty(&p.ty)?;
                 let ok = match &t {
-                    Ty::Slice(el, _) => el.is_scalar(),
+                    Ty::Slice(el, _) => el.is_scalar() && !matches!(**el, Ty::Fn(..)),
+                    Ty::Fn(..) => false,
                     t => t.is_scalar() || *t == Ty::Str,
                 };
                 if !ok {
@@ -396,26 +401,14 @@ impl<'a> Compiler<'a> {
             if let (Some(Ty::Ref(..)), Some(rt)) = (&r, ret) {
                 return err(rt.pos(), "a native function cannot return a reference");
             }
+            if let (Some(Ty::Fn(..)), Some(rt)) = (&r, ret) {
+                return err(rt.pos(), "a native function cannot return a function value");
+            }
             self.externs[i].params = ps;
             self.externs[i].ret = r;
         }
         for i in 0..self.funcs.len() {
-            let d = &decls[self.funcs[i].decl];
-            let DeclKind::Fn { params, ret, .. } = &d.kind else { unreachable!() };
-            let mut ps = Vec::new();
-            for p in params {
-                let t = self.resolve_ty(&p.ty)?;
-                if !t.is_value() {
-                    return err(p.ty.pos(), self.not_local_msg(&t, "parameter"));
-                }
-                ps.push(t);
-            }
-            if ps.iter().map(Ty::cells).sum::<u32>() > 255 {
-                return err(d.pos, "too many parameters (max 255)");
-            }
-            let r = self.ret_ty(ret)?;
-            self.funcs[i].params = ps;
-            self.funcs[i].ret = r;
+            self.func_sig(i)?;
         }
 
         // 4. グローバルの配置：スカラーはセル 0 から宣言順、集約型はその後ろに 4 バイト境界で
@@ -644,6 +637,13 @@ impl<'a> Compiler<'a> {
             Ty::Enum(i, _) => self.decls[self.enums[*i].decl].name.clone(),
             Ty::Ref(t, m) => format!("&{}{}", if *m { "mut " } else { "" }, self.tn(t)),
             Ty::Slice(t, m) => format!("&{}[{}]", if *m { "mut " } else { "" }, self.tn(t)),
+            Ty::Fn(ps, r) => {
+                let ps: Vec<String> = ps.iter().map(|p| self.tn(p)).collect();
+                match r {
+                    Some(r) => format!("fn({}) -> {}", ps.join(", "), self.tn(r)),
+                    None => format!("fn({})", ps.join(", ")),
+                }
+            }
         }
     }
 
@@ -729,6 +729,24 @@ impl<'a> Compiler<'a> {
                 }
                 Ok(Ty::Slice(Box::new(t), *m))
             }
+            TypeExpr::Fn(params, ret, _) => {
+                let mut ps = Vec::new();
+                for p in params {
+                    let t = self.resolve_ty(p)?;
+                    if !t.is_value() {
+                        return err(p.pos(), self.not_local_msg(&t, "parameter"));
+                    }
+                    ps.push(t);
+                }
+                if ps.iter().map(Ty::cells).sum::<u32>() > 255 {
+                    return err(t.pos(), "too many parameters (max 255)");
+                }
+                let r = match ret {
+                    Some(r) => self.ret_ty(&Some((**r).clone()))?.map(Box::new),
+                    None => None,
+                };
+                Ok(Ty::Fn(ps, r))
+            }
             TypeExpr::Array(elem, n, pos) => {
                 let et = self.resolve_ty(elem)?;
                 if et == Ty::Str {
@@ -748,6 +766,34 @@ impl<'a> Compiler<'a> {
                 Ok(Ty::Arr(Box::new(et), len as u32))
             }
         }
+    }
+
+    /// 関数の引数・戻り値の型（初めて要ったときに解決する）
+    fn func_sig(&mut self, i: usize) -> Res<()> {
+        let d = &self.decls[self.funcs[i].decl];
+        match self.funcs[i].sig {
+            2 => return Ok(()),
+            1 => return err(d.pos, format!("the type of function '{}' depends on itself", d.name)),
+            _ => {}
+        }
+        self.funcs[i].sig = 1;
+        let DeclKind::Fn { params, ret, .. } = &d.kind else { unreachable!() };
+        let mut ps = Vec::new();
+        for p in params {
+            let t = self.resolve_ty(&p.ty)?;
+            if !t.is_value() {
+                return err(p.ty.pos(), self.not_local_msg(&t, "parameter"));
+            }
+            ps.push(t);
+        }
+        if ps.iter().map(Ty::cells).sum::<u32>() > 255 {
+            return err(d.pos, "too many parameters (max 255)");
+        }
+        let r = self.ret_ty(ret)?;
+        self.funcs[i].params = ps;
+        self.funcs[i].ret = r;
+        self.funcs[i].sig = 2;
+        Ok(())
     }
 
     fn size_of(&self, t: &Ty) -> u32 {
@@ -1108,7 +1154,7 @@ impl<'a> Compiler<'a> {
             while let ExprKind::Paren(x) = &v.kind {
                 v = x;
             }
-            if matches!(v.kind, ExprKind::Ident(_) | ExprKind::Call(..)) && self.ref_place(v)?.is_some() {
+            if matches!(v.kind, ExprKind::Ident(_) | ExprKind::Call(..) | ExprKind::CallV(..)) && self.ref_place(v)?.is_some() {
                 return err(value.pos, "to copy what a reference points to, write '*' before it");
             }
             // 丸ごとのコピー（読み出し元は ROM の表でもよい）
@@ -1328,7 +1374,15 @@ impl<'a> Compiler<'a> {
                         Some(t) => Ok((TE::Global(i), t.clone())),
                     },
                     Sym::Struct(_) | Sym::Enum(_) => err(e.pos, format!("'{n}' is a type, not a value")),
-                    Sym::Extern(_) | Sym::Func(_) => err(e.pos, format!("'{n}' is a function; call it with ()")),
+                    Sym::Func(i) => {
+                        // 関数の値（関数番号の定数。DESIGN.md §4.7）
+                        self.func_sig(i)?;
+                        let f = &self.funcs[i];
+                        Ok((TE::Const((i + 1) as u32), Ty::Fn(f.params.clone(), f.ret.clone().map(Box::new))))
+                    }
+                    Sym::Extern(_) => {
+                        err(e.pos, format!("native function '{n}' cannot be used as a value (call it with ())"))
+                    }
                 },
             },
             ExprKind::Unary(o, x) => {
@@ -1402,7 +1456,7 @@ impl<'a> Compiler<'a> {
             }
             ExprKind::Cast(x, t) => {
                 let to = self.resolve_ty(t)?;
-                if !to.is_scalar() {
+                if !to.is_scalar() || matches!(to, Ty::Fn(..)) {
                     return err(t.pos(), format!("cannot cast to type {}", self.tn(&to)));
                 }
                 if to.repr().is_int() && self.is_untyped(x)? {
@@ -1415,6 +1469,9 @@ impl<'a> Compiler<'a> {
                 let (tx, from) = self.check(x, None)?;
                 if from == to {
                     return Ok((tx, to));
+                }
+                if matches!(from, Ty::Fn(..)) {
+                    return err(e.pos, format!("cannot cast {} to {}", self.tn(&from), self.tn(&to)));
                 }
                 // enum は整数とだけ相互に変換できる（中身の整数型どうしの変換になる）
                 if matches!(from, Ty::Enum(..)) || matches!(to, Ty::Enum(..)) {
@@ -1444,6 +1501,13 @@ impl<'a> Compiler<'a> {
                 match r {
                     Some(t) => Ok((te, t)),
                     None => err(e.pos, format!("function '{n}' does not return a value")),
+                }
+            }
+            ExprKind::CallV(f, args) => {
+                let (te, r) = self.call_value(f, args, e.pos)?;
+                match r {
+                    Some(t) => Ok((te, t)),
+                    None => err(e.pos, "this function does not return a value"),
                 }
             }
             ExprKind::ArrayLit(_) | ExprKind::ArrayRep(..) | ExprKind::StructLit(..) => err(
@@ -1593,7 +1657,7 @@ impl<'a> Compiler<'a> {
                 },
                 _ => None,
             }),
-            ExprKind::Call(..) => {
+            ExprKind::Call(..) | ExprKind::CallV(..) => {
                 let (te, t) = self.check(e, None)?;
                 match t {
                     Ty::Ref(t, m) => Ok(Some((Place::dyn_(te, !m), *t))),
@@ -1663,7 +1727,19 @@ impl<'a> Compiler<'a> {
             return err(pos, "function calls are not allowed in constant expressions");
         }
         let (params, ret, target) = match self.lookup(n) {
-            Some(Found::Sym(Sym::Func(i))) => (self.funcs[i].params.clone(), self.funcs[i].ret.clone(), Ok(i)),
+            Some(Found::Local(_, Ty::Fn(..))) => {
+                return self.call_value(&Expr { kind: ExprKind::Ident(n.to_string()), pos }, args, pos);
+            }
+            Some(Found::Sym(Sym::Global(i))) if matches!(self.globals[i].ty, Some(Ty::Fn(..))) => {
+                return self.call_value(&Expr { kind: ExprKind::Ident(n.to_string()), pos }, args, pos);
+            }
+            Some(Found::Sym(Sym::Const(i))) if matches!(self.const_val(i)?, CVal::Typed(Ty::Fn(..), _)) => {
+                return self.call_value(&Expr { kind: ExprKind::Ident(n.to_string()), pos }, args, pos);
+            }
+            Some(Found::Sym(Sym::Func(i))) => {
+                self.func_sig(i)?;
+                (self.funcs[i].params.clone(), self.funcs[i].ret.clone(), Ok(i))
+            }
             Some(Found::Sym(Sym::Extern(i))) => (self.externs[i].params.clone(), self.externs[i].ret.clone(), Err(i)),
             None => return err(pos, format!("unknown function '{n}'")),
             Some(_) => return err(pos, format!("'{n}' is not a function")),
@@ -1686,6 +1762,34 @@ impl<'a> Compiler<'a> {
                 (TE::CallN(id, tes, ret.clone()), ret)
             }
         })
+    }
+
+    /// 関数の値の呼び出し（引数を積んでから関数の値を積み、CALLI。DESIGN.md §4.7）
+    fn call_value(&mut self, f: &Expr, args: &[Expr], pos: Pos) -> Res<(TE, Option<Ty>)> {
+        if self.const_ctx {
+            return err(pos, "function calls are not allowed in constant expressions");
+        }
+        let (tf, t) = self.check(f, None)?;
+        let Ty::Fn(params, ret) = t else {
+            return match &f.kind {
+                ExprKind::Ident(n) => err(pos, format!("'{n}' is not a function")),
+                _ => err(pos, format!("only a function or a function value can be called, found {}", self.tn(&t))),
+            };
+        };
+        if args.len() != params.len() {
+            return err(
+                pos,
+                format!("this function takes {} argument(s) but {} were given", params.len(), args.len()),
+            );
+        }
+        let mut tes = Vec::new();
+        for (a, p) in args.iter().zip(&params) {
+            let (te, t) = self.check(a, Some(p))?;
+            tes.push(self.conv(p, te, &t, a.pos)?);
+        }
+        let n = params.iter().map(Ty::cells).sum::<u32>() as u8;
+        let ret = ret.map(|r| *r);
+        Ok((TE::CallI(Box::new(tf), tes, n, ret.is_some()), ret))
     }
 
     /// 同じ型になる 2 つの式を検査する（型の付いていない定数は相手の型にする）
@@ -2181,10 +2285,11 @@ impl<'a> Compiler<'a> {
             }
             StmtKind::Assign { target, op: aop, value } => self.assign(target, *aop, value, s.pos)?,
             StmtKind::Expr(e) => {
-                let ExprKind::Call(n, args) = &e.kind else {
-                    return err(e.pos, "this expression cannot be used as a statement (only calls can)");
+                let (te, r) = match &e.kind {
+                    ExprKind::Call(n, args) => self.call(n, args, e.pos, None)?,
+                    ExprKind::CallV(f, args) => self.call_value(f, args, e.pos)?,
+                    _ => return err(e.pos, "this expression cannot be used as a statement (only calls can)"),
                 };
-                let (te, r) = self.call(n, args, e.pos, None)?;
                 self.gen(&te);
                 if r.is_some() {
                     self.em().op(op::DROP);
@@ -2712,6 +2817,13 @@ impl<'a> Compiler<'a> {
                     self.gen(a);
                 }
                 self.em().imm(op::CALL, *f as i64);
+            }
+            TE::CallI(f, args, n, ret) => {
+                for a in args {
+                    self.gen(a);
+                }
+                self.gen(f);
+                self.em().u8u8(op::CALLI, *n, *ret as u8);
             }
             TE::CallN(id, args, ret) => {
                 for a in args {

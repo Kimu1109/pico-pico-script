@@ -1,6 +1,6 @@
 /*
- * natives.c — print_i32 / print_u32 / print_str / check / test_add（DESIGN.md §8）
- *              test_add（戻り値のあるネイティブ呼び出しのテスト用）
+ * natives.c — 標準のネイティブ関数 print_i32 / print_u32 / print_str / millis（DESIGN.md §4.7、std/std.pico）と
+ *              テスト用の check / test_add（戻り値のあるネイティブ呼び出しのテスト用）
  *
  * ポート側なので stdio を使ってよい（VM 本体では禁止）。
  *
@@ -8,8 +8,11 @@
  * バインドした表（tests/bind/）も結合する。各表が name_hash 順に並んでいることを確かめてから
  * 1つの表にまとめて並べ替え、natives_sorted = 1 で使う（DESIGN.md §6.1）。
  */
+#define _POSIX_C_SOURCE 199309L /* clock_gettime */
+
 #include <inttypes.h>
 #include <stdio.h>
+#include <time.h>
 
 #include "natives.h"
 #include "pps_bind.h"
@@ -48,6 +51,26 @@ static pps_status n_print_str(pps_vm *vm, const uint32_t *args, uint32_t *ret)
     return PPS_OK;
 }
 
+/* 単調時計のミリ秒（u32 でラップする） */
+static uint32_t now_ms(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0u;
+    }
+    return (uint32_t)((uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u);
+}
+
+static uint32_t start_ms; /* pps_posix_natives の呼び出し時（起動時）の now_ms */
+
+static pps_status n_millis(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    (void)vm;
+    (void)args;
+    *ret = now_ms() - start_ms;
+    return PPS_OK;
+}
+
 static pps_status n_check(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
@@ -77,6 +100,7 @@ static const struct {
     { "print_i32", 1, 0, { PPS_T_VOID, PPS_T_I32 },           n_print_i32 },
     { "print_u32", 1, 0, { PPS_T_VOID, PPS_T_U32 },           n_print_u32 },
     { "print_str", 1, 0, { PPS_T_VOID, PPS_T_STR },           n_print_str },
+    { "millis",    0, 1, { PPS_T_U32 },                       n_millis    },
     { "check",     1, 0, { PPS_T_VOID, PPS_T_BOOL },          n_check     },
     { "test_add",  2, 1, { PPS_T_I32, PPS_T_I32, PPS_T_I32 }, n_test_add  },
 };
@@ -121,6 +145,7 @@ const pps_native_def *pps_posix_natives(uint16_t *n)
 {
     size_t i, j;
     n_merged = 0;
+    start_ms = now_ms();
     for (i = 0; i < N_BASE; i++) {
         pps_native_def d;
         d.name = base[i].name;

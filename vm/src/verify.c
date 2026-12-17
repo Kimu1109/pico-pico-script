@@ -121,6 +121,8 @@ static int operand_ok(const pps_vm *vm, const uint8_t *f, const uint8_t *p)
         return pps_rd16(p + 1) < vm->n_funcs;
     case PPS_OP_CALLN:
         return p[1] < vm->n_mod_natives;
+    case PPS_OP_CALLI:
+        return p[2] <= 1u;
     case PPS_OP_PUSH_ROM:
         return pps_rd16(p + 1) < vm->rom_size;
     default:
@@ -235,6 +237,9 @@ static pps_status verify_func(const pps_vm *vm, const uint8_t *f)
                 const uint8_t *ne = vm->ntab + (uint32_t)c[pc + 1u] * PPS_ENTRY_SIZE;
                 pops = ne[4];
                 pushes = ne[5];
+            } else if (op == PPS_OP_CALLI) {
+                pops = (uint32_t)c[pc + 1u] + 1u;
+                pushes = c[pc + 2u];
             } else {
                 pops = OI_POPS(pps_opinfo[op]);
                 pushes = OI_PUSHES(pps_opinfo[op]);

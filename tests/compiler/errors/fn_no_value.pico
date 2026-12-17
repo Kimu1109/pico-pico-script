@@ -1,0 +1,6 @@
+// 戻り値のない関数の値は式に使えない
+// error: 5:12: function 'g' does not return a value
+var g: fn()
+export fn main() -> i32 {
+    return g()
+}

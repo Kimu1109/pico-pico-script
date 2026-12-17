@@ -15,7 +15,7 @@ pub enum Opnd {
     Imm(i64),
     Label(usize),
     IncL(u8, i8),
-    /// LDF32 idx, off
+    /// LDF32 idx, off・CALLI n_args, n_ret（u8 が 2 つ）
     LocalOff(u8, u8),
 }
 
@@ -116,6 +116,11 @@ impl Emitter {
 
     pub fn imm(&mut self, o: u8, v: i64) {
         self.push(o, Opnd::Imm(v));
+    }
+
+    /// オペランドが 2 つの u8 の命令（CALLI n_args, n_ret）
+    pub fn u8u8(&mut self, o: u8, a: u8, b: u8) {
+        self.push(o, Opnd::LocalOff(a, b));
     }
 
     /// JMP / JZ / JNZ / BR_*（符号化のときに届けば短い版にする）

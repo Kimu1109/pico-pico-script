@@ -91,6 +91,16 @@ void host_print_str(const char *s)
     out("\n", 1);
 }
 
+uint32_t host_millis(void)
+{
+    /* CLOCK_MONOTONIC は起動からの時間。ミリ秒にして u32 でラップする */
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0u;
+    }
+    return (uint32_t)((uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u);
+}
+
 int32_t host_test_add(int32_t a, int32_t b)
 {
     /* 符号付きのオーバーフローを避けて、ラップする加算にする */

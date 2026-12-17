@@ -1,0 +1,6 @@
+// 関数の値と整数は比べられない
+// error: 5:10: mismatched types in '==': fn() and i32
+fn f() { }
+export fn main() {
+    if f == 0 { }
+}

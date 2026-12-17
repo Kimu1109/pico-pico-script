@@ -1,0 +1,78 @@
+; 0x4C CALLI n_args, n_ret：( args f -- ret? )。f は関数の番号（関数の値）
+; f が 0（__init）・範囲外・関数表の n_args / n_ret と違えば BOUNDS。TRUSTED でも検査する
+; 関数：0 = __init, 1 = add, 2 = hello, 3 = main, 4 以降は各トラップのケース
+.native print_i32 1 0
+
+.func add 2 2 1
+    LDL0
+    LDL1
+    ADD
+    RET1
+
+.func hello 0 0 0
+    PUSH_I8 7
+    CALLN print_i32
+    RET
+
+.func main 0 0 0 export
+    PUSH_I8 40
+    PUSH_I8 2
+    PUSH_1              ; f = 1（add）
+    CALLI 2, 1
+    CALLN print_i32
+    PUSH_I8 2           ; f = 2（hello）
+    CALLI 0, 0
+    RET
+
+.func zero 0 0 0 export
+    PUSH_0
+at_zero:
+    CALLI 0, 0
+    RET
+
+.func range 0 0 0 export
+    PUSH_I8 100
+at_range:
+    CALLI 0, 0
+    RET
+
+.func huge 0 0 0 export
+    PUSH_I8 -1          ; 0xFFFFFFFF
+at_huge:
+    CALLI 0, 0
+    RET
+
+.func args 0 0 0 export
+    PUSH_1
+    PUSH_1              ; add は引数 2 つ
+at_args:
+    CALLI 1, 1
+    DROP
+    RET
+
+.func ret 0 0 0 export
+    PUSH_1
+    PUSH_1
+    PUSH_1
+at_ret:
+    CALLI 2, 0          ; add は値を返す
+    RET
+
+; entry: main
+; expect: 42
+; expect: 7
+; entry: zero
+; trap: BOUNDS
+; trap-at: at_zero
+; entry: range
+; trap: BOUNDS
+; trap-at: at_range
+; entry: huge
+; trap: BOUNDS
+; trap-at: at_huge
+; entry: args
+; trap: BOUNDS
+; trap-at: at_args
+; entry: ret
+; trap: BOUNDS
+; trap-at: at_ret

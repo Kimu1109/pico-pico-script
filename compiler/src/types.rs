@@ -26,7 +26,11 @@ pub enum Ty {
     Ref(Box<Ty>, bool),
     /// スライス &[T]・&mut [T]（ref と要素数の 2 セル）
     Slice(Box<Ty>, bool),
+    /// 関数の値 fn(T...) -> R（関数番号。メモリ上は u16。DESIGN.md §4.7）
+    Fn(Vec<Ty>, Option<Box<Ty>>),
 }
+
+static FN_REPR: Ty = Ty::U16;
 
 impl Ty {
     pub fn from_name(s: &str) -> Option<Ty> {
@@ -68,6 +72,7 @@ impl Ty {
     pub fn repr(&self) -> &Ty {
         match self {
             Ty::Enum(_, r) => r,
+            Ty::Fn(..) => &FN_REPR,
             t => t,
         }
     }
@@ -80,9 +85,9 @@ impl Ty {
         matches!(self, Ty::I8 | Ty::I16 | Ty::I32)
     }
 
-    /// 値としてスタックに積める型（bool・整数・f32）
+    /// 値としてスタックに積める 1 セルの型（bool・整数・f32・enum・関数の値）
     pub fn is_scalar(&self) -> bool {
-        self.is_int() || matches!(self, Ty::Bool | Ty::F32 | Ty::Enum(..))
+        self.is_int() || matches!(self, Ty::Bool | Ty::F32 | Ty::Enum(..) | Ty::Fn(..))
     }
 
     /// 引数・ローカル・戻り値・スカラーのグローバルに置ける型（スカラー・参照・スライス）

@@ -46,7 +46,7 @@ pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
             Operand::Int(v) if matches!(ins.info.code, op::LDL | op::STL | op::TEEL) && v >= f.n_locals as i64 => {
                 return Err(format!("{pc:#06x}: local {v} out of range (n_locals = {})", f.n_locals));
             }
-            Operand::IncL(i, _) | Operand::LocalOff(i, _) if i >= f.n_locals => {
+            Operand::IncL(i, _) | Operand::LocalOff(i, _) if i >= f.n_locals && ins.info.code != op::CALLI => {
                 return Err(format!("{pc:#06x}: local {i} out of range (n_locals = {})", f.n_locals));
             }
             _ => {}
@@ -83,6 +83,13 @@ pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
                 let Operand::Int(k) = ins.operand else { unreachable!() };
                 let n = m.natives.get(k as usize).ok_or_else(|| format!("{pc:#06x}: CALLN {k}: no such native"))?;
                 (n.n_args as i32, n.n_ret as i32)
+            }
+            op::CALLI => {
+                let Operand::LocalOff(n, r) = ins.operand else { unreachable!() };
+                if r > 1 {
+                    return Err(format!("{pc:#06x}: CALLI n_ret {r} > 1"));
+                }
+                (n as i32 + 1, r as i32)
             }
             _ => (ins.info.pops as i32, ins.info.pushes as i32),
         };

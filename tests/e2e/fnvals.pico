@@ -1,0 +1,82 @@
+// P8（DESIGN.md §4.7）：関数の値と CALLI
+// expect: 42
+// expect: 8
+// expect: 15
+// expect: 1
+// expect: 0
+// expect: 11
+// expect: 21
+// expect: 1
+// expect: 30
+// expect: 6
+// expect: 2
+// expect: 7
+// expect: 1
+// expect: 3
+
+extern fn print_i32(v: i32)
+
+fn bi(x: bool) -> i32 {
+    if x { return 1 }
+    return 0
+}
+
+fn add(a: i32, b: i32) -> i32 { return a + b }
+fn sub(a: i32, b: i32) -> i32 { return a - b }
+fn mul(a: i32, b: i32) -> i32 { return a * b }
+
+const OPS: [fn(i32, i32) -> i32; 3] = [add, sub, mul]   // ROM の表
+const DEFAULT_OP = add                                     // 型は fn(i32, i32) -> i32
+
+var st: i32
+fn idle(ev: u8) { }
+fn run(ev: u8) { st = st + ev as i32 }
+var on_tick: fn(u8) = idle
+
+struct Btn {
+    pin: u8,
+    on_press: fn(i32) -> i32,
+}
+fn twice(x: i32) -> i32 { return x * 2 }
+fn inc(x: i32) -> i32 { return x + 1 }
+var btns: [Btn; 2] = [Btn { pin: 1, on_press: twice }, Btn { pin: 2, on_press: inc }]
+var table: [fn(i32) -> i32; 4]                             // 0 で始まる
+
+fn apply(f: fn(i32, i32) -> i32, a: i32, b: i32) -> i32 { return f(a, b) }
+fn pick(i: i32) -> fn(i32, i32) -> i32 { return OPS[i] }
+
+fn sum(s: &[i32]) -> i32 {
+    var t = 0
+    for i in 0..s.len { t += s[i] }
+    return t
+}
+var arr: [i32; 3] = [1, 2, 3]
+
+export fn main() {
+    print_i32(apply(add, 40, 2))                   // 42：引数の関数の値
+    print_i32(OPS[1](10, 2))                       // 8：ROM の表の要素を呼ぶ
+    print_i32(pick(2)(3, 5))                       // 15：戻り値をそのまま呼ぶ
+    print_i32(bi(DEFAULT_OP == add))          // 1
+    print_i32(bi(DEFAULT_OP != add))          // 0
+    on_tick(5)
+    on_tick = run
+    on_tick(5)
+    on_tick(6)
+    print_i32(st)                                  // 11：グローバルの関数の値
+    var f = btns[0].on_press                       // ローカル（型は推論）
+    print_i32(f(10) + btns[1].on_press(0))         // 21：構造体のフィールド
+    print_i32(bi(table[2] == table[3]))       // 1：どちらも 0
+    table[2] = twice
+    btns[1].on_press = table[2]
+    print_i32(btns[1].on_press(15))                // 30
+    var s: fn(&[i32]) -> i32 = sum                 // スライスは 2 セル（n_args = 2）
+    print_i32(s(&arr))                             // 6
+    var g: fn(i32, i32) -> i32
+    if g == g { g = sub }
+    print_i32(g(5, 3))                             // 2
+    var k = 0
+    for i in 0..3 { k = OPS[i](k, 1) }             // ((0+1)-1)*1 = 0 → 0+7
+    print_i32(k + 7)                               // 7
+    print_i32(bi(on_tick == run))             // 1
+    print_i32(btns[1].pin as i32 + 1)              // 3
+}

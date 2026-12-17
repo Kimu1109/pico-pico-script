@@ -1,0 +1,4 @@
+// 型が同じ（引数と戻り値の型の並びが同じ）関数だけを代入できる
+// error: 4:25: mismatched types: expected fn(i32) -> i32, found fn(i32)
+fn f(x: i32) { }
+var g: fn(i32) -> i32 = f

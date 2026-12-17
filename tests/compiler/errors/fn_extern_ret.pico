@@ -1,0 +1,3 @@
+// native 関数は関数の値を返せない
+// error: 3:18: a native function cannot return a function value
+extern fn n() -> fn()

@@ -32,8 +32,8 @@ static void test_opcodes(void)
     unsigned char seen[256];
     size_t i;
 
-    /* spec/bytecode.md §1：コア 88 個、f32 10 個 */
-    CHECK((0 PPS_OPCODES_CORE(COUNT)) == 88);
+    /* spec/bytecode.md §1：コア 89 個、f32 10 個 */
+    CHECK((0 PPS_OPCODES_CORE(COUNT)) == 89);
     CHECK((0 PPS_OPCODES_F32(COUNT)) == 10);
 
     memset(seen, 0, sizeof(seen));

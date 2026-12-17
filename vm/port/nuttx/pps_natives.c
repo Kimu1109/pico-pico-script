@@ -29,6 +29,15 @@ static pps_status ppsb_pps_nuttx_natives_print_u32(pps_vm *vm, const uint32_t *a
     return PPS_OK;
 }
 
+/* millis() -> u32 */
+static pps_status ppsb_pps_nuttx_natives_millis(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    (void)vm;
+    (void)args;
+    *ret = pps_ret_u32(host_millis());
+    return PPS_OK;
+}
+
 /* print_str(str) */
 static pps_status ppsb_pps_nuttx_natives_print_str(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
@@ -46,6 +55,7 @@ const pps_native_def pps_nuttx_natives[] = {
     { NULL, 0x11E4A02Du, 2u, 1u, 0xC283u, ppsb_pps_nuttx_natives_test_add }, /* test_add */
     { NULL, 0x17C9CBF5u, 1u, 0u, 0x852Du, ppsb_pps_nuttx_natives_print_i32 }, /* print_i32 */
     { NULL, 0x36DDE1A1u, 1u, 0u, 0x86BEu, ppsb_pps_nuttx_natives_print_u32 }, /* print_u32 */
+    { NULL, 0x48668817u, 0u, 1u, 0x5A6Au, ppsb_pps_nuttx_natives_millis }, /* millis */
     { NULL, 0x70BB0C00u, 1u, 0u, 0x81D4u, ppsb_pps_nuttx_natives_print_str }, /* print_str */
 };
-const uint16_t pps_nuttx_natives_count = 4u;
+const uint16_t pps_nuttx_natives_count = 5u;

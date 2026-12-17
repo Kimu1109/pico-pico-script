@@ -1,0 +1,4 @@
+// 関数の値は as で変換できない
+// error: 4:16: cannot cast to type fn()
+fn f() { }
+const X = 1 as fn()

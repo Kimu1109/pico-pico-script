@@ -6,7 +6,7 @@
  * opcode 表を生成すること（手で二重管理しない）。
  *
  *   X(name, code, operand_kind, pops, pushes)
- *     pops / pushes = -1 : 関数表・ネイティブ表から決まる（CALL / CALLN）
+ *     pops / pushes = -1 : 関数表・ネイティブ表・オペランドから決まる（CALL / CALLN / CALLI）
  */
 #ifndef PPS_OPCODES_H
 #define PPS_OPCODES_H
@@ -25,7 +25,7 @@ typedef enum {
     PPS_OPD_REL16,     /* 2B, 同上 */
     PPS_OPD_U8_I8,     /* 2B: INCL idx, delta */
     PPS_OPD_SWITCH,    /* 可変: u8 n, rel16 default, rel16 x n */
-    PPS_OPD_U8_U8      /* 2B: LDF32 idx, off */
+    PPS_OPD_U8_U8      /* 2B: LDF32 idx, off / CALLI n_args, n_ret */
 } pps_operand_kind;
 
 #define PPS_OPCODES_CORE(X)                         \
@@ -98,6 +98,7 @@ typedef enum {
     X(CALLN,    0x49, PPS_OPD_U8,    -1, -1)        \
     X(RET,      0x4A, PPS_OPD_NONE,   0, 0)         \
     X(RET1,     0x4B, PPS_OPD_NONE,   1, 0)         \
+    X(CALLI,    0x4C, PPS_OPD_U8_U8, -1, -1)        \
     /* 0x50 メモリ（ref + off, 毎回範囲検査） */   \
     X(LD8_U,    0x50, PPS_OPD_U8,     1, 1)         \
     X(LD8_S,    0x51, PPS_OPD_U8,     1, 1)         \

@@ -326,6 +326,48 @@ extern fn uart_read(buf: &mut [u8]) -> i32
 - sig の型コード：`&[T]` は 0x40 + T の型コード、`&mut [T]` は 0x80 + T の型コード（`&[u8]` は 0x43）。
 - ホストは §6.2 の `pps_mem_ro`・`pps_mem_rw` で中身を読み書きします（バイト数は要素数 × 要素のサイズ）。RAM のデータはリトルエンディアンで整列していないので、`u8` 以外は `memcpy` で読みます。3言語のバインド（§6.1）は、スライスを C では「ポインタと長さ」、C++ では span に近い型、Rust では `&[T]`・`&mut [T]` として渡します。Rust の `&[T]` は整列した値を要るので、2・4 バイトの要素はリトルエンディアンのターゲットだけで使え、要素が整列していなければサンクが `PPS_E_MEM` を返します（コンパイラは要素をその型の境界に置くので、`cfg.ram` とモジュールを 4 バイト境界に置けば整列します。posix・NuttX のポートはそうしている）。
 
+#### 関数の値
+
+```
+fn idle(ev: u8) { }
+fn run(ev: u8) { if ev == 2 { st = 0 } }
+const HANDLERS: [fn(u8); 2] = [idle, run]   // ROM の表
+var st: i32
+var on_tick: fn(u8) = idle
+
+export fn step(ev: u8) {
+    HANDLERS[st](ev)                         // 式の値を呼ぶ
+    on_tick(ev)
+    if on_tick == idle { on_tick = run }
+}
+```
+
+- 型 `fn(T1, T2) -> R`（`-> R` は省略できる）。引数・戻り値に使える型は、スクリプトの関数の引数・戻り値と同じです。
+  型が同じとは、引数の型の並びと戻り値の型がすべて同じことです（自動の変換はしない）。
+- 値は関数の番号です。スクリプトの関数の名前を、呼ばずに書くとその値になります（定数式。`const` や ROM の表にも書ける）。
+  `extern fn` は値にできません。
+- 置ける場所：ローカル・グローバル・引数・戻り値・構造体のフィールド・配列の要素・集約型の `const`。RAM・ROM の中では 2 バイト（u16）です。
+  できることは代入、`==`・`!=`、呼び出しだけです（`as` での変換、算術はできない）。
+- 0 は「何も指さない」値です。初期値を書かないグローバル・フィールド・要素とローカルは 0 で始まります。
+  0 や範囲外の番号、型（引数・戻り値の数）の合わない関数を呼ぶと `PPS_E_BOUNDS` で止まります（ホストが `export var` などに
+  任意の値を書けるため、VM が実行時に確かめる）。
+- 呼び出しは命令 `CALLI n_args, n_ret`（spec/bytecode.md）。n_args はセルの数です。
+
+#### 標準のネイティブ関数
+
+どのポートでも用意するネイティブ関数を `std/std.pico` に宣言します（`ppsc main.pico std/std.pico -o prog.ppb` のように一緒に渡す）。
+
+```
+extern fn print_i32(v: i32)
+extern fn print_u32(v: u32)
+extern fn print_str(s: str)
+extern fn millis() -> u32        // 起動からのミリ秒（ラップする）
+```
+
+- posix（pps_run）と NuttX のポートが実装します。新しいポートも、この4つは用意します（出力先はポートが決める）。
+- f32 の数学関数は、f32 のポートだけが任意に用意する標準とします（宣言ファイルは v1 では作らない）。GPIO などはポートごとの宣言ファイルに置きます。
+- import 文は設けません。宣言ファイルは ppsc の入力に並べます（§5）。
+
 #### `export var`
 
 ```
@@ -511,6 +553,7 @@ uint8_t       *pps_global_ptr(pps_vm *vm, int32_t off, uint16_t size);
 | P5 | Lua との比較 | 同じ処理（ループ、構造体配列の更新、ネイティブ呼び出し）のコードサイズ・実行時間・RAM を Lua 5.4 と比べて記録 |
 | P6 | 高速化 | RP2350 の実機で、P5 の 3 つの処理（loop・structs・native）の実行時間がどれも Lua 5.4（LUA_32BITS）以下。VM の Flash の増分を `bench/README.md` に記録（§1 の目標は満たしたまま） |
 | P7 | 言語仕様 v1（§4.7・§6.2） | §4.7 の全機能に `tests/compiler/` のゴールデンと `tests/e2e/` の実行テストがあり、型エラーの代表例（各機能で1つ以上）がある。`BCHKV` と新しいモジュール形式に `tests/vm/` のテスト（拒否されるべきモジュールを含む）がある。スライスの引数を3言語のバインドで受け取る e2e テストがある。`export var` をホストから読み書きするテストがある。VM の Flash・`pps_vm` の大きさを測り、§1 の目標を満たしたまま増分を `bench/README.md` に記録 |
+| P8 | 言語仕様 v1 の残り（§4.7 の関数の値と標準のネイティブ関数） | 関数の値にゴールデン・e2e・型エラーのテストがあり、`CALLI` に `tests/vm/` のテスト（0・範囲外・型の合わない番号のトラップ、n_ret > 1 の拒否）がある。`std/std.pico` を使う e2e テストが posix と NuttX（sim）で通る。VM の Flash の増分を `bench/README.md` に記録 |
 
 P6 は2段階で進め、段階ごとに実機で測ります（測り方と結果は `bench/README.md`）。P5 で、遅い理由が命令の数（レジスタ型の Lua の約2倍）と、`-Os` で振り分けが1か所にまとめられることだと分かったためです。
 
@@ -534,7 +577,9 @@ Flash の見込みは VM で 200〜300 B 程度の増加、`pps_vm` は 112 B �
 
 P7 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 の条件で 4,567 B（+272 B）、`pps_vm` は 108 B（+4 B）です（`bench/README.md`）。テストは、§4.7 の機能ごとのゴールデン（`tests/compiler/builtins`・`enums`・`literals`・`refs`）と e2e、型エラー、`BCHKV`・version 1・グローバルのエクスポート表の VM テスト、3言語のスライスの e2e（`tests/e2e/bind_slice_*`）、`export var` をホスト（pps_run の `--set`・`--get`）から読み書きする e2e（`tests/e2e/export_var.pico`）です。
 
-テスト用のネイティブ関数として、posix ポートは `print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
+P8 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 の条件で 4,679 B（+112 B）、`pps_vm` は 108 B（変わらず）です（`bench/README.md`）。テストは、関数の値のゴールデン（`tests/compiler/fnvals`）・e2e（`tests/e2e/fnvals.pico`・`trap_fnval.pico`）・型エラー（`tests/compiler/errors/fn_*`）、`CALLI` の VM テスト（`tests/vm/calli.ppsa`・`calli_bad.ppsa`）、`std/std.pico` を使う e2e（`tests/e2e/std.pico`、posix と NuttX の sim）です。
+
+テスト用のネイティブ関数として、posix ポートは標準の4つ（`print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`millis() -> u32`。§4.7）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
 
 ## 9. 未決事項
 
@@ -548,11 +593,11 @@ P7 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 �
 
 4. **言語仕様 v1 の範囲**（2026-12-17）：§4.7 のとおり。参照は `&` と `&mut` を分け、構造体リテラルのフィールドは省略できない。モジュールの version は 1 に上げる。
 
-v1 の中で決めるもの（案はあるが、了承はまだ）：
+5. **関数を値として扱う**（2026-12-17）：§4.7「関数の値」のとおり v1 に入れる。命令 `CALLI`（P8）。
 
-- 関数を値として扱う：型 `fn(i32) -> bool`、値は関数の番号、ROM の表に置ける。命令 `CALLI u8 n_args, u8 n_ret`（実行時に番号と引数・戻り値の数を確かめ、違えばトラップ）
-- import：v1 では今の方式（複数のファイルを1つの名前空間に並べる）のままにする案
-- 標準のネイティブ関数：`print_i32`・`print_u32`・`print_str`・`millis() -> u32` をどのポートでも用意する案。GPIO などはポートごとの宣言ファイル、数学関数は f32 のポートだけの任意の標準
+6. **import は設けない**（2026-12-17）：今の方式（複数のファイルを1つの名前空間に並べる）のまま。
+
+7. **標準のネイティブ関数**（2026-12-17）：`print_i32`・`print_u32`・`print_str`・`millis() -> u32` を `std/std.pico` に宣言し、どのポートでも用意する。数学関数は f32 のポートだけの任意の標準、GPIO などはポートごとの宣言ファイル。
 
 後で決めるもの（v1 では見送る）：
 

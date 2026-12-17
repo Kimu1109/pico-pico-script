@@ -461,8 +461,9 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                         }
                         OperandKind::U8U8 => {
                             want(2)?;
-                            code.push(int_in(&args[0], ln, 0, 255, "local index")? as u8);
-                            code.push(int_in(&args[1], ln, 0, 255, "offset")? as u8);
+                            let (a0, a1) = if info.code == op::CALLI { ("n_args", "n_ret") } else { ("local index", "offset") };
+                            code.push(int_in(&args[0], ln, 0, 255, a0)? as u8);
+                            code.push(int_in(&args[1], ln, 0, 255, a1)? as u8);
                         }
                         OperandKind::Switch => {
                             if args.is_empty() || args.len() > 256 {

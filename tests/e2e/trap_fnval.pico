@@ -1,0 +1,12 @@
+// 0（何も指さない関数の値）を呼ぶと PPS_E_BOUNDS で止まる（CALLI の実行時の検査）
+// expect: 1
+// trap: BOUNDS
+
+extern fn print_i32(v: i32)
+var handler: fn(i32)
+
+export fn main() {
+    print_i32(1)
+    handler(2)
+    print_i32(99)
+}

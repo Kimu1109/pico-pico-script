@@ -1,0 +1,6 @@
+// extern fn は値にできない
+// error: 5:13: native function 'p' cannot be used as a value (call it with ())
+extern fn p(v: i32)
+export fn main() {
+    var g = p
+}

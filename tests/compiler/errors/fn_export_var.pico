@@ -1,0 +1,4 @@
+// export var に関数の値は置けない
+// error: 4:12: an export var cannot have type fn() (use i32, u32, f32, bool, an enum of i32 or u32, an array or a struct)
+fn f() { }
+export var h: fn() = f

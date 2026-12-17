@@ -1,0 +1,66 @@
+; ppb version=1 flags=0x0000 globals=12 rom=8 code=97
+.export step -> func 6
+; rom 0000: 01 00 02 00 01 02 03 00                          ........
+
+.func 0 args=0 locals=0 max_stack=1 ret=0    ; __init
+  0000  PUSH_1
+  0001  STG 1
+  0004  RET
+
+.func 1 args=1 locals=1 max_stack=0 ret=0    ; idle
+  0005  RET
+
+.func 2 args=1 locals=1 max_stack=1 ret=0    ; run
+  0006  PUSH_0
+  0007  STG 0
+  000a  RET
+
+.func 3 args=2 locals=2 max_stack=2 ret=1    ; add
+  000b  LDL0
+  000c  LDL1
+  000d  ADD
+  000e  RET1
+
+.func 4 args=2 locals=2 max_stack=1 ret=1    ; sum
+  000f  LDL1
+  0010  RET1
+
+.func 5 args=0 locals=0 max_stack=1 ret=1    ; get
+  0011  LDG 1
+  0014  RET1
+
+.func 6 args=1 locals=2 max_stack=4 ret=1    ; step (export)
+  0015  LDL0
+  0016  PUSH_ROM 0
+  0019  LDG 0
+  001c  BCHK 2
+  001f  IDX 2
+  0022  LD16_U 0
+  0024  CALLI 1, 0
+  0027  LDL0
+  0028  LDG 1
+  002b  CALLI 1, 0
+  002e  LDL0
+  002f  CALL 5    ; get
+  0032  CALLI 1, 0
+  0035  LDG 1
+  0038  PUSH_1
+  0039  BR_NE 0040
+  003b  PUSH_I8 2
+  003d  STG 1
+  0040  GADDR 10
+  0043  PUSH_I8 3
+  0045  ST16 0
+  0047  PUSH_I8 4
+  0049  STL 1
+  004b  PUSH_1
+  004c  PUSH_I8 2
+  004e  GADDR 10
+  0051  LD16_U 0
+  0053  CALLI 2, 1
+  0056  PUSH_ROM 4
+  0059  PUSH_I8 3
+  005b  LDL1
+  005c  CALLI 2, 1
+  005f  ADD
+  0060  RET1

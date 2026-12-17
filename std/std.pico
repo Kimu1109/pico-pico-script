@@ -1,0 +1,6 @@
+// 標準のネイティブ関数（DESIGN.md §4.7）。どのポートも用意する。
+// スクリプトと一緒にコンパイラに渡す：ppsc main.pico std/std.pico -o prog.ppb
+extern fn print_i32(v: i32)
+extern fn print_u32(v: u32)
+extern fn print_str(s: str)
+extern fn millis() -> u32        // 起動からのミリ秒（約49日でラップする）
