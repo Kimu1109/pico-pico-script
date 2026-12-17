@@ -25,6 +25,11 @@ endif
 ifeq ($(CONFIG_PPS_USE_COMPUTED_GOTO),y)
 CFLAGS += ${DEFINE_PREFIX}PPS_USE_COMPUTED_GOTO
 endif
+# interp.c だけ -O2（振り分けを各命令に複製する。Kconfig の PPS_INTERP_O2）。NuttX の COMPILE は
+# 「ソースのパス_CFLAGS」をそのファイルにだけ足す（VPATH で見つけたパスになる）
+ifeq ($(CONFIG_PPS_INTERP_O2),y)
+$(PPS_VM)/src/interp.c_CFLAGS += -O2
+endif
 
 # pps bench（Lua との比較）。bench/ は build.sh がコピーしたものか、リポジトリの中。Lua は ./lua に置く
 ifeq ($(CONFIG_PPS_BENCH_LUA),y)

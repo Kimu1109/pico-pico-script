@@ -38,6 +38,15 @@ config PPS_USE_COMPUTED_GOTO
 	bool "Use computed goto for dispatch"
 	default y
 
+config PPS_INTERP_O2
+	bool "Build the interpreter (interp.c) with -O2"
+	default y
+	depends on PPS_USE_COMPUTED_GOTO
+	---help---
+		-Os では GCC が命令の振り分け（computed goto）を1か所にまとめるので、毎命令に分岐が1つ増える。
+		interp.c だけを -O2 にすると振り分けが各命令の末尾に複製され、速くなる（M33 で約 +170 B）。
+		bench/README.md の P6 を参照。
+
 config PPS_STACK_CELLS
 	int "Value stack (cells, 4 bytes each)"
 	default 256

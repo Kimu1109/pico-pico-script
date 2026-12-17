@@ -42,6 +42,11 @@ if(CONFIG_PICO_PICO_SCRIPT)
     list(APPEND PPS_DEFS "lua_getlocaledecpoint()='.'" strcoll=strcmp)
   endif()
 
+  # interp.c だけ -O2（振り分けを各命令に複製する。Kconfig の PPS_INTERP_O2）
+  if(CONFIG_PPS_INTERP_O2)
+    set_source_files_properties(${PPS_VM}/src/interp.c PROPERTIES COMPILE_OPTIONS -O2)
+  endif()
+
   nuttx_add_application(
     NAME
     ${CONFIG_PPS_PROGNAME}

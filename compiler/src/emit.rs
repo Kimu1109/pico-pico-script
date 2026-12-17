@@ -23,6 +23,7 @@ enum Item {
 pub struct Emitter {
     items: Vec<Item>,
     label_used: Vec<bool>,
+    label_placed: Vec<bool>,
     /// 今の位置に制御が届くか
     pub reachable: bool,
 }
@@ -39,18 +40,25 @@ fn short_of(op: u8) -> u8 {
 
 impl Default for Emitter {
     fn default() -> Self {
-        Emitter { items: Vec::new(), label_used: Vec::new(), reachable: true }
+        Emitter { items: Vec::new(), label_used: Vec::new(), label_placed: Vec::new(), reachable: true }
     }
 }
 
 impl Emitter {
     pub fn new_label(&mut self) -> usize {
         self.label_used.push(false);
+        self.label_placed.push(false);
         self.label_used.len() - 1
+    }
+
+    /// もう置いたラベルか（そこへのジャンプは後ろ向き）
+    pub fn is_placed(&self, l: usize) -> bool {
+        self.label_placed[l]
     }
 
     /// ラベルを置く。前方からのジャンプで使われていれば、ここは到達可能になる。
     pub fn place(&mut self, l: usize) {
+        self.label_placed[l] = true;
         self.items.push(Item::Label(l));
         if self.label_used[l] {
             self.reachable = true;

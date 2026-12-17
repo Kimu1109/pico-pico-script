@@ -145,6 +145,25 @@ struct Local {
     ty: Ty,
 }
 
+/// 配列の要素の番地の再利用（DESIGN.md §4.6）：`base[i]` の番地を隠れローカルに残したもの
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AddrCache {
+    /// 添字の前までの静的なアドレス、添字のローカル、要素数、要素の大きさ
+    stat: u32,
+    idx: u8,
+    len: u32,
+    size: u32,
+    /// 番地を持つ隠れローカル
+    slot: u8,
+    /// 作った場所（gen_addr で番地を作った回の通し番号）
+    site: usize,
+}
+
+/// 2 つの合流する経路のどちらでも使える番地だけを残す
+fn cache_meet(a: &[AddrCache], b: &[AddrCache]) -> Vec<AddrCache> {
+    a.iter().filter(|e| b.contains(e)).copied().collect()
+}
+
 struct FnCtx {
     name: String,
     scopes: Vec<Vec<Local>>,
@@ -156,6 +175,16 @@ struct FnCtx {
     em: Emitter,
     /// 一度でも使ったローカル番号（再利用時は 0 で初期化し直す）
     dirty: [bool; 256],
+    /// 今の位置で使える要素の番地
+    cache: Vec<AddrCache>,
+    /// まだ置いていないラベルへのジャンプの時点の cache（合流点で共通部分を取る）
+    label_cache: HashMap<usize, Vec<AddrCache>>,
+    /// 番地を作った回の数（1 回目と 2 回目で同じ順に数える）
+    sites: usize,
+    /// 1 回目：その回に作った番地が後で使われたか
+    site_hit: Vec<bool>,
+    /// 2 回目：番地を隠れローカルに残す回（None なら 1 回目で、すべて残す）
+    site_on: Option<Vec<bool>>,
 }
 
 pub struct Compiler<'a> {
@@ -1031,10 +1060,24 @@ impl<'a> Compiler<'a> {
         &mut self.fx.as_mut().unwrap().em
     }
 
+    /// 関数のコードを作る。要素の番地の再利用（DESIGN.md §4.6）のため 2 回生成する：1 回目はすべての番地を
+    /// 隠れローカルに残して、後で使われたものを調べ、2 回目は使われたものだけを残す（1 回しか使わない番地に
+    /// TEEL を足さないため）。型検査の結果・文字列・ネイティブ番号は 1 回目と同じになる。
     fn gen_fn(&mut self, fi: usize) -> Res<(Vec<u8>, u8)> {
+        self.gen_fn_pass(fi, None)?;
+        let hits = std::mem::take(&mut self.fx.as_mut().unwrap().site_hit);
+        self.fx = None;
+        let r = self.gen_fn_pass(fi, Some(hits))?;
+        self.fx = None;
+        Ok(r)
+    }
+
+    fn gen_fn_pass(&mut self, fi: usize, site_on: Option<Vec<bool>>) -> Res<(Vec<u8>, u8)> {
         let d = &self.decls[self.funcs[fi].decl];
         let DeclKind::Fn { params, body, .. } = &d.kind else { unreachable!() };
-        self.fx = Some(FnCtx::new(&d.name, self.funcs[fi].ret.clone()));
+        let mut fx = FnCtx::new(&d.name, self.funcs[fi].ret.clone());
+        fx.site_on = site_on;
+        self.fx = Some(fx);
         for (p, t) in params.iter().zip(self.funcs[fi].params.clone()) {
             if self.fx.as_ref().unwrap().scopes[0].iter().any(|l| l.name == p.name) {
                 return err(p.pos, format!("duplicate parameter '{}'", p.name));
@@ -1048,7 +1091,7 @@ impl<'a> Compiler<'a> {
             }
             self.em().op(op::RET);
         }
-        let fx = self.fx.take().unwrap();
+        let fx = self.fx.as_mut().unwrap();
         let code = fx.em.encode().map_err(|m| Diag::new(d.pos, m))?;
         Ok((code, fx.max as u8))
     }
@@ -1081,7 +1124,128 @@ impl<'a> Compiler<'a> {
         let fx = self.fx.as_mut().unwrap();
         fx.scopes.pop();
         fx.next = saved;
+        // スコープを抜けたローカル（添字・隠れローカル）を使う番地は捨てる
+        fx.cache.retain(|e| (e.slot as u32) < saved && (e.idx as u32) < saved);
         Ok(())
+    }
+
+    // ---- ラベルと、要素の番地の再利用 ----
+
+    /// ジャンプを出す。前方のラベルなら、今の cache をそのラベルの合流に加える
+    fn jump(&mut self, o: u8, l: usize) {
+        let fx = self.fx.as_mut().unwrap();
+        if fx.em.reachable && !fx.em.is_placed(l) {
+            let snap = fx.cache.clone();
+            let merged = match fx.label_cache.remove(&l) {
+                Some(prev) => cache_meet(&prev, &snap),
+                None => snap,
+            };
+            fx.label_cache.insert(l, merged);
+        }
+        fx.em.jump(o, l);
+    }
+
+    /// 前方のジャンプの先のラベルを置く。cache は、ここに来るすべての経路で使える番地だけにする
+    fn place_label(&mut self, l: usize) {
+        let fx = self.fx.as_mut().unwrap();
+        let fall = fx.em.reachable;
+        let incoming = fx.label_cache.remove(&l);
+        fx.em.place(l);
+        let next = fx.next;
+        let mut c = match (fall, incoming) {
+            (true, Some(s)) => cache_meet(&fx.cache, &s),
+            (true, None) => std::mem::take(&mut fx.cache),
+            (false, Some(s)) => s,
+            (false, None) => Vec::new(),
+        };
+        // ジャンプの後でスコープを抜けたローカルを使うものは捨てる
+        c.retain(|e| (e.slot as u32) < next && (e.idx as u32) < next);
+        fx.cache = c;
+    }
+
+    /// 後ろ向きのジャンプの先（ループの先頭）を置く。後から来る経路の状態は分からないので cache を空にする。
+    /// reachable は、ループに入る前に届いていたかどうか（入口の JMP の後でも本体は届く）
+    fn place_loop_head(&mut self, l: usize, reachable: bool) {
+        let fx = self.fx.as_mut().unwrap();
+        fx.em.place(l);
+        fx.em.reachable = reachable;
+        fx.cache.clear();
+    }
+
+    /// ローカル s に書いたので、s を添字に使う番地と、s に残した番地を捨てる
+    fn wrote_local(&mut self, s: u8) {
+        self.fx.as_mut().unwrap().cache.retain(|e| e.idx != s && e.slot != s);
+    }
+
+    /// base[idx] の番地が隠れローカルにあれば、その番号
+    fn cache_find(&mut self, stat: u32, idx: u8, len: u32, size: u32) -> Option<u8> {
+        let fx = self.fx.as_mut().unwrap();
+        let e = fx.cache.iter().find(|e| e.stat == stat && e.idx == idx && e.len == len && e.size == size)?;
+        let (slot, site) = (e.slot, e.site);
+        if fx.site_on.is_none() {
+            fx.site_hit[site] = true;
+        }
+        Some(slot)
+    }
+
+    /// スタックトップの base[idx] の番地を、後で使うなら隠れローカルに残す（TEEL）
+    fn cache_add(&mut self, stat: u32, idx: u8, len: u32, size: u32) {
+        let fx = self.fx.as_mut().unwrap();
+        let site = fx.sites;
+        fx.sites += 1;
+        let keep = match &fx.site_on {
+            None => {
+                fx.site_hit.push(false);
+                true
+            }
+            Some(on) => on.get(site).copied().unwrap_or(false),
+        };
+        if !keep || fx.next >= 255 {
+            return;
+        }
+        let slot = fx.next as u8;
+        fx.next += 1;
+        fx.max = fx.max.max(fx.next);
+        fx.dirty[slot as usize] = true;
+        fx.scopes.last_mut().unwrap().push(Local { name: String::new(), slot, ty: Ty::U32 });
+        fx.cache.push(AddrCache { stat, idx, len, size, slot, site });
+        fx.em.imm(op::TEEL, slot as i64);
+    }
+
+    /// 条件 c が jump_if のときに l へジャンプし、そうでなければ次へ進むコードを出す（値を積まない）。
+    /// `&&`・`||`・`!` はジャンプに直し、`x == 0`・`x != 0` は EQZ を使わずに JZ・JNZ にする
+    fn gen_cond(&mut self, c: &TE, l: usize, jump_if: bool) {
+        match c {
+            TE::Const(v) => {
+                if (*v != 0) == jump_if {
+                    self.jump(op::JMP, l);
+                }
+            }
+            TE::Not(x) => self.gen_cond(x, l, !jump_if),
+            TE::AndAnd(a, b) | TE::OrOr(a, b) => {
+                // a && b は「a が偽なら全体が偽」、a || b は「a が真なら全体が真」
+                let and = matches!(c, TE::AndAnd(..));
+                if jump_if != and {
+                    // a で決まる側がジャンプ先と同じ：a でも b でも l へ
+                    self.gen_cond(a, l, jump_if);
+                    self.gen_cond(b, l, jump_if);
+                } else {
+                    let skip = self.em().new_label();
+                    self.gen_cond(a, skip, !jump_if);
+                    self.gen_cond(b, l, jump_if);
+                    self.place_label(skip);
+                }
+            }
+            TE::Bin(o @ (BinOp::Eq | BinOp::Ne), a, b, t) if *t != Ty::F32 && matches!(**b, TE::Const(0)) => {
+                self.gen(a);
+                let nz = (*o == BinOp::Ne) == jump_if;
+                self.jump(if nz { op::JNZ } else { op::JZ }, l);
+            }
+            _ => {
+                self.gen(c);
+                self.jump(if jump_if { op::JNZ } else { op::JZ }, l);
+            }
+        }
     }
 
     fn cond(&mut self, e: &Expr) -> Res<TE> {
@@ -1134,6 +1298,7 @@ impl<'a> Compiler<'a> {
                     }
                     None => {}
                 }
+                self.wrote_local(slot);
             }
             StmtKind::Assign { target, op: aop, value } => self.assign(target, *aop, value, s.pos)?,
             StmtKind::Expr(e) => {
@@ -1164,37 +1329,48 @@ impl<'a> Compiler<'a> {
                     self.em().reachable = if v == 1 { r_then } else { r_else };
                     return Ok(());
                 }
-                self.gen(&c);
                 let l_else = self.em().new_label();
-                self.em().jump(op::JZ, l_else);
+                self.gen_cond(&c, l_else, false);
                 self.block(then)?;
                 match els {
                     Some(e) => {
                         let l_end = self.em().new_label();
-                        self.em().jump(op::JMP, l_end);
-                        self.em().place(l_else);
+                        self.jump(op::JMP, l_end);
+                        self.place_label(l_else);
                         self.stmt(e)?;
-                        self.em().place(l_end);
+                        self.place_label(l_end);
                     }
-                    None => self.em().place(l_else),
+                    None => self.place_label(l_else),
                 }
             }
             StmtKind::While { cond, body } => {
+                let c = self.cond(cond)?;
                 let head = self.em().new_label();
                 let end = self.em().new_label();
-                self.em().place(head);
-                let c = self.cond(cond)?;
-                if !matches!(c, TE::Const(1)) {
-                    self.gen(&c);
-                    self.em().jump(op::JZ, end);
+                let r0 = self.em().reachable;
+                if matches!(c, TE::Const(1)) {
+                    self.place_loop_head(head, r0);
+                    self.loop_body(body, end, head)?;
+                    self.jump(op::JMP, head);
+                } else {
+                    // 条件を末尾に置く（1 周のジャンプを 1 回にする）：JMP cond; head: 本体; cond: 真なら head へ
+                    let l_cond = self.em().new_label();
+                    self.jump(op::JMP, l_cond);
+                    self.place_loop_head(head, r0);
+                    self.loop_body(body, end, l_cond)?;
+                    self.place_label(l_cond);
+                    self.gen_cond(&c, head, true);
                 }
-                self.loop_body(body, end, head)?;
+                self.place_label(end);
             }
             StmtKind::Loop(body) => {
                 let head = self.em().new_label();
                 let end = self.em().new_label();
-                self.em().place(head);
+                let r0 = self.em().reachable;
+                self.place_loop_head(head, r0);
                 self.loop_body(body, end, head)?;
+                self.jump(op::JMP, head);
+                self.place_label(end);
             }
             StmtKind::Break | StmtKind::Continue => {
                 let Some(&(brk, cont)) = self.fx.as_ref().unwrap().loops.last() else {
@@ -1202,7 +1378,7 @@ impl<'a> Compiler<'a> {
                     return err(s.pos, format!("'{w}' outside of a loop"));
                 };
                 let l = if matches!(s.kind, StmtKind::Break) { brk } else { cont };
-                self.em().jump(op::JMP, l);
+                self.jump(op::JMP, l);
             }
             StmtKind::Return(v) => {
                 let fx = self.fx.as_ref().unwrap();
@@ -1226,12 +1402,11 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    fn loop_body(&mut self, body: &Block, end: usize, head: usize) -> Res<()> {
-        self.fx.as_mut().unwrap().loops.push((end, head));
+    /// ループの本体。break は end へ、continue は cont へ（end・cont は呼び出し側が置く）
+    fn loop_body(&mut self, body: &Block, end: usize, cont: usize) -> Res<()> {
+        self.fx.as_mut().unwrap().loops.push((end, cont));
         self.block(body)?;
         self.fx.as_mut().unwrap().loops.pop();
-        self.em().jump(op::JMP, head);
-        self.em().place(end);
         Ok(())
     }
 
@@ -1279,12 +1454,14 @@ impl<'a> Compiler<'a> {
                         let d = if *o == BinOp::Add { *c as i32 } else { (*c as i32).wrapping_neg() };
                         if *ls == s && (-128..=127).contains(&d) {
                             self.em().incl(s, d as i8);
+                            self.wrote_local(s);
                             return Ok(());
                         }
                     }
                 }
                 self.gen(&rhs);
                 self.em().imm(op::STL, s as i64);
+                self.wrote_local(s);
             }
             LV::Global(g, _) => {
                 self.gen(&rhs);
@@ -1332,8 +1509,21 @@ impl<'a> Compiler<'a> {
                 Step::Off(o) => stat += o,
                 Step::Index(i, len, size) => {
                     if !have_ref {
-                        self.em().imm(op::GADDR, stat as i64);
                         have_ref = true;
+                        // ローカルを添字にした最初の要素の番地は、隠れローカルに残して使い回す（DESIGN.md §4.6）
+                        if let (TE::Local(ix), true) = (i, self.em().reachable) {
+                            if let Some(slot) = self.cache_find(stat, *ix, *len, *size) {
+                                self.em().ldl(slot);
+                                continue;
+                            }
+                            self.em().imm(op::GADDR, stat as i64);
+                            self.em().ldl(*ix);
+                            self.em().imm(op::BCHK, *len as i64);
+                            self.em().imm(op::IDX, *size as i64);
+                            self.cache_add(stat, *ix, *len, *size);
+                            continue;
+                        }
+                        self.em().imm(op::GADDR, stat as i64);
                     } else {
                         self.add_const(off);
                         off = 0;
@@ -1407,10 +1597,10 @@ impl<'a> Compiler<'a> {
                 let end = self.em().new_label();
                 self.gen(a);
                 self.em().op(op::DUP);
-                self.em().jump(if matches!(te, TE::AndAnd(..)) { op::JZ } else { op::JNZ }, end);
+                self.jump(if matches!(te, TE::AndAnd(..)) { op::JZ } else { op::JNZ }, end);
                 self.em().op(op::DROP);
                 self.gen(b);
-                self.em().place(end);
+                self.place_label(end);
             }
             TE::Bin(o, a, b, t) => self.gen_bin(*o, a, b, t),
             TE::Cast(x, from, to) => {
@@ -1571,6 +1761,11 @@ impl FnCtx {
             loops: Vec::new(),
             em: Emitter::default(),
             dirty: [false; 256],
+            cache: Vec::new(),
+            label_cache: HashMap::new(),
+            sites: 0,
+            site_hit: Vec::new(),
+            site_on: None,
         }
     }
 }

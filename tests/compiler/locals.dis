@@ -38,16 +38,16 @@
 .func 2 args=0 locals=2 max_stack=2 ret=0    ; loopvar
   0030  PUSH_0
   0031  STL 0
-  0033  LDL0
-  0034  PUSH_I8 3
-  0036  LT_S
-  0037  JZ_S 0046
-  0039  PUSH_0
-  003a  STL 1
-  003c  LDL1
-  003d  LDL0
-  003e  ADD
-  003f  STL 1
-  0041  INCL 0, 1
-  0044  JMP_S 0033
+  0033  JMP_S 0040
+  0035  PUSH_0
+  0036  STL 1
+  0038  LDL1
+  0039  LDL0
+  003a  ADD
+  003b  STL 1
+  003d  INCL 0, 1
+  0040  LDL0
+  0041  PUSH_I8 3
+  0043  LT_S
+  0044  JNZ_S 0035
   0046  RET

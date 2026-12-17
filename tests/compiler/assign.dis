@@ -1,9 +1,9 @@
-; ppb version=0 flags=0x0000 globals=44 rom=0 code=143
+; ppb version=0 flags=0x0000 globals=44 rom=0 code=127
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=2 locals=3 max_stack=3 ret=0    ; f
+.func 1 args=2 locals=4 max_stack=2 ret=0    ; f
   0001  LDL0
   0002  STL 2
   0004  LDL2
@@ -55,42 +55,37 @@
   0045  LDL1
   0046  BCHK 4
   0049  IDX 8
-  004c  LDL0
-  004d  ST32 0
-  004f  GADDR 4
-  0052  LDL1
-  0053  BCHK 4
-  0056  IDX 8
-  0059  DUP
-  005a  LD16_U 4
-  005c  ADDI8 1
-  005e  ZEXT16
-  005f  ST16 4
-  0061  GADDR 20
-  0064  PUSH_I8 3
-  0066  ST32 0
-  0068  GADDR 36
-  006b  GADDR 4
-  006e  LDL1
-  006f  BCHK 4
-  0072  IDX 8
-  0075  MCOPY 8
-  0078  RET
+  004c  TEEL 3
+  004e  LDL0
+  004f  ST32 0
+  0051  LDL3
+  0052  DUP
+  0053  LD16_U 4
+  0055  ADDI8 1
+  0057  ZEXT16
+  0058  ST16 4
+  005a  GADDR 20
+  005d  PUSH_I8 3
+  005f  ST32 0
+  0061  GADDR 36
+  0064  LDL3
+  0065  MCOPY 8
+  0068  RET
 
 .func 2 args=1 locals=2 max_stack=2 ret=1    ; unsigned
-  0079  LDL0
-  007a  STL 1
-  007c  LDL1
-  007d  PUSH_I8 3
-  007f  DIV_U
-  0080  STL 1
-  0082  LDL1
-  0083  PUSH_I8 3
-  0085  REM_U
-  0086  STL 1
-  0088  LDL1
-  0089  PUSH_1
-  008a  SHR_U
-  008b  STL 1
-  008d  LDL1
-  008e  RET1
+  0069  LDL0
+  006a  STL 1
+  006c  LDL1
+  006d  PUSH_I8 3
+  006f  DIV_U
+  0070  STL 1
+  0072  LDL1
+  0073  PUSH_I8 3
+  0075  REM_U
+  0076  STL 1
+  0078  LDL1
+  0079  PUSH_1
+  007a  SHR_U
+  007b  STL 1
+  007d  LDL1
+  007e  RET1
