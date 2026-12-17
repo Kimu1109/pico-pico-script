@@ -1,0 +1,36 @@
+; 0x90 LDF32 idx, off：ローカル idx の ref + off から 32bit を読む（LDL + LD32 と同じ）
+.native print_i32 1 0
+.globals 12
+.str s "abc"                ; ROM：長さ 3、"abc"、NUL
+
+.func main 0 6 0 export
+    GADDR 4
+    PUSH_I32 0x12345678
+    ST32 4                  ; グローバルの 8 バイト目に書く
+    GADDR 4
+    STL 5                   ; 4 番より大きいローカル番号
+    LDF32 5, 4
+    CALLN print_i32
+    PUSH_ROM s
+    STL 0
+    LDF32 0, 0              ; ROM も読める：03 00 61 62
+    CALLN print_i32
+    RET
+
+; expect: 305419896
+; expect: 1650524163
+
+; 範囲外は MEM（posix の pps_run は RAM 64KB）。トラップの位置は LDF32 自身
+.func oob 0 1 0 export
+    PUSH_I32 65532
+    STL 0
+    LDF32 0, 0              ; RAM の末尾ちょうどは読める
+    DROP
+at_oob:
+    LDF32 0, 1
+    DROP
+    RET
+
+; entry: oob
+; trap: MEM
+; trap-at: at_oob

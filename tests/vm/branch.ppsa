@@ -1,0 +1,157 @@
+; 0x80 比較＋分岐：BR_EQ BR_NE BR_LT_S BR_LE_S BR_GT_S BR_GE_S BR_LT_U BR_LE_U BR_GT_U BR_GE_U
+; 各命令について、成り立てば 1、成り立たなければ 0 を表示する。
+; a = -1（符号なしでは最大値）、b = 1 / a = b = 5 / a = 1, b = -1 の3組で、符号付きと符号なしの違いを見る
+.native print_i32 1 0
+
+.func br 2 2 0
+    LDL0
+    LDL1
+    BR_EQ t_eq
+    PUSH_0
+    JMP_S p_eq
+t_eq:
+    PUSH_1
+p_eq:
+    CALLN print_i32
+    LDL0
+    LDL1
+    BR_NE t_ne
+    PUSH_0
+    JMP_S p_ne
+t_ne:
+    PUSH_1
+p_ne:
+    CALLN print_i32
+    LDL0
+    LDL1
+    BR_LT_S t_lts
+    PUSH_0
+    JMP_S p_lts
+t_lts:
+    PUSH_1
+p_lts:
+    CALLN print_i32
+    LDL0
+    LDL1
+    BR_LE_S t_les
+    PUSH_0
+    JMP_S p_les
+t_les:
+    PUSH_1
+p_les:
+    CALLN print_i32
+    LDL0
+    LDL1
+    BR_GT_S t_gts
+    PUSH_0
+    JMP_S p_gts
+t_gts:
+    PUSH_1
+p_gts:
+    CALLN print_i32
+    LDL0
+    LDL1
+    BR_GE_S t_ges
+    PUSH_0
+    JMP_S p_ges
+t_ges:
+    PUSH_1
+p_ges:
+    CALLN print_i32
+    LDL0
+    LDL1
+    BR_LT_U t_ltu
+    PUSH_0
+    JMP_S p_ltu
+t_ltu:
+    PUSH_1
+p_ltu:
+    CALLN print_i32
+    LDL0
+    LDL1
+    BR_LE_U t_leu
+    PUSH_0
+    JMP_S p_leu
+t_leu:
+    PUSH_1
+p_leu:
+    CALLN print_i32
+    LDL0
+    LDL1
+    BR_GT_U t_gtu
+    PUSH_0
+    JMP_S p_gtu
+t_gtu:
+    PUSH_1
+p_gtu:
+    CALLN print_i32
+    LDL0
+    LDL1
+    BR_GE_U t_geu
+    PUSH_0
+    JMP_S p_geu
+t_geu:
+    PUSH_1
+p_geu:
+    CALLN print_i32
+    RET
+
+.func main 0 1 0 export
+    PUSH_I8 -1
+    PUSH_1
+    CALL br             ; -1 と 1
+    PUSH_I8 5
+    PUSH_I8 5
+    CALL br             ; 等しい
+    PUSH_1
+    PUSH_I8 -1
+    CALL br             ; 1 と -1
+    ; 後方への BR（ループ）：3, 2, 1
+    PUSH_I8 3
+    STL 0
+loop:
+    LDL0
+    CALLN print_i32
+    INCL 0, -1
+    LDL0
+    PUSH_0
+    BR_GT_S loop
+    RET
+
+; -1, 1
+; expect: 0
+; expect: 1
+; expect: 1
+; expect: 1
+; expect: 0
+; expect: 0
+; expect: 0
+; expect: 0
+; expect: 1
+; expect: 1
+; 5, 5
+; expect: 1
+; expect: 0
+; expect: 0
+; expect: 1
+; expect: 0
+; expect: 1
+; expect: 0
+; expect: 1
+; expect: 0
+; expect: 1
+; 1, -1
+; expect: 0
+; expect: 1
+; expect: 0
+; expect: 0
+; expect: 1
+; expect: 1
+; expect: 1
+; expect: 1
+; expect: 0
+; expect: 0
+; ループ
+; expect: 3
+; expect: 2
+; expect: 1

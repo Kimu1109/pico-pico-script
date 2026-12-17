@@ -63,7 +63,7 @@ loop:                          ; コードラベル（関数内で有効）
 - 命令名は `pps_opcodes.h` と同じで、大文字小文字は区別しません。
 - 整数は `123`、`-5`、`0x7F`、`0b1010`、`1_000`。`PUSH_I32` には `1.5` や `3e9` のような f32 も書けます（ビット列を積む）。
 - `CALL` は関数名、`CALLN` はネイティブ名、`PUSH_ROM` は ROM ラベル、ジャンプはコードラベルを受け付けます。どれも数値でも書けます。
-- `TSWITCH default, case0, case1, ...`、`INCL idx, delta`。
+- `TSWITCH default, case0, case1, ...`、`INCL idx, delta`、`LDF32 idx, off`。
 
 ## VM テストの指示（`tests/vm/*.ppsa`）
 

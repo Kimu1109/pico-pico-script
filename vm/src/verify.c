@@ -23,7 +23,7 @@
  *   bit3-2：pops（CALL/CALLN の -1 は 3 になるが、opcode で別に扱う）
  *   bit1-0：pushes
  */
-#define PPS_OPINFO_TABLE_SIZE 0x70u
+#define PPS_OPINFO_TABLE_SIZE 0x91u
 #define PPS_X_INFO(name, code, opd, pops, pushes) \
     [code] = (uint8_t)((((unsigned)(opd) + 1u) << 4) | (((unsigned)(pops) & 3u) << 2) | ((unsigned)(pushes) & 3u)),
 static const uint8_t pps_opinfo[PPS_OPINFO_TABLE_SIZE] = {
@@ -74,7 +74,7 @@ static uint32_t instr_len(const pps_vm *vm, const uint8_t *c, uint32_t len, uint
     if (op >= PPS_OPINFO_TABLE_SIZE || (info = pps_opinfo[op]) == 0u) {
         return 0u;
     }
-    if (op >= 0x60u) {
+    if ((op & 0xF0u) == 0x60u) {
         /* f32 命令は、VM が対応していて、モジュールの flags bit0 が立っているときだけ */
 #ifdef PPS_ENABLE_F32
         if ((pps_rd16(vm->mod + 6) & PPS_FLAG_F32) == 0u) {
@@ -105,6 +105,7 @@ static int operand_ok(const pps_vm *vm, const uint8_t *f, const uint8_t *p)
     case PPS_OP_STL:
     case PPS_OP_TEEL:
     case PPS_OP_INCL:
+    case PPS_OP_LDF32:
         return p[1] < n_locals;
     case PPS_OP_LDL0:
     case PPS_OP_LDL1:
@@ -132,24 +133,20 @@ static int operand_ok(const pps_vm *vm, const uint8_t *f, const uint8_t *p)
 static int jump_target(const uint8_t *c, uint32_t pc, uint32_t ilen, uint32_t k, int32_t *target)
 {
     int32_t next = (int32_t)(pc + ilen);
-    switch (c[pc]) {
-    case PPS_OP_JMP:
-    case PPS_OP_JZ:
-    case PPS_OP_JNZ:
+    switch (OI_KIND(pps_opinfo[c[pc]])) {
+    case PPS_OPD_REL16:
         if (k != 0u) {
             return 0;
         }
         *target = next + rel16_at(c + pc + 1u);
         return 1;
-    case PPS_OP_JMP_S:
-    case PPS_OP_JZ_S:
-    case PPS_OP_JNZ_S:
+    case PPS_OPD_REL8:
         if (k != 0u) {
             return 0;
         }
         *target = next + rel8_at(c + pc + 1u);
         return 1;
-    case PPS_OP_TSWITCH:
+    case PPS_OPD_SWITCH:
         /* k = 0 が default（pc+2）、k = 1.. が case k-1（pc+4+2(k-1)） */
         if (k > c[pc + 1u]) {
             return 0;

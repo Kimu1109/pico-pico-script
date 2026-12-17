@@ -11,6 +11,8 @@ pub enum Operand {
     Rel(i32),
     /// INCL idx, delta
     IncL(u8, i8),
+    /// LDF32 idx, off
+    LocalOff(u8, u8),
     /// TSWITCH：ジャンプ量はどれも表の末尾（＝次の命令の先頭）から
     Switch { default: i32, cases: Vec<i32> },
 }
@@ -86,6 +88,10 @@ pub fn decode(code: &[u8], pc: usize, end: usize) -> Result<Instr, String> {
         OperandKind::U8I8 => {
             need(2)?;
             (Operand::IncL(b[0], b[1] as i8), 2)
+        }
+        OperandKind::U8U8 => {
+            need(2)?;
+            (Operand::LocalOff(b[0], b[1]), 2)
         }
         OperandKind::Switch => {
             need(3)?;

@@ -16,6 +16,7 @@ fn operand_kind(s: &str) -> &'static str {
         "PPS_OPD_REL16" => "Rel16",
         "PPS_OPD_U8_I8" => "U8I8",
         "PPS_OPD_SWITCH" => "Switch",
+        "PPS_OPD_U8_U8" => "U8U8",
         other => panic!("pps_opcodes.h: unknown operand kind {other}"),
     }
 }

@@ -19,6 +19,9 @@ ldl:
 teel:
     TEEL 1
     DROP
+ldf32:
+    LDF32 1, 0
+    DROP
 incl:
     INCL 1, 1
 ldg:
@@ -48,6 +51,11 @@ j1:
 jz:
     JZ j2
 j2:
+    PUSH_0
+    PUSH_0
+br:
+    BR_EQ j4
+j4:
     PUSH_0
 sw:
     TSWITCH j3, j3
@@ -93,6 +101,10 @@ last:
 ; load: BADMOD
 
 ; entry: main
+; patch: ldf32+1 2
+; load: BADMOD
+
+; entry: main
 ; patch: ldl1 0x15
 ; load: BADMOD
 
@@ -129,6 +141,15 @@ last:
 
 ; entry: main
 ; patch: jmp+1 0x80
+; load: BADMOD
+
+; BR_* のジャンプ先が関数の外・命令の途中
+; entry: main
+; patch: br+1 0x7F
+; load: BADMOD
+
+; entry: main
+; patch: br+1 0xFF
 ; load: BADMOD
 
 ; ジャンプ先が命令の途中（JZ 自身のオペランド）

@@ -1,4 +1,4 @@
-; ppb version=0 flags=0x0000 globals=0 rom=0 code=71
+; ppb version=0 flags=0x0000 globals=0 rom=0 code=70
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
@@ -48,6 +48,5 @@
   003d  INCL 0, 1
   0040  LDL0
   0041  PUSH_I8 3
-  0043  LT_S
-  0044  JNZ_S 0035
-  0046  RET
+  0043  BR_LT_S 0035
+  0045  RET

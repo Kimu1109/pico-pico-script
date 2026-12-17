@@ -446,6 +446,11 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                             code.push(int_in(&args[0], ln, 0, 255, "local index")? as u8);
                             code.push(int_in(&args[1], ln, -128, 127, "delta")? as u8);
                         }
+                        OperandKind::U8U8 => {
+                            want(2)?;
+                            code.push(int_in(&args[0], ln, 0, 255, "local index")? as u8);
+                            code.push(int_in(&args[1], ln, 0, 255, "offset")? as u8);
+                        }
                         OperandKind::Switch => {
                             if args.is_empty() || args.len() > 256 {
                                 return err(ln, "TSWITCH DEFAULT [CASE...] (up to 255 cases)");

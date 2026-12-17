@@ -24,7 +24,8 @@ typedef enum {
     PPS_OPD_REL8,      /* 1B, 次の命令の先頭からの相対 */
     PPS_OPD_REL16,     /* 2B, 同上 */
     PPS_OPD_U8_I8,     /* 2B: INCL idx, delta */
-    PPS_OPD_SWITCH     /* 可変: u8 n, rel16 default, rel16 x n */
+    PPS_OPD_SWITCH,    /* 可変: u8 n, rel16 default, rel16 x n */
+    PPS_OPD_U8_U8      /* 2B: LDF32 idx, off */
 } pps_operand_kind;
 
 #define PPS_OPCODES_CORE(X)                         \
@@ -109,7 +110,20 @@ typedef enum {
     X(IDX,      0x58, PPS_OPD_U16,    2, 1)         \
     X(BCHK,     0x59, PPS_OPD_U16,    1, 1)         \
     X(ALLOC,    0x5A, PPS_OPD_U16,    0, 1)         \
-    X(MCOPY,    0x5B, PPS_OPD_U16,    2, 0)
+    X(MCOPY,    0x5B, PPS_OPD_U16,    2, 0)         \
+    /* 0x80 比較＋分岐（成り立てば飛ぶ） */        \
+    X(BR_EQ,    0x80, PPS_OPD_REL8,   2, 0)         \
+    X(BR_NE,    0x81, PPS_OPD_REL8,   2, 0)         \
+    X(BR_LT_S,  0x82, PPS_OPD_REL8,   2, 0)         \
+    X(BR_LE_S,  0x83, PPS_OPD_REL8,   2, 0)         \
+    X(BR_GT_S,  0x84, PPS_OPD_REL8,   2, 0)         \
+    X(BR_GE_S,  0x85, PPS_OPD_REL8,   2, 0)         \
+    X(BR_LT_U,  0x86, PPS_OPD_REL8,   2, 0)         \
+    X(BR_LE_U,  0x87, PPS_OPD_REL8,   2, 0)         \
+    X(BR_GT_U,  0x88, PPS_OPD_REL8,   2, 0)         \
+    X(BR_GE_U,  0x89, PPS_OPD_REL8,   2, 0)         \
+    /* 0x90 ローカルの ref からの読み出し */       \
+    X(LDF32,    0x90, PPS_OPD_U8_U8,  0, 1)
 
 /* PPS_ENABLE_F32 が有効なビルドでのみ実行可能 */
 #define PPS_OPCODES_F32(X)                          \
@@ -153,7 +167,7 @@ static inline uint8_t pps_operand_len(pps_operand_kind k)
     switch (k) {
     case PPS_OPD_U8: case PPS_OPD_I8: case PPS_OPD_REL8:   return 1;
     case PPS_OPD_U16: case PPS_OPD_I16: case PPS_OPD_REL16:
-    case PPS_OPD_U8_I8:                                  return 2;
+    case PPS_OPD_U8_I8: case PPS_OPD_U8_U8:              return 2;
     case PPS_OPD_I32:                                    return 4;
     default:                                            return 0;
     }

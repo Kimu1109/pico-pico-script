@@ -1,5 +1,8 @@
 //! 命令列の組み立て：仮ラベル、到達可能性、ジャンプの短縮（rel8 / rel16）、バイト列への符号化
 //!
+//! 比較＋分岐（BR_*）は rel8 しかないので、届かなければ「比較命令＋JNZ」に戻す。
+//! `LDL idx` の直後の `LD32 off` は `LDF32 idx, off` にまとめる（間にラベルがなければ同じ意味）。
+//!
 //! 到達できない位置（return・break などの後）に出そうとした命令は捨てる。
 //! 関数末尾の「素通り禁止」（spec/bytecode.md §6 手順6）と「値を返す関数の return 漏れ」
 //! （DESIGN.md §4.4）は、この到達可能性で判定する。
@@ -12,6 +15,8 @@ pub enum Opnd {
     Imm(i64),
     Label(usize),
     IncL(u8, i8),
+    /// LDF32 idx, off
+    LocalOff(u8, u8),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -28,12 +33,29 @@ pub struct Emitter {
     pub reachable: bool,
 }
 
-/// 長いジャンプ → 短いジャンプ
+/// 比較＋分岐か
+fn is_br(o: u8) -> bool {
+    (op::BR_EQ..=op::BR_GE_U).contains(&o)
+}
+
+/// BR_* と同じ条件の比較命令（spec/bytecode.md：番号は比較命令 + 0x50）
+pub fn cmp_of_br(o: u8) -> u8 {
+    o - (op::BR_EQ - op::EQ)
+}
+
+/// 比較命令と同じ条件の BR_*
+pub fn br_of_cmp(o: u8) -> u8 {
+    debug_assert!((op::EQ..=op::GE_U).contains(&o));
+    o + (op::BR_EQ - op::EQ)
+}
+
+/// 長いジャンプ → 短いジャンプ（BR_* は短い形がそのもの）
 fn short_of(op: u8) -> u8 {
     match op {
         op::JMP => op::JMP_S,
         op::JZ => op::JZ_S,
         op::JNZ => op::JNZ_S,
+        o if is_br(o) => o,
         _ => unreachable!("not a jump: {op:#04x}"),
     }
 }
@@ -69,6 +91,17 @@ impl Emitter {
         if !self.reachable {
             return;
         }
+        if let (op::LD32, Opnd::Imm(off)) = (o, opnd) {
+            let idx = match self.items.last() {
+                Some(Item::Ins(l @ op::LDL0..=op::LDL3, _)) => Some(l - op::LDL0),
+                Some(Item::Ins(op::LDL, Opnd::Imm(i))) => Some(*i as u8),
+                _ => None,
+            };
+            if let Some(idx) = idx {
+                *self.items.last_mut().unwrap() = Item::Ins(op::LDF32, Opnd::LocalOff(idx, off as u8));
+                return;
+            }
+        }
         self.items.push(Item::Ins(o, opnd));
         if matches!(o, op::RET | op::RET1 | op::JMP | op::TRAP) {
             self.reachable = false;
@@ -83,7 +116,7 @@ impl Emitter {
         self.push(o, Opnd::Imm(v));
     }
 
-    /// JMP / JZ / JNZ（符号化のときに届けば短い版にする）
+    /// JMP / JZ / JNZ / BR_*（符号化のときに届けば短い版にする）
     pub fn jump(&mut self, o: u8, l: usize) {
         if self.reachable {
             self.label_used[l] = true;
@@ -165,7 +198,12 @@ impl Emitter {
                     let rel = label_pos[*l] - (item_pos[i] + len);
                     if long[i] {
                         let r = i16::try_from(rel).map_err(|_| "function too large (jump out of range)".to_string())?;
-                        out.push(*o);
+                        if is_br(*o) {
+                            out.push(cmp_of_br(*o));
+                            out.push(op::JNZ);
+                        } else {
+                            out.push(*o);
+                        }
                         out.extend_from_slice(&r.to_le_bytes());
                     } else {
                         out.push(short_of(*o));
@@ -173,6 +211,7 @@ impl Emitter {
                     }
                 }
                 Opnd::IncL(idx, d) => out.extend_from_slice(&[*o, *idx, *d as u8]),
+                Opnd::LocalOff(idx, off) => out.extend_from_slice(&[*o, *idx, *off]),
                 Opnd::None => out.push(*o),
                 Opnd::Imm(v) => {
                     out.push(*o);
@@ -192,13 +231,11 @@ impl Emitter {
 
 fn ins_len(o: u8, opnd: &Opnd, long: bool) -> usize {
     match opnd {
-        Opnd::Label(_) => {
-            if long {
-                3
-            } else {
-                2
-            }
-        }
+        Opnd::Label(_) => match (long, is_br(o)) {
+            (false, _) => 2,
+            (true, false) => 3,
+            (true, true) => 4, // 比較命令＋JNZ rel16
+        },
         _ => 1 + opcodes::by_code(o).expect("known opcode").operand.size().expect("fixed size"),
     }
 }
@@ -223,6 +260,55 @@ mod tests {
         let code = e.encode().unwrap();
         assert_eq!(code[0], op::JZ); // 200 バイト先は rel8 で届かない
         assert_eq!(code[203], op::JMP);
+    }
+
+    #[test]
+    fn long_br_falls_back_to_compare_and_jnz() {
+        let mut e = Emitter::default();
+        let top = e.new_label();
+        let end = e.new_label();
+        e.place(top);
+        e.op(op::LDL0);
+        e.op(op::LDL1);
+        e.jump(op::BR_LT_S, end);
+        for _ in 0..200 {
+            e.op(op::NOP);
+        }
+        e.op(op::LDL0);
+        e.op(op::LDL1);
+        e.jump(op::BR_NE, top);
+        e.place(end);
+        e.op(op::RET);
+        let code = e.encode().unwrap();
+        assert_eq!(&code[2..6], &[op::LT_S, op::JNZ, 206, 0]); // 前方 200 バイト超：比較＋JNZ
+        assert_eq!(&code[208..212], &[op::NE, op::JNZ, (-212i16 as u16 & 0xFF) as u8, 0xFF]);
+        let mut e = Emitter::default();
+        let l = e.new_label();
+        e.op(op::LDL0);
+        e.op(op::PUSH_1);
+        e.jump(op::BR_GE_U, l);
+        e.op(op::NOP);
+        e.place(l);
+        e.op(op::RET);
+        assert_eq!(e.encode().unwrap(), vec![op::LDL0, op::PUSH_1, op::BR_GE_U, 1, op::NOP, op::RET]);
+    }
+
+    #[test]
+    fn ldl_ld32_becomes_ldf32() {
+        let mut e = Emitter::default();
+        e.op(op::LDL3);
+        e.imm(op::LD32, 8);
+        e.imm(op::LDL, 9);
+        e.imm(op::LD32, 4);
+        let l = e.new_label();
+        e.op(op::LDL0);
+        e.place(l); // ラベルをはさむとまとめない
+        e.imm(op::LD32, 0);
+        e.op(op::RET1);
+        assert_eq!(
+            e.encode().unwrap(),
+            vec![op::LDF32, 3, 8, op::LDF32, 9, 4, op::LDL0, op::LD32, 0, op::RET1]
+        );
     }
 
     #[test]

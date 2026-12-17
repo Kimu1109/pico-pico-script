@@ -1241,6 +1241,26 @@ impl<'a> Compiler<'a> {
                 let nz = (*o == BinOp::Ne) == jump_if;
                 self.jump(if nz { op::JNZ } else { op::JZ }, l);
             }
+            // 整数の比較は比較＋分岐（BR_*）。偽で飛ぶときは逆の条件にする
+            TE::Bin(o @ (BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge), a, b, t)
+                if *t != Ty::F32 =>
+            {
+                let o = if jump_if {
+                    *o
+                } else {
+                    match o {
+                        BinOp::Eq => BinOp::Ne,
+                        BinOp::Ne => BinOp::Eq,
+                        BinOp::Lt => BinOp::Ge,
+                        BinOp::Le => BinOp::Gt,
+                        BinOp::Gt => BinOp::Le,
+                        _ => BinOp::Lt,
+                    }
+                };
+                self.gen(a);
+                self.gen(b);
+                self.jump(crate::emit::br_of_cmp(cmp_op(o, t.is_signed())), l);
+            }
             _ => {
                 self.gen(c);
                 self.jump(if jump_if { op::JNZ } else { op::JZ }, l);
@@ -1684,16 +1704,7 @@ impl<'a> Compiler<'a> {
             BinOp::Shl => op::SHL,
             BinOp::Shr if s => op::SHR_S,
             BinOp::Shr => op::SHR_U,
-            BinOp::Eq => op::EQ,
-            BinOp::Ne => op::NE,
-            BinOp::Lt if s => op::LT_S,
-            BinOp::Lt => op::LT_U,
-            BinOp::Le if s => op::LE_S,
-            BinOp::Le => op::LE_U,
-            BinOp::Gt if s => op::GT_S,
-            BinOp::Gt => op::GT_U,
-            BinOp::Ge if s => op::GE_S,
-            BinOp::Ge => op::GE_U,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => cmp_op(o, s),
             BinOp::AndAnd | BinOp::OrOr => unreachable!(),
         };
         self.em().op(code);
@@ -1767,5 +1778,22 @@ impl FnCtx {
             site_hit: Vec::new(),
             site_on: None,
         }
+    }
+}
+
+/// 整数の比較演算子の命令（s：符号付き）
+fn cmp_op(o: BinOp, s: bool) -> u8 {
+    match o {
+        BinOp::Eq => op::EQ,
+        BinOp::Ne => op::NE,
+        BinOp::Lt if s => op::LT_S,
+        BinOp::Lt => op::LT_U,
+        BinOp::Le if s => op::LE_S,
+        BinOp::Le => op::LE_U,
+        BinOp::Gt if s => op::GT_S,
+        BinOp::Gt => op::GT_U,
+        BinOp::Ge if s => op::GE_S,
+        BinOp::Ge => op::GE_U,
+        _ => unreachable!("not a comparison"),
     }
 }

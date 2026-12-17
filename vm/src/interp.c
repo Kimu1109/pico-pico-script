@@ -575,6 +575,50 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret)
             ip += 2;
         } NEXT;
 
+        /* ---- 0x80 比較＋分岐（a = sp[0]、b = sp[1]。成り立てば rel8 だけ飛ぶ） ---- */
+#define BR(cond) do { sp -= 2; ip += 1 + ((cond) ? pps_s8(ip[0]) : 0); } while (0)
+        CASE(BR_EQ) {
+            BR(sp[0] == sp[1]);
+        } NEXT;
+        CASE(BR_NE) {
+            BR(sp[0] != sp[1]);
+        } NEXT;
+        CASE(BR_LT_S) {
+            BR(PPS_SLT(sp[0], sp[1]));
+        } NEXT;
+        CASE(BR_LE_S) {
+            BR(!PPS_SLT(sp[1], sp[0]));
+        } NEXT;
+        CASE(BR_GT_S) {
+            BR(PPS_SLT(sp[1], sp[0]));
+        } NEXT;
+        CASE(BR_GE_S) {
+            BR(!PPS_SLT(sp[0], sp[1]));
+        } NEXT;
+        CASE(BR_LT_U) {
+            BR(sp[0] < sp[1]);
+        } NEXT;
+        CASE(BR_LE_U) {
+            BR(sp[0] <= sp[1]);
+        } NEXT;
+        CASE(BR_GT_U) {
+            BR(sp[0] > sp[1]);
+        } NEXT;
+        CASE(BR_GE_U) {
+            BR(sp[0] >= sp[1]);
+        } NEXT;
+#undef BR
+
+        /* ---- 0x90 ローカルの ref からの読み出し ---- */
+        CASE(LDF32) {
+            const uint8_t *p = pps_mem_r(vm, fp[ip[0]], ip[1], 4u);
+            if (p == NULL) {
+                TRAP(PPS_E_MEM);
+            }
+            *sp++ = pps_rd32(p);
+            ip += 2;
+        } NEXT;
+
 #ifdef PPS_ENABLE_F32
         /* ---- 0x60 f32 ---- */
         CASE(FADD) {

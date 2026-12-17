@@ -1,4 +1,4 @@
-; ppb version=0 flags=0x0000 globals=0 rom=0 code=49
+; ppb version=0 flags=0x0000 globals=0 rom=0 code=48
 .native read_u8 0 1 0x58be    ; #0
 .native read_i16 0 1 0x57df    ; #1
 .native log2 2 0 0x720c    ; #2
@@ -10,34 +10,33 @@
 .func 1 args=1 locals=1 max_stack=2 ret=1    ; fib
   0001  LDL0
   0002  PUSH_I8 2
-  0004  LT_S
-  0005  JZ_S 0009
-  0007  LDL0
-  0008  RET1
-  0009  LDL0
-  000a  ADDI8 -1
-  000c  CALL 1    ; fib
-  000f  LDL0
-  0010  ADDI8 -2
-  0012  CALL 1    ; fib
-  0015  ADD
-  0016  RET1
+  0004  BR_GE_S 0008
+  0006  LDL0
+  0007  RET1
+  0008  LDL0
+  0009  ADDI8 -1
+  000b  CALL 1    ; fib
+  000e  LDL0
+  000f  ADDI8 -2
+  0011  CALL 1    ; fib
+  0014  ADD
+  0015  RET1
 
 .func 2 args=0 locals=2 max_stack=3 ret=0    ; main (export)
-  0017  PUSH_I8 10
-  0019  CALL 1    ; fib
-  001c  DROP
-  001d  CALLN 0    ; read_u8
-  001f  ZEXT8
-  0020  STL 0
-  0022  CALLN 1    ; read_i16
-  0024  SEXT16
-  0025  STL 1
-  0027  LDL0
-  0028  LDL1
-  0029  ADD
-  002a  LDL0
-  002b  PUSH_I8 3
-  002d  GT_U
-  002e  CALLN 2    ; log2
-  0030  RET
+  0016  PUSH_I8 10
+  0018  CALL 1    ; fib
+  001b  DROP
+  001c  CALLN 0    ; read_u8
+  001e  ZEXT8
+  001f  STL 0
+  0021  CALLN 1    ; read_i16
+  0023  SEXT16
+  0024  STL 1
+  0026  LDL0
+  0027  LDL1
+  0028  ADD
+  0029  LDL0
+  002a  PUSH_I8 3
+  002c  GT_U
+  002d  CALLN 2    ; log2
+  002f  RET

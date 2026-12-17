@@ -1,4 +1,4 @@
-; ppb version=0 flags=0x0000 globals=4 rom=0 code=346
+; ppb version=0 flags=0x0000 globals=4 rom=0 code=345
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
@@ -134,8 +134,7 @@
   014d  JNZ 0007
   0150  LDL0
   0151  PUSH_0
-  0152  GT_S
-  0153  JZ_S 0159
-  0155  PUSH_0
-  0156  STG 0
-  0159  RET
+  0152  BR_LE_S 0158
+  0154  PUSH_0
+  0155  STG 0
+  0158  RET

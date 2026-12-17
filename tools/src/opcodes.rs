@@ -15,6 +15,8 @@ pub enum OperandKind {
     U8I8,
     /// u8 n, rel16 default, rel16 × n
     Switch,
+    /// LDF32 idx, off
+    U8U8,
 }
 
 impl OperandKind {
@@ -23,7 +25,7 @@ impl OperandKind {
         match self {
             OperandKind::None => Some(0),
             OperandKind::U8 | OperandKind::I8 | OperandKind::Rel8 => Some(1),
-            OperandKind::U16 | OperandKind::I16 | OperandKind::Rel16 | OperandKind::U8I8 => Some(2),
+            OperandKind::U16 | OperandKind::I16 | OperandKind::Rel16 | OperandKind::U8I8 | OperandKind::U8U8 => Some(2),
             OperandKind::I32 => Some(4),
             OperandKind::Switch => None,
         }
@@ -60,8 +62,8 @@ mod tests {
 
     #[test]
     fn counts_match_spec() {
-        // spec/bytecode.md §1：コア 76 個、f32 10 個
-        assert_eq!(OPCODES.iter().filter(|o| !o.f32).count(), 76);
+        // spec/bytecode.md §1：コア 87 個、f32 10 個
+        assert_eq!(OPCODES.iter().filter(|o| !o.f32).count(), 87);
         assert_eq!(OPCODES.iter().filter(|o| o.f32).count(), 10);
     }
 

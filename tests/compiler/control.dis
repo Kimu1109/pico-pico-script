@@ -1,4 +1,4 @@
-; ppb version=0 flags=0x0000 globals=0 rom=0 code=64
+; ppb version=0 flags=0x0000 globals=0 rom=0 code=61
 .native tick 0 1 0x5f80    ; #0
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
@@ -7,43 +7,40 @@
 .func 1 args=1 locals=1 max_stack=2 ret=1    ; branch
   0001  LDL0
   0002  PUSH_0
-  0003  LT_S
-  0004  JZ_S 0009
-  0006  PUSH_I8 -1
-  0008  RET1
-  0009  LDL0
-  000a  JNZ_S 000e
-  000c  PUSH_0
-  000d  RET1
-  000e  PUSH_1
-  000f  RET1
+  0003  BR_GE_S 0008
+  0005  PUSH_I8 -1
+  0007  RET1
+  0008  LDL0
+  0009  JNZ_S 000d
+  000b  PUSH_0
+  000c  RET1
+  000d  PUSH_1
+  000e  RET1
 
 .func 2 args=0 locals=1 max_stack=2 ret=0    ; loops
-  0010  PUSH_0
-  0011  STL 0
-  0013  JMP_S 0029
-  0015  LDL0
-  0016  PUSH_I8 5
-  0018  EQ
-  0019  JZ_S 001d
-  001b  JMP_S 002f
-  001d  INCL 0, 1
-  0020  CALLN 0    ; tick
-  0022  JZ_S 0026
-  0024  JMP_S 0029
-  0026  INCL 0, 1
-  0029  LDL0
-  002a  PUSH_I8 10
-  002c  LT_S
-  002d  JNZ_S 0015
-  002f  CALLN 0    ; tick
-  0031  JZ_S 0035
-  0033  JMP_S 0037
-  0035  JMP_S 002f
-  0037  CALLN 0    ; tick
-  0039  JNZ_S 003c
-  003b  RET
-  003c  JMP_S 0037
+  000f  PUSH_0
+  0010  STL 0
+  0012  JMP_S 0027
+  0014  LDL0
+  0015  PUSH_I8 5
+  0017  BR_NE 001b
+  0019  JMP_S 002c
+  001b  INCL 0, 1
+  001e  CALLN 0    ; tick
+  0020  JZ_S 0024
+  0022  JMP_S 0027
+  0024  INCL 0, 1
+  0027  LDL0
+  0028  PUSH_I8 10
+  002a  BR_LT_S 0014
+  002c  CALLN 0    ; tick
+  002e  JZ_S 0032
+  0030  JMP_S 0034
+  0032  JMP_S 002c
+  0034  CALLN 0    ; tick
+  0036  JNZ_S 0039
+  0038  RET
+  0039  JMP_S 0034
 
 .func 3 args=0 locals=0 max_stack=0 ret=1    ; forever
-  003e  JMP_S 003e
+  003b  JMP_S 003b

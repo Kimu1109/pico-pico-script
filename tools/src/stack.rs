@@ -3,7 +3,7 @@
 
 use crate::decode::{decode, Operand};
 use crate::module::Module;
-use crate::opcodes::op;
+use crate::opcodes::{op, OperandKind};
 
 /// max_stack の上限（spec/bytecode.md §6 手順6）
 pub const MAX_STACK: u8 = 254;
@@ -46,7 +46,7 @@ pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
             Operand::Int(v) if matches!(ins.info.code, op::LDL | op::STL | op::TEEL) && v >= f.n_locals as i64 => {
                 return Err(format!("{pc:#06x}: local {v} out of range (n_locals = {})", f.n_locals));
             }
-            Operand::IncL(i, _) if i >= f.n_locals => {
+            Operand::IncL(i, _) | Operand::LocalOff(i, _) if i >= f.n_locals => {
                 return Err(format!("{pc:#06x}: local {i} out of range (n_locals = {})", f.n_locals));
             }
             _ => {}
@@ -124,7 +124,8 @@ pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
                     work.push((index_of(t as usize).unwrap(), nd));
                 }
             }
-            op::JZ | op::JNZ | op::JZ_S | op::JNZ_S => {
+            _ if ins.info.operand == OperandKind::Rel8 || ins.info.operand == OperandKind::Rel16 => {
+                // 条件付きの分岐（JZ・JNZ・BR_* など）：飛び先と次の命令
                 for t in ins.targets(*pc) {
                     work.push((index_of(t as usize).unwrap(), nd));
                 }

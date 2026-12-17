@@ -107,6 +107,7 @@ fn format_instr(m: &Module, names: &Names, func_names: &[String], pc: usize, ins
         Operand::None => name.to_string(),
         Operand::Rel(_) => format!("{name} {:04x}", ins.targets(pc)[0]),
         Operand::IncL(i, d) => format!("{name} {i}, {d}"),
+        Operand::LocalOff(i, o) => format!("{name} {i}, {o}"),
         Operand::Switch { default, cases } => {
             let mut t = format!("{name} {:04x}", next + *default as i64);
             for c in cases {
