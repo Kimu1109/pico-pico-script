@@ -5,7 +5,7 @@
 ## 最初に読むもの
 
 1. `docs/DESIGN.md` — 目標、言語仕様、API、実装フェーズ
-2. `spec/bytecode.md` — バイトコードとモジュール形式の仕様
+2. `spec/bytecode.md` — バイトコードとモジュール形式の仕様（デバッグ情報 `.ppd` とバックトレースは `spec/debug.md`）
 3. `vm/include/pps_opcodes.h` — opcode 定義（X-macro）
 
 ## 守ること
@@ -35,8 +35,8 @@ Rust（ルートの Cargo workspace：`tools/`、`compiler/`、`bind/rust/`、`t
 ```sh
 cargo build && cargo test
 cargo run -q -p ppstools --bin ppsasm -- in.ppsa -o out.ppb
-cargo run -q -p ppstools --bin ppsdis -- out.ppb
-cargo run -q -p ppsc -- prog.pico [more.pico...] -o prog.ppb [--disasm]
+cargo run -q -p ppstools --bin ppsdis -- out.ppb [--pc PC]   # 隣に .ppd があればソースの行も
+cargo run -q -p ppsc -- prog.pico [more.pico...] -o prog.ppb [--disasm] [-g]   # -g：デバッグ情報 prog.ppd（spec/debug.md）
 cargo run -q -p ppsc --bin ppsbind -- decl.pico -o bind.c --table NAME [--header bind.h]
 sh bind/size/measure.sh   # バインドの Flash 使用量（ARM、要 rustup target add thumbv8m.main-none-eabi）
 ```

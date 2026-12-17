@@ -1,0 +1,4 @@
+// debug.pico と一緒にコンパイルする（2 つめのファイル）
+fn lib_half(x: i32) -> i32 {
+    return x / 2
+}

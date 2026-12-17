@@ -1,0 +1,79 @@
+; バックトレース（spec/debug.md §2）：トラップのときの深さを VM が残し、pps_trap_caller_pc が
+; 呼び出し元の CALL・CALLI の位置を近い方から返す。pps_run は "  called from pc=N" と表示する。
+; 関数：0 = __init, 1 = leaf, 2 = mid, 3 = top, 4 以降は各ケース
+.native check 1 0
+
+.func leaf 1 1 0
+    PUSH_1
+    LDL0
+at_div:
+    DIV_S               ; 1 / 0 → DIV0
+    DROP
+    RET
+
+.func mid 1 1 0
+    LDL0
+    PUSH_1              ; f = 1（leaf）
+at_calli:
+    CALLI 1, 0
+    RET
+
+.func top 0 0 0
+    PUSH_0
+at_call_mid:
+    CALL mid
+    RET
+
+; entry → top → mid →（CALLI）→ leaf でトラップ：深さ 4
+; entry: main
+; trap: DIV0
+; trap-at: at_div
+; backtrace: at_calli at_call_mid at_call_top
+.func main 0 0 0 export
+    PUSH_I8 5
+    DROP
+at_call_top:
+    CALL top
+    RET
+
+; ホストから呼んだ関数そのものでトラップ：深さ 1、呼び出し元なし
+; entry: self
+; trap: DIV0
+; trap-at: at_self
+; backtrace:
+.func self 0 0 0 export
+    PUSH_1
+    PUSH_0
+at_self:
+    DIV_S
+    DROP
+    RET
+
+; ネイティブ関数がトラップを返した：CALLN はフレームを作らないので、呼び出し元は CALL の分だけ
+; entry: native
+; trap: TRAP
+; trap-at: at_check
+; backtrace: at_call_nf
+.func nfail 0 0 0
+    PUSH_0
+at_check:
+    CALLN check         ; check(false) → PPS_E_TRAP
+    RET
+
+.func native 0 0 0 export
+at_call_nf:
+    CALL nfail
+    RET
+
+; 呼び出しスタックがあふれた：トラップは CALL の位置で、その前までの呼び出しが残る（最大 64 フレーム）
+; entry: deep
+; trap: STACK
+.func rec 0 0 0
+at_rec:
+    CALL rec
+    RET
+
+.func deep 0 0 0 export
+at_call_rec:
+    CALL rec
+    RET

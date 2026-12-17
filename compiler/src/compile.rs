@@ -23,6 +23,8 @@ pub struct Output {
     pub gexport_names: Vec<String>,
     /// 宣言されたすべての `extern fn`（使われないものも。宣言順）。ppsbind が使う
     pub externs: Vec<ExternDecl>,
+    /// デバッグ情報：コード領域の pc → 文のソースの位置（pc の昇順。spec/debug.md §1.1）
+    pub lines: Vec<(u32, Pos)>,
 }
 
 /// 型を解決した `extern fn` 宣言
@@ -125,6 +127,9 @@ struct FuncInfo {
     /// 引数・戻り値の型を解決したか（0 まだ、1 解決中、2 済み。関数の値が const の中で先に要ることがある）
     sig: u8,
 }
+
+/// 関数のコードと、その中の pc → ソースの位置
+type Code = (Vec<u8>, Vec<(u32, Pos)>);
 
 /// 型付きの式。定数部分は畳み込み済み。
 #[derive(Clone, Debug)]
@@ -457,6 +462,7 @@ impl<'a> Compiler<'a> {
         for i in 0..self.globals.len() {
             let d = &decls[self.globals[i].decl];
             let DeclKind::Var { init: Some(e), .. } = &d.kind else { continue };
+            self.em().mark(d.pos);
             let want = self.globals[i].ty.clone();
             if let (Some(t), GLoc::Mem(off)) = (&want, &self.globals[i].loc) {
                 // 集約型の初期値（DESIGN.md §4.7）
@@ -490,7 +496,7 @@ impl<'a> Compiler<'a> {
         if fx.temp_overflow {
             return err(Pos::default(), "too many temporaries in global initializers");
         }
-        codes.push(fx.em.encode().map_err(|m| Diag::new(Pos::default(), m))?);
+        codes.push(fx.em.encode_lines().map_err(|m| Diag::new(Pos::default(), m))?);
         // 初期化式の min・max などが使う一時ローカル
         n_locals.push(fx.max as u8);
 
@@ -506,15 +512,18 @@ impl<'a> Compiler<'a> {
         let mut used_f32 = false;
         let mut func_names = vec!["__init".to_string()];
         let mut export_names = Vec::new();
-        for (i, code) in codes.iter().enumerate() {
+        let mut lines = Vec::new();
+        for (i, (code, ls)) in codes.iter().enumerate() {
             let (n_args, n_ret) = if i == 0 {
                 (0, 0)
             } else {
                 let f = &self.funcs[i - 1];
                 (f.params.iter().map(Ty::cells).sum::<u32>() as u8, f.ret.is_some() as u8)
             };
-            m.funcs.push(Func { code_off: m.code.len() as u32, n_args, n_locals: n_locals[i], max_stack: 0, n_ret });
+            let off = m.code.len() as u32;
+            m.funcs.push(Func { code_off: off, n_args, n_locals: n_locals[i], max_stack: 0, n_ret });
             m.code.extend_from_slice(code);
+            lines.extend(ls.iter().map(|&(pc, pos)| (off + pc, pos)));
         }
         for (i, f) in self.funcs.iter().enumerate() {
             let d = &decls[f.decl];
@@ -616,7 +625,7 @@ impl<'a> Compiler<'a> {
                 ret: e.ret.clone(),
             })
             .collect();
-        Ok(Output { module: m, func_names, native_names, export_names, gexport_names, externs })
+        Ok(Output { module: m, func_names, native_names, export_names, gexport_names, externs, lines })
     }
 
     // ---- 型 ----
@@ -1989,7 +1998,7 @@ impl<'a> Compiler<'a> {
     /// 関数のコードを作る。要素の番地の再利用（DESIGN.md §4.6）のため 2 回生成する：1 回目はすべての番地を
     /// 隠れローカルに残して、後で使われたものを調べ、2 回目は使われたものだけを残す（1 回しか使わない番地に
     /// TEEL を足さないため）。型検査の結果・文字列・ネイティブ番号は 1 回目と同じになる。
-    fn gen_fn(&mut self, fi: usize) -> Res<(Vec<u8>, u8)> {
+    fn gen_fn(&mut self, fi: usize) -> Res<(Code, u8)> {
         self.gen_fn_pass(fi, None)?;
         let hits = std::mem::take(&mut self.fx.as_mut().unwrap().site_hit);
         self.fx = None;
@@ -1998,7 +2007,7 @@ impl<'a> Compiler<'a> {
         Ok(r)
     }
 
-    fn gen_fn_pass(&mut self, fi: usize, site_on: Option<Vec<bool>>) -> Res<(Vec<u8>, u8)> {
+    fn gen_fn_pass(&mut self, fi: usize, site_on: Option<Vec<bool>>) -> Res<(Code, u8)> {
         let d = &self.decls[self.funcs[fi].decl];
         let DeclKind::Fn { params, body, .. } = &d.kind else { unreachable!() };
         let mut fx = FnCtx::new(&d.name, self.funcs[fi].ret.clone());
@@ -2021,7 +2030,7 @@ impl<'a> Compiler<'a> {
         if fx.temp_overflow {
             return err(d.pos, "too many local variables (max 255 including parameters and temporaries)");
         }
-        let code = fx.em.encode().map_err(|m| Diag::new(d.pos, m))?;
+        let code = fx.em.encode_lines().map_err(|m| Diag::new(d.pos, m))?;
         Ok((code, fx.max as u8))
     }
 
@@ -2233,6 +2242,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn stmt(&mut self, s: &Stmt) -> Res<()> {
+        self.em().mark(s.pos);
         match &s.kind {
             StmtKind::Var { name, ty, init } => {
                 let want = match ty {
@@ -2343,6 +2353,7 @@ impl<'a> Compiler<'a> {
                     self.place_loop_head(head, r0);
                     self.loop_body(body, end, l_cond)?;
                     self.place_label(l_cond);
+                    self.em().mark(expr_start(cond));
                     self.gen_cond(&c, head, true);
                 }
                 self.place_label(end);
@@ -2445,6 +2456,7 @@ impl<'a> Compiler<'a> {
         self.place_loop_head(head, r0);
         self.loop_body(body, l_end, cont)?;
         self.place_label(cont);
+        self.em().mark(var_pos);
         let i = || Box::new(TE::Local(slot));
         if inclusive {
             self.gen_cond(&TE::Bin(BinOp::Eq, i(), Box::new(bound.clone()), ty.clone()), l_end, true);
@@ -3085,6 +3097,15 @@ impl FnCtx {
 
 /// 整数の比較演算子の命令（s：符号付き）
 /// 式の値のセル数（スライスの値は 2）
+/// 式の書き始めの位置（二項演算・添字・フィールドの式の pos は演算子の位置なので、左端までたどる）
+fn expr_start(e: &Expr) -> Pos {
+    match &e.kind {
+        ExprKind::Binary(_, a, _) | ExprKind::Index(a, _) | ExprKind::Field(a, _) | ExprKind::Cast(a, _) => expr_start(a),
+        ExprKind::CallV(f, _) => expr_start(f),
+        _ => e.pos,
+    }
+}
+
 fn te_cells(te: &TE) -> u32 {
     if matches!(te, TE::Pair(..)) {
         2

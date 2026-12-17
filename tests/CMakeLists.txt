@@ -85,6 +85,11 @@ if(PPS_BUILD_TOOLS)
                  COMMAND ${PPSCTEST} e2e --pps-run $<TARGET_FILE:pps_run> --work ${CMAKE_BINARY_DIR}/e2e ${t})
         set_tests_properties(e2e.${name} PROPERTIES SKIP_RETURN_CODE 77)
     endforeach()
+
+    # デバッグ情報（spec/debug.md、DESIGN.md §8 P9）：ppsc -g・ppsdis --pc/--ppd・pps_run --ppd
+    add_test(NAME debug.cli
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/debug/cli.sh ${PPS_CARGO_DIR}/debug/ppsc ${PPS_CARGO_DIR}/debug/ppsdis
+                     $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/debug ${CMAKE_CURRENT_SOURCE_DIR}/e2e)
 endif()
 
 # NuttX ポート（vm/port/nuttx、DESIGN.md §8 P4）のホスト側のコードを PC でビルドし、埋め込んだ e2e テストを

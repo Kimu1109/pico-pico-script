@@ -296,6 +296,57 @@ static void test_globals(void)
     CHECK(pps_load(&vm, m, sizeof(m)) == PPS_E_BADMOD);
 }
 
+/* バックトレース（spec/debug.md §2）：トラップで深さが残り、成功した呼び出しで 0 に戻る */
+static void test_backtrace(void)
+{
+    static uint32_t stack[16];
+    static uint8_t frames[4 * PPS_FRAME_SIZE];
+    static uint8_t verify_buf[64];
+    static pps_native_fn slots[1];
+    /* 関数 0 = __init（RET）、1 = CALL 2; RET、2 = 1 / 0（DIV0） */
+    static const uint8_t code[] = {
+        PPS_OP_RET,
+        PPS_OP_CALL, 2, 0, PPS_OP_RET,
+        PPS_OP_PUSH_1, PPS_OP_PUSH_0, PPS_OP_DIV_S, PPS_OP_DROP, PPS_OP_RET,
+    };
+    uint8_t mod[24 + 3 * 8 + sizeof(code)];
+    pps_vm vm;
+    pps_config cfg;
+
+    memset(mod, 0, sizeof(mod));
+    memcpy(mod, "PPB0", 4);
+    mod[4] = 1;                    /* version */
+    mod[8] = 3;                    /* n_funcs */
+    put32(mod + 20, sizeof(code)); /* code_size */
+    put32(mod + 32, 1u);           /* 関数 1：code_off 1、max_stack 0 */
+    put32(mod + 40, 5u);           /* 関数 2：code_off 5、max_stack 2 */
+    mod[46] = 2;
+    memcpy(mod + 48, code, sizeof(code));
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.stack = stack;           cfg.stack_cells = 16;
+    cfg.frames = frames;         cfg.max_frames = 4;
+    cfg.verify_buf = verify_buf; cfg.verify_buf_size = sizeof(verify_buf);
+    cfg.native_slots = slots;    cfg.max_slots = 1;
+    CHECK(pps_vm_init(&vm, &cfg) == PPS_OK);
+    CHECK(pps_load(&vm, mod, sizeof(mod)) == PPS_OK);
+    CHECK(pps_trap_depth(&vm) == 0u);
+
+    CHECK(pps_call(&vm, 1, NULL, 0, NULL) == PPS_E_DIV0);
+    CHECK(pps_trap_pc(&vm) == 7u);
+    CHECK(pps_trap_depth(&vm) == 2u);
+    CHECK(pps_trap_caller_pc(&vm, 0) == PPS_NO_PC);
+    CHECK(pps_trap_caller_pc(&vm, 1) == 1u); /* CALL 2 の位置 */
+    CHECK(pps_trap_caller_pc(&vm, 2) == PPS_NO_PC);
+
+    CHECK(pps_call(&vm, 2, NULL, 0, NULL) == PPS_E_DIV0);
+    CHECK(pps_trap_depth(&vm) == 1u);
+    CHECK(pps_trap_caller_pc(&vm, 1) == PPS_NO_PC);
+
+    CHECK(pps_call(&vm, 0, NULL, 0, NULL) == PPS_OK);
+    CHECK(pps_trap_depth(&vm) == 0u);
+}
+
 int main(void)
 {
     test_opcodes();
@@ -304,6 +355,7 @@ int main(void)
     test_sig();
     test_natives();
     test_globals();
+    test_backtrace();
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

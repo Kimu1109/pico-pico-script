@@ -1,0 +1,41 @@
+; ppb version=1 flags=0x0000 globals=8 rom=0 code=54
+
+.func 0 args=0 locals=0 max_stack=1 ret=0    ; __init
+  0000  PUSH_I8 7
+  0002  STG 0
+  0005  RET
+
+.func 1 args=1 locals=4 max_stack=2 ret=1    ; loops
+  0006  PUSH_0
+  0007  STL 1
+  0009  PUSH_0
+  000a  STL 2
+  000c  LDL0
+  000d  STL 3
+  000f  JMP_S 0019
+  0011  LDL1
+  0012  LDL2
+  0013  ADD
+  0014  STL 1
+  0016  INCL 2, 1
+  0019  LDL2
+  001a  LDL3
+  001b  BR_LT_S 0011
+  001d  JMP_S 0027
+  001f  LDL1
+  0020  LDL1
+  0021  CALL 2    ; lib_half
+  0024  SUB
+  0025  STL 1
+  0027  LDL1
+  0028  PUSH_I8 100
+  002a  BR_GT_S 001f
+  002c  INCL 1, 1
+  002f  LDL1
+  0030  RET1
+
+.func 2 args=1 locals=1 max_stack=2 ret=1    ; lib_half
+  0031  LDL0
+  0032  PUSH_I8 2
+  0034  DIV_S
+  0035  RET1

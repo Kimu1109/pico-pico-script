@@ -4,6 +4,7 @@
 言語名は pico-pico-script です。C の接頭辞は `pps_`/`PPS_`、ソースの拡張子は `.pico`、モジュールは `.ppb`（magic `"PPB0"`）、アセンブリは `.ppsa` です（§9）。
 
 - バイトコードの詳細仕様：[`spec/bytecode.md`](../spec/bytecode.md)
+- デバッグ情報（`.ppd`）とバックトレース：[`spec/debug.md`](../spec/debug.md)
 - opcode 定義（唯一の正）：[`vm/include/pps_opcodes.h`](../vm/include/pps_opcodes.h)
 
 ## 1. 目標と非目標
@@ -54,6 +55,7 @@ pico-pico-script/
 │   └── DESIGN.md             # この文書
 ├── spec/
 │   ├── bytecode.md           # バイトコード仕様（唯一の正）
+│   ├── debug.md              # デバッグ情報 .ppd とバックトレース（P9）
 │   └── grammar.ebnf          # 文法（§4 から起こす）
 ├── vm/                       # デバイス側。C99、標準ライブラリは <stdint.h> <stddef.h> <string.h> のみ
 │   ├── include/
@@ -531,6 +533,22 @@ uint8_t       *pps_global_ptr(pps_vm *vm, int32_t off, uint16_t size);
 
 - `pps_bind.h` に、スライスの引数の取り出しと、整列していない要素の読み書きのヘルパーを足します。
 
+### 6.3 デバッグ（P9）
+
+デバッグ情報とバックトレースの詳細は `spec/debug.md` が正です。
+
+- `ppsc -g` は `.ppb` と同じ名前の `.ppd`（テキスト）に、関数の開始位置と、文ごとの pc → ソースの位置（ファイル・行・列）を書きます。
+  `.ppb` は `-g` の有無で変わらず、VM も Flash も関係しません。
+- `ppsdis --ppd` はソースの位置と行を逆アセンブルにはさみ、`ppsdis --pc` は pc（マイコンが表示したもの）をソースの位置にします。
+  `pps_run` は `.ppb` の隣の `.ppd` を読んで、トラップの位置とバックトレースをソースの位置で表示します。
+- VM はトラップしたときに呼び出しスタックの深さを残し、次の API で呼び出し元の pc を返します（`pps_vm` は増えない）：
+
+```c
+#define PPS_NO_PC 0xFFFFFFFFu
+uint16_t pps_trap_depth(const pps_vm *vm);                     /* 直近のトラップのときに動いていた関数の数 */
+uint32_t pps_trap_caller_pc(const pps_vm *vm, uint16_t level); /* level 段上の呼び出し命令の pc（1 から depth-1） */
+```
+
 ## 7. 実装上の制約（VM）
 
 - C99。`-std=c99 -Wall -Wextra -Wpedantic -Werror` で警告なしにビルドできること。
@@ -554,6 +572,7 @@ uint8_t       *pps_global_ptr(pps_vm *vm, int32_t off, uint16_t size);
 | P6 | 高速化 | RP2350 の実機で、P5 の 3 つの処理（loop・structs・native）の実行時間がどれも Lua 5.4（LUA_32BITS）以下。VM の Flash の増分を `bench/README.md` に記録（§1 の目標は満たしたまま） |
 | P7 | 言語仕様 v1（§4.7・§6.2） | §4.7 の全機能に `tests/compiler/` のゴールデンと `tests/e2e/` の実行テストがあり、型エラーの代表例（各機能で1つ以上）がある。`BCHKV` と新しいモジュール形式に `tests/vm/` のテスト（拒否されるべきモジュールを含む）がある。スライスの引数を3言語のバインドで受け取る e2e テストがある。`export var` をホストから読み書きするテストがある。VM の Flash・`pps_vm` の大きさを測り、§1 の目標を満たしたまま増分を `bench/README.md` に記録 |
 | P8 | 言語仕様 v1 の残り（§4.7 の関数の値と標準のネイティブ関数） | 関数の値にゴールデン・e2e・型エラーのテストがあり、`CALLI` に `tests/vm/` のテスト（0・範囲外・型の合わない番号のトラップ、n_ret > 1 の拒否）がある。`std/std.pico` を使う e2e テストが posix と NuttX（sim）で通る。VM の Flash の増分を `bench/README.md` に記録 |
+| P9 | デバッグ情報とバックトレース（§6.3、spec/debug.md） | `ppsc -g` の `.ppd` にゴールデンのテストがあり、`-g` で `.ppb` が変わらないことを確かめる。`ppsdis --ppd`・`--pc` のテストがある。トラップの位置とバックトレース（`CALL`・`CALLI` を通る、3段以上）を `pps_run` で表示する e2e テストがあり、`pps_trap_depth`・`pps_trap_caller_pc` に C のテストがある。NuttX の `pps` がトラップで呼び出し元の pc を表示する。VM の Flash の増分を `bench/README.md` に記録 |
 
 P6 は2段階で進め、段階ごとに実機で測ります（測り方と結果は `bench/README.md`）。P5 で、遅い理由が命令の数（レジスタ型の Lua の約2倍）と、`-Os` で振り分けが1か所にまとめられることだと分かったためです。
 
@@ -579,6 +598,8 @@ P7 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 �
 
 P8 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 の条件で 4,679 B（+112 B）、`pps_vm` は 108 B（変わらず）です（`bench/README.md`）。テストは、関数の値のゴールデン（`tests/compiler/fnvals`）・e2e（`tests/e2e/fnvals.pico`・`trap_fnval.pico`）・型エラー（`tests/compiler/errors/fn_*`）、`CALLI` の VM テスト（`tests/vm/calli.ppsa`・`calli_bad.ppsa`）、`std/std.pico` を使う e2e（`tests/e2e/std.pico`、posix と NuttX の sim）です。
 
+P9 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 の条件で 4,725 B（+46 B、リンク後は +8 B）、`pps_vm` は 108 B（変わらず）です（`bench/README.md`）。テストは、`.ppd` のゴールデン（`tests/compiler/debug.pico`）、`-g` で `.ppb` が変わらないこと・`ppsdis --ppd`・`--pc`・`pps_run --ppd`（`tests/debug/cli.sh`）、バックトレースの e2e（`tests/e2e/trap_backtrace.pico`、`CALL`・`CALLI` を通って 4 段、2 つのファイル）と VM テスト（`tests/vm/backtrace.ppsa`）、C の API のテスト（`tests/unit/test_api.c`）です。e2e はすべて `.ppd` を書いて実行します。
+
 テスト用のネイティブ関数として、posix ポートは標準の4つ（`print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`millis() -> u32`。§4.7）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
 
 ## 9. 未決事項
@@ -598,6 +619,8 @@ P8 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 �
 6. **import は設けない**（2026-12-17）：今の方式（複数のファイルを1つの名前空間に並べる）のまま。
 
 7. **標準のネイティブ関数**（2026-12-17）：`print_i32`・`print_u32`・`print_str`・`millis() -> u32` を `std/std.pico` に宣言し、どのポートでも用意する。数学関数は f32 のポートだけの任意の標準、GPIO などはポートごとの宣言ファイル。
+
+8. **デバッグ情報**（2026-12-17）：`.ppb` とは別のテキストのファイル `.ppd`（文ごとの行と列）。トラップしたときのバックトレースを、呼び出しスタックの深さを残す方法で取れるようにする（§6.3、P9）。
 
 後で決めるもの（v1 では見送る）：
 

@@ -1,0 +1,20 @@
+// P9（spec/debug.md）：ppsc -g のデバッグ情報。文ごとの先頭の pc と、ループの末尾の条件・更新の位置
+// debug: ppd
+// with: inc/debug_lib.pico
+var k: i32 = 7                                 // __init の line（宣言の位置）
+var z: i32                                     // 初期値なし：命令を出さないので line もない
+
+fn loops(n: i32) -> i32 {
+    var s = 0
+    for i in 0..n {                            // 末尾の INCL と条件に変数 i の位置
+        s += i
+    }
+    while s > 100 {                            // 末尾の条件に条件の式の位置（s の位置）
+        s = s - lib_half(s)                    // 2 つめのファイルの関数を呼ぶ
+    }
+    if false {                                 // 消える分岐：line を書かない
+        s = 0
+    }
+    { s += 1 }                                 // ブロックと中の文が同じ pc：内側の文
+    return s
+}

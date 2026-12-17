@@ -16,7 +16,9 @@
 //! 止まること）、`// entry: NAME`（呼ぶエクスポート。省略時は main）、`// requires: f32` / `!f32`、
 //! `// with: FILE`（一緒にコンパイルする入力ファイル。同じディレクトリからの相対パス）、
 //! `// load: NAME`（pps_run がロードでそのエラーになること。ホストのネイティブとの sig の不一致など）、
-//! `// args: ...`（pps_run に渡すオプション。`--set NAME=V`・`--get NAME` で export var をホストから読み書きする）。
+//! `// args: ...`（pps_run に渡すオプション。`--set NAME=V`・`--get NAME` で export var をホストから読み書きする）、
+//! `// where: TEXT`（トラップしたときに pps_run が表示する位置とバックトレースの1行。`at …`・`called from …` を順に）。
+//! e2e はデバッグ情報（spec/debug.md）も `.ppb` の隣に書くので、pps_run はソースの位置で表示する。
 //! 終了コード：0 成功、1 失敗、2 使い方の誤り、77 スキップ（CTest の SKIP_RETURN_CODE）。
 
 use std::path::{Path, PathBuf};
@@ -66,6 +68,10 @@ fn e2e(pps_run: &Path, work: &Path, pico: &Path) -> Result<E2e, String> {
     let stem = pico.file_stem().unwrap().to_string_lossy();
     let ppb = work.join(format!("{stem}.ppb"));
     std::fs::write(&ppb, out.module.to_bytes()).map_err(|e| format!("{}: {e}", ppb.display()))?;
+    let mut names = vec![pico.file_name().unwrap().to_string_lossy().to_string()];
+    names.extend(directives(&src, "with"));
+    let ppd = work.join(format!("{stem}.ppd"));
+    std::fs::write(&ppd, ppsc::debug_info(&out, &names).to_text()).map_err(|e| format!("{}: {e}", ppd.display()))?;
 
     let entry = directives(&src, "entry").pop().unwrap_or_else(|| "main".into());
     let args: Vec<String> = directives(&src, "args").iter().flat_map(|a| a.split_whitespace().map(String::from).collect::<Vec<_>>()).collect();
@@ -97,6 +103,17 @@ fn e2e(pps_run: &Path, work: &Path, pico: &Path) -> Result<E2e, String> {
             if !run.status.success() {
                 errs.push(format!("pps_run failed (exit {:?}): {stderr}", run.status.code()));
             }
+        }
+    }
+    let wheres = directives(&src, "where");
+    if !wheres.is_empty() {
+        let got: Vec<&str> = stderr
+            .lines()
+            .filter(|l| l.starts_with("  at ") || l.starts_with("  called from "))
+            .map(str::trim)
+            .collect();
+        if got != wheres {
+            errs.push(format!("backtrace differs\n--- want ---\n{}\n--- got ---\n{}", wheres.join("\n"), got.join("\n")));
         }
     }
     if errs.is_empty() {

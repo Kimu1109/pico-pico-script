@@ -12,6 +12,7 @@
 //!   ; trap: CODE             pps_call が返すべき状態（TRAP, DIV0, MEM, ...）
 //!   ; trap-at: LABEL         トラップ位置（コードラベル）
 //!   ; trap-arg: N            TRAP 命令のオペランド
+//!   ; backtrace: L1 L2 ...   トラップしたときの呼び出し元（CALL・CALLI の位置のラベル。近い方から。spec/debug.md §2）
 //!   ; load: CODE             pps_load が返すべき状態
 //!   ; patch: EXPR B0 B1 ...  このケースのモジュールの EXPR の位置にバイト列を上書きする
 //!   ; truncate: EXPR         このケースのモジュールを EXPR バイトに切り詰める
@@ -38,6 +39,7 @@ struct Case {
     trap: Option<String>,
     trap_at: Option<String>,
     trap_arg: Option<String>,
+    backtrace: Option<Vec<String>>,
     load: Option<String>,
     patches: Vec<(String, Vec<String>)>,
     truncate: Option<String>,
@@ -58,7 +60,7 @@ fn parse_spec(src: &str) -> Result<Spec, String> {
         let rest = rest.trim_start();
         let Some((key, val)) = rest.split_once(':') else { continue };
         let key = key.trim();
-        if !matches!(key, "requires" | "entry" | "expect" | "trap" | "trap-at" | "trap-arg" | "load" | "patch" | "truncate" | "vm-args") {
+        if !matches!(key, "requires" | "entry" | "expect" | "trap" | "trap-at" | "trap-arg" | "backtrace" | "load" | "patch" | "truncate" | "vm-args") {
             continue;
         }
         // expect は先頭の空白 1 個だけを取り除き、残りはそのまま比べる
@@ -90,6 +92,7 @@ fn parse_spec(src: &str) -> Result<Spec, String> {
             }
             "trap-at" => c.trap_at = Some(v),
             "trap-arg" => c.trap_arg = Some(v),
+            "backtrace" => c.backtrace = Some(v.split_whitespace().map(str::to_string).collect()),
             "patch" => {
                 let mut it = v.split_whitespace().map(str::to_string);
                 let at = it.next().ok_or(format!("line {}: patch needs a position", i + 1))?;
@@ -261,6 +264,20 @@ fn run(pps_run: &Path, work: &Path, file: &Path) -> Result<bool, String> {
                 line.starts_with(&want)
             };
             let arg_ok = c.trap_arg.as_ref().is_none_or(|a| line.contains(&format!(" arg={a}")));
+            if let Some(bt) = &c.backtrace {
+                let mut want_bt = Vec::new();
+                for label in bt {
+                    match asm.labels.get(label) {
+                        Some(Some(off)) => want_bt.push(format!("  called from pc={off}")),
+                        Some(None) => return Err(format!("backtrace: label `{label}` is used in more than one function")),
+                        None => return Err(format!("backtrace: no label `{label}`")),
+                    }
+                }
+                let got_bt: Vec<&str> = stderr.lines().filter(|l| l.starts_with("  called from ")).collect();
+                if got_bt != want_bt.iter().map(String::as_str).collect::<Vec<_>>() {
+                    problems.push(format!("backtrace differs\n  expected: {want_bt:?}\n  got:      {got_bt:?}"));
+                }
+            }
             if code != Some(1) || !pc_ok || !arg_ok {
                 problems.push(format!("expected `{want}`{}, got exit {code:?}, stderr {stderr:?}",
                     c.trap_arg.as_ref().map(|a| format!(" arg={a}")).unwrap_or_default()));

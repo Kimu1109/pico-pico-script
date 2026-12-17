@@ -74,7 +74,7 @@ struct pps_vm {
 
     /* 実行状態 */
     uint16_t       sp;           /* 値スタックの使用セル数 */
-    uint16_t       n_frames;     /* 呼び出しスタックの使用フレーム数 */
+    uint16_t       n_frames;     /* 直近のトラップのときの呼び出しの深さ（トラップしていなければ 0） */
     uint8_t        state;        /* PPS_ST_* のビット和 */
     uint8_t        trap_arg;     /* 直近の TRAP 命令のオペランド */
     uint32_t       arena_top;    /* アリーナの次の確保位置（RAM 領域内のオフセット） */
@@ -104,6 +104,10 @@ void        pps_arena_reset(pps_vm *vm);
 
 uint32_t    pps_trap_pc(const pps_vm *vm);   /* 直近のトラップ位置（コード領域内のオフセット） */
 uint8_t     pps_trap_arg(const pps_vm *vm);  /* TRAP 命令のオペランド */
+/* バックトレース（spec/debug.md §2）。次の pps_call・pps_load まで有効 */
+#define PPS_NO_PC 0xFFFFFFFFu
+uint16_t    pps_trap_depth(const pps_vm *vm);                     /* 直近のトラップのときに動いていた関数の数 */
+uint32_t    pps_trap_caller_pc(const pps_vm *vm, uint16_t level); /* level 段上の CALL/CALLI の pc。範囲外は PPS_NO_PC */
 
 /* ref から len バイトを読める位置。範囲外なら NULL。ROM も可（ネイティブ関数のスライス引数） */
 const uint8_t *pps_mem_ro(const pps_vm *vm, uint32_t ref, uint32_t len);

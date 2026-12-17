@@ -6,6 +6,8 @@
  *     --verify-buf N   検証用の作業領域を N バイトにする（既定 64KB、最大も 64KB）
  *     --set NAME=V     ロードの後（__init の後）、呼ぶ前に export var NAME の先頭 4 バイトに V（i32・u32）を書く
  *     --get NAME       呼んだ後に export var NAME のバイトを 16 進で表示する（"NAME: 01 02 ..."）
+ *     --ppd FILE       デバッグ情報（spec/debug.md）。省略時は module.ppb の隣の module.ppd があれば読む
+ *   トラップしたときは、トラップの位置と呼び出し元（バックトレース）を .ppd でソースの位置にして表示する。
  *   pps_run --features                VM のビルド構成を表示する（例："f32 vm"）
  *
  * 終了コード：0 = 正常終了、1 = ロード失敗またはトラップ、2 = 使い方の誤り・入出力エラー
@@ -16,6 +18,7 @@
 #include <string.h>
 
 #include "natives.h"
+#include "ppd.h"
 #include "pps_vm.h"
 
 #define STACK_CELLS  1024u
@@ -44,6 +47,42 @@ static const char *status_name(pps_status s)
     case PPS_E_BADMOD: return "BADMOD";
     }
     return "?";
+}
+
+/* トラップの位置と呼び出し元（spec/debug.md §2）。d が NULL なら pc だけ */
+static void print_backtrace(const ppd *d)
+{
+    char where[512];
+    uint16_t depth = pps_trap_depth(&vm);
+    uint16_t lv;
+    if (d != NULL && depth > 0u) {
+        ppd_describe(d, pps_trap_pc(&vm), where, sizeof(where));
+        fprintf(stderr, "  at %s\n", where);
+    }
+    for (lv = 1; lv < depth; lv++) {
+        ppd_describe(d, pps_trap_caller_pc(&vm, lv), where, sizeof(where));
+        fprintf(stderr, "  called from %s\n", where);
+    }
+}
+
+/* .ppd を読む。explicit でなければ（module の隣を探したなら）、ファイルがないときは黙って NULL */
+static ppd *open_ppd(const char *path, int explicit_path, const uint8_t *mod, uint32_t size)
+{
+    const char *why;
+    ppd *d;
+    FILE *f;
+    if (!explicit_path) {
+        f = fopen(path, "r");
+        if (f == NULL) {
+            return NULL;
+        }
+        fclose(f);
+    }
+    d = ppd_load(path, mod, size, &why);
+    if (d == NULL) {
+        fprintf(stderr, "warning: %s: %s\n", path, why);
+    }
+    return d;
 }
 
 /* ファイル全体を読む。モジュールは 4 バイト境界に置く（malloc の戻り値は十分に整列している）。 */
@@ -158,6 +197,9 @@ int main(int argc, char **argv)
     uint32_t ram_size = RAM_SIZE;
     uint32_t verify_size = VERIFY_BUF;
     int i = 1;
+    const char *ppd_path = NULL;
+    char ppd_auto[1024];
+    ppd *dbg = NULL;
 
     if (argc == 2 && strcmp(argv[1], "--features") == 0) {
 #ifdef PPS_ENABLE_F32
@@ -181,6 +223,9 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--set") == 0 && n_sets < MAX_GVARS) {
             sets[n_sets++] = argv[i + 1];
             ok = 1;
+        } else if (strcmp(argv[i], "--ppd") == 0) {
+            ppd_path = argv[i + 1];
+            ok = 1;
         } else if (strcmp(argv[i], "--get") == 0 && n_gets < MAX_GVARS) {
             gets[n_gets++] = argv[i + 1];
             ok = 1;
@@ -193,7 +238,7 @@ int main(int argc, char **argv)
         }
     }
     if (argc - i < 1 || argc - i > 2) {
-        fprintf(stderr, "usage: %s [--ram N] [--verify-buf N] [--set NAME=V]... [--get NAME]... <module.ppb> [export]\n", argv[0]);
+        fprintf(stderr, "usage: %s [--ram N] [--verify-buf N] [--set NAME=V]... [--get NAME]... [--ppd FILE] <module.ppb> [export]\n", argv[0]);
         return 2;
     }
     if (argc - i == 2) {
@@ -205,6 +250,16 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s: cannot read file\n", argv[i]);
         return 2;
     }
+    if (ppd_path != NULL) {
+        dbg = open_ppd(ppd_path, 1, mod, size);
+    } else {
+        size_t n = strlen(argv[i]);
+        if (n > 4u && n < sizeof(ppd_auto) && strcmp(argv[i] + n - 4u, ".ppb") == 0) {
+            memcpy(ppd_auto, argv[i], n + 1u);
+            ppd_auto[n - 1u] = 'd';
+            dbg = open_ppd(ppd_auto, 0, mod, size);
+        }
+    }
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.stack = stack;               cfg.stack_cells = STACK_CELLS;
@@ -213,6 +268,7 @@ int main(int argc, char **argv)
     cfg.natives = pps_posix_natives(&cfg.n_natives);
     cfg.natives_sorted = 1;
     if (cfg.natives == NULL) {
+        ppd_free(dbg);
         free(mod);
         return 2;
     }
@@ -226,6 +282,8 @@ int main(int argc, char **argv)
     if (st != PPS_OK) {
         fflush(stdout);
         fprintf(stderr, "load failed: %s (pc=%" PRIu32 ")\n", status_name(st), pps_trap_pc(&vm));
+        print_backtrace(dbg); /* __init でのトラップなら深さが 1 以上 */
+        ppd_free(dbg);
         free(mod);
         return 1;
     }
@@ -233,6 +291,7 @@ int main(int argc, char **argv)
     for (k = 0; k < n_sets; k++) {
         if (!set_global(&vm, sets[k])) {
             fprintf(stderr, "bad --set: %s\n", sets[k]);
+            ppd_free(dbg);
             free(mod);
             return 2;
         }
@@ -240,6 +299,7 @@ int main(int argc, char **argv)
     func = pps_find_export(&vm, entry);
     if (func < 0) {
         fprintf(stderr, "export not found: %s\n", entry);
+        ppd_free(dbg);
         free(mod);
         return 1;
     }
@@ -251,15 +311,19 @@ int main(int argc, char **argv)
             fprintf(stderr, " arg=%u", (unsigned)pps_trap_arg(&vm));
         }
         fputc('\n', stderr);
+        print_backtrace(dbg);
+        ppd_free(dbg);
         free(mod);
         return 1;
     }
     for (k = 0; k < n_gets; k++) {
         if (!get_global(&vm, gets[k])) {
+            ppd_free(dbg);
             free(mod);
             return 1;
         }
     }
+    ppd_free(dbg);
     free(mod);
     return 0;
 }

@@ -5,7 +5,7 @@ Cargo クレート `ppstools` です。ライブラリと 3 つのコマンド�
 | コマンド | 用途 |
 | --- | --- |
 | `ppsasm <in.ppsa> -o <out.ppb>` | アセンブリから `.ppb` を作る |
-| `ppsdis <in.ppb> [--name NAME]...` | `.ppb` を逆アセンブルする |
+| `ppsdis <in.ppb> [--name NAME]... [--ppd FILE] [--pc PC]...` | `.ppb` を逆アセンブルする。デバッグ情報（`--ppd`、省略時は隣の `.ppd`）があれば関数名とソースの行をはさむ。`--pc` は pc（10 進、`0x` で 16 進）をソースの位置にする（spec/debug.md） |
 | `ppstest run ...` / `ppstest coverage <dir>` | VM テスト（`tests/vm/*.ppsa`）のランナー。CTest から呼ばれる |
 
 ライブラリ（`src/`）はコンパイラ（`compiler/`）からも使います。
@@ -79,6 +79,7 @@ loop:                          ; コードラベル（関数内で有効）
 | `; trap: CODE` | `pps_call` が返すべき状態（`TRAP` `DIV0` `MEM` `BOUNDS` `OOM` `STACK` `BADMOD`） |
 | `; trap-at: LABEL` | トラップした命令の位置（コードラベル） |
 | `; trap-arg: N` | `TRAP` 命令のオペランド |
+| `; backtrace: L1 L2 ...` | トラップしたときの呼び出し元（`CALL`・`CALLI` の位置のラベル、近い方から。空ならなし）。spec/debug.md §2 |
 | `; load: CODE` | `pps_load` が返すべき状態 |
 | `; patch: EXPR B0 B1 ...` | このケースのモジュールの EXPR の位置にバイト列を上書きする（壊れたモジュールのテスト用） |
 | `; truncate: EXPR` | このケースのモジュールを EXPR バイトに切り詰める |

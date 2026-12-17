@@ -165,6 +165,16 @@ struct run_result {
     uint32_t   call_us;
 };
 
+/* トラップしたときの呼び出し元の pc（spec/debug.md §2）。PC で ppsdis --pc に渡すとソースの位置になる */
+static void print_callers(void)
+{
+    uint16_t depth = pps_trap_depth(&g_vm);
+    uint16_t lv;
+    for (lv = 1; lv < depth; lv++) {
+        printf("  called from pc=%" PRIu32 "\n", pps_trap_caller_pc(&g_vm, lv));
+    }
+}
+
 static struct run_result run(const uint8_t *module, uint32_t size, const char *entry)
 {
     struct run_result r;
@@ -314,6 +324,7 @@ static int run_file(const char *path, const char *entry)
     fflush(stdout);
     if (r.load != PPS_OK) {
         printf("load failed: %s (pc=%" PRIu32 ")\n", status_name(r.load), pps_trap_pc(&g_vm));
+        print_callers(); /* __init でのトラップなら呼び出し元がある */
         return 1;
     }
     if (r.no_entry) {
@@ -322,6 +333,7 @@ static int run_file(const char *path, const char *entry)
     }
     if (r.call != PPS_OK) {
         printf("trap: %s at pc=%" PRIu32 "\n", status_name(r.call), pps_trap_pc(&g_vm));
+        print_callers();
         return 1;
     }
     return 0;

@@ -4,6 +4,8 @@
 //!   環境変数 `PPS_BLESS=1` で期待値を書き直す。
 //! - 型エラー：`tests/compiler/errors/NAME.pico` の `// error: LINE:COL: MESSAGE` と、
 //!   コンパイラのエラーが一致すること。
+//!   `// debug: ppd` を書いたゴールデンは、デバッグ情報（spec/debug.md）も `NAME.ppd` と比べる
+//!   （ファイル名は `NAME.pico` と `// with:` に書いたとおり）。
 //! - どちらも（e2e も）`// with: FILE` で入力ファイルを足せる（複数入力、DESIGN.md §5）。
 //!   型エラーでは、エラーの位置が2つめ以降のファイルなら `// error: FILE:LINE:COL: MESSAGE` と書く。
 
@@ -39,7 +41,18 @@ pub fn compile_with(pico: &Path) -> Result<(String, crate::Output), String> {
 }
 
 pub fn check_golden(pico: &Path, bless: bool) -> Result<(), String> {
-    let (_, out) = compile_with(pico)?;
+    let (src, out) = compile_with(pico)?;
+    if directives(&src, "debug").iter().any(|d| d == "ppd") {
+        let mut names = vec![pico.file_name().unwrap().to_string_lossy().to_string()];
+        names.extend(directives(&src, "with"));
+        let got = crate::debug_info(&out, &names).to_text();
+        let ppd = pico.with_extension("ppd");
+        if bless {
+            std::fs::write(&ppd, &got).map_err(|e| format!("{}: {e}", ppd.display()))?;
+        } else if read(&ppd)? != got {
+            return Err(format!("{}: debug info differs from {}\n--- got ---\n{got}", pico.display(), ppd.display()));
+        }
+    }
     let got = crate::disasm(&out);
     let dis = pico.with_extension("dis");
     if bless {

@@ -4,8 +4,10 @@
 //! - `module`：`.ppb` の読み書き
 //! - `decode` / `stack`：命令のデコード、max_stack の計算（検証器と同じ規則）
 //! - `asm` / `disasm`：アセンブラと逆アセンブラ
+//! - `debug`：デバッグ情報 `.ppd`（spec/debug.md）
 
 pub mod asm;
+pub mod debug;
 pub mod decode;
 pub mod disasm;
 pub mod module;

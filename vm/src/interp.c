@@ -720,7 +720,7 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret)
     trap:
         vm->trap_pc = (uint32_t)(ip - 1 - code);
         vm->sp = 0u;
-        vm->n_frames = 0u;
+        vm->n_frames = (uint16_t)nf; /* バックトレース用に深さを残す（spec/debug.md §2） */
         return st;
     }
 }

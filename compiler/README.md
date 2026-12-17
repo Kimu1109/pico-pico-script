@@ -7,6 +7,7 @@ opcode 表・`.ppb` の書き出し・max_stack の計算・逆アセンブラ�
 cargo run -q -p ppsc -- prog.pico -o prog.ppb            # コンパイル
 cargo run -q -p ppsc -- prog.pico --disasm               # 逆アセンブル結果を表示（-o と併用可）
 cargo run -q -p ppsc -- main.pico gpio.pico -o prog.ppb  # 複数入力（宣言を指定順につなげて1つのモジュールに、§5）
+cargo run -q -p ppsc -- prog.pico -o prog.ppb -g         # デバッグ情報 prog.ppd も書く（spec/debug.md。.ppb は変わらない）
 build/vm/pps_run prog.ppb                                # 実行（export fn main を呼ぶ）
 cargo run -q -p ppsc --bin ppsbind -- gpio.pico -o gpio_bind.c --table gpio_natives [--header gpio_bind.h]
                                                          # extern fn の宣言から C のバインドを生成（bind/README.md）
@@ -62,7 +63,10 @@ e2e の指示：`// expect: TEXT`（標準出力の1行）、`// trap: NAME`（�
 `// load: NAME`（ロードでそのエラーになること。sig の不一致の `BADMOD` など）、
 `// entry: NAME`（呼ぶエクスポート。省略時は `main`）、`// requires: f32` / `!f32` / `bind`、
 `// args: ...`（pps_run に渡すオプション。`--set NAME=V` は __init の後・呼ぶ前に export var の先頭 4 バイトに書き、
-`--get NAME` は呼んだ後に export var のバイトを `NAME: 01 02 ...` と表示する）。
+`--get NAME` は呼んだ後に export var のバイトを `NAME: 01 02 ...` と表示する）、
+`// where: TEXT`（トラップしたときに pps_run が表示する位置とバックトレースの行。`at 関数 (ファイル:行:列)`・
+`called from …` を順に）。e2e は `.ppd` も書くので、pps_run はソースの位置で表示します。
+ゴールデンに `// debug: ppd` と書くと、デバッグ情報も `NAME.ppd` と比べます（`tests/compiler/debug.pico`）。
 `bind` は C・C++・Rust でバインドしたテスト用のネイティブ（`tests/bind/`）が pps_run に入っていること
 （CMake の `PPS_BIND_TESTS`、既定 ON）。
 

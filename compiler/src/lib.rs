@@ -16,6 +16,7 @@ pub mod types;
 pub use compile::Output;
 pub use diag::Diag;
 
+use ppstools::debug::{module_hash, Line, Ppd};
 use ppstools::disasm::{disassemble_with, Names};
 
 /// ソースをコンパイルする。エラーは最初の1つで止める（v0）。
@@ -58,4 +59,14 @@ pub fn compile_sources_on_this_thread<S: AsRef<str>>(srcs: &[S]) -> Result<Outpu
 pub fn disasm(out: &Output) -> String {
     let names = Names::new(out.native_names.iter().chain(&out.export_names).chain(&out.gexport_names).cloned());
     disassemble_with(&out.module, &names, &out.func_names)
+}
+
+/// デバッグ情報（spec/debug.md）。`files` は入力ファイル名（コマンドラインの指定順）
+pub fn debug_info<S: AsRef<str>>(out: &Output, files: &[S]) -> Ppd {
+    Ppd {
+        hash: module_hash(&out.module.to_bytes()),
+        files: files.iter().map(|f| f.as_ref().to_string()).collect(),
+        funcs: out.module.funcs.iter().zip(&out.func_names).map(|(f, n)| (f.code_off, n.clone())).collect(),
+        lines: out.lines.iter().map(|(pc, p)| Line { pc: *pc, file: p.file, line: p.line, col: p.col }).collect(),
+    }
 }

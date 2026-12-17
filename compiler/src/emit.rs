@@ -9,6 +9,8 @@
 
 use ppstools::opcodes::{self, op, OperandKind};
 
+use crate::diag::Pos;
+
 #[derive(Clone, Copy, Debug)]
 pub enum Opnd {
     None,
@@ -33,6 +35,8 @@ pub struct Emitter {
     label_placed: Vec<bool>,
     /// 今の位置に制御が届くか
     pub reachable: bool,
+    /// デバッグ情報：items の添字（その位置から出る命令）とソースの位置（spec/debug.md §1.1）
+    marks: Vec<(usize, Pos)>,
 }
 
 /// 比較＋分岐か
@@ -64,7 +68,7 @@ fn short_of(op: u8) -> u8 {
 
 impl Default for Emitter {
     fn default() -> Self {
-        Emitter { items: Vec::new(), label_used: Vec::new(), label_placed: Vec::new(), reachable: true }
+        Emitter { items: Vec::new(), label_used: Vec::new(), label_placed: Vec::new(), reachable: true, marks: Vec::new() }
     }
 }
 
@@ -86,6 +90,13 @@ impl Emitter {
         self.items.push(Item::Label(l));
         if self.label_used[l] {
             self.reachable = true;
+        }
+    }
+
+    /// 次に出す命令のソースの位置を記録する（命令列には影響しない）
+    pub fn mark(&mut self, pos: Pos) {
+        if self.reachable {
+            self.marks.push((self.items.len(), pos));
         }
     }
 
@@ -181,6 +192,11 @@ impl Emitter {
 
     /// バイト列にする。ジャンプは rel8 で届けば短い版にし、サイズが変わるので収束するまで繰り返す。
     pub fn encode(&self) -> Result<Vec<u8>, String> {
+        self.encode_lines().map(|(c, _)| c)
+    }
+
+    /// バイト列と、pc（関数の先頭から）→ ソースの位置の表（pc の昇順、同じ pc は後の記録を使う）
+    pub fn encode_lines(&self) -> Result<(Vec<u8>, Vec<(u32, Pos)>), String> {
         let n = self.items.len();
         let mut long = vec![false; n];
         let mut label_pos = vec![0i64; self.label_used.len()];
@@ -213,6 +229,12 @@ impl Emitter {
         }
 
         let mut out = Vec::new();
+        let mut lines = std::collections::BTreeMap::new();
+        for &(i, pos) in &self.marks {
+            if let Some(&pc) = item_pos.get(i) {
+                lines.insert(pc as u32, pos);
+            }
+        }
         for (i, it) in self.items.iter().enumerate() {
             if let Item::Switch(d, t) = it {
                 let end = item_pos[i] + 4 + 2 * t.len() as i64;
@@ -259,7 +281,9 @@ impl Emitter {
                 }
             }
         }
-        Ok(out)
+        // 命令のない位置（関数の末尾）の記録は捨てる
+        let lines = lines.into_iter().filter(|&(pc, _)| (pc as usize) < out.len()).collect();
+        Ok((out, lines))
     }
 }
 

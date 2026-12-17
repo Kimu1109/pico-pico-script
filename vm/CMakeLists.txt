@@ -18,5 +18,5 @@ if(PPS_USE_COMPUTED_GOTO)
 endif()
 
 # PC 上のテスト用ホスト
-add_executable(pps_run port/posix/pps_run.c port/posix/natives.c)
+add_executable(pps_run port/posix/pps_run.c port/posix/natives.c port/posix/ppd.c)
 target_link_libraries(pps_run PRIVATE ppsvm)

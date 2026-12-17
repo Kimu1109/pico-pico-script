@@ -249,3 +249,17 @@ uint8_t pps_trap_arg(const pps_vm *vm)
 {
     return vm->trap_arg;
 }
+
+uint16_t pps_trap_depth(const pps_vm *vm)
+{
+    return vm->n_frames;
+}
+
+uint32_t pps_trap_caller_pc(const pps_vm *vm, uint16_t level)
+{
+    /* フレーム k（1 ≤ k < 深さ）は深さ k の関数が積んだもので、戻り pc は呼び出し命令（CALL・CALLI、3 バイト）の次 */
+    if (level == 0u || level >= vm->n_frames) {
+        return PPS_NO_PC;
+    }
+    return pps_rd32(vm->cfg.frames + (uint32_t)(vm->n_frames - level) * PPS_FRAME_SIZE) - 3u;
+}
