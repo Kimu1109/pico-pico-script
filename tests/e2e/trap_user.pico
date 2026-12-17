@@ -1,0 +1,15 @@
+// trap(n)：TRAP n。この後は到達しないので、戻り値のある関数の終わりに置ける（DESIGN.md §4.7）
+// expect: 2
+// trap: TRAP
+
+extern fn print_i32(v: i32)
+
+fn pick(k: i32) -> i32 {
+    if k == 0 { return 2 }
+    trap(7)
+}
+
+export fn main() {
+    print_i32(pick(0))
+    print_i32(pick(1))
+}

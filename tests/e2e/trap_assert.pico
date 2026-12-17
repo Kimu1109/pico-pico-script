@@ -1,0 +1,13 @@
+// 組み込みの assert：偽なら TRAP 0（DESIGN.md §4.7）
+// expect: 1
+// trap: TRAP
+
+extern fn print_i32(v: i32)
+
+export fn main() {
+    var n = 3
+    assert(n == 3)
+    print_i32(1)
+    assert(n > 3)
+    print_i32(2)
+}

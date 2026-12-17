@@ -1,0 +1,5 @@
+// for の範囲の両端は同じ型
+// error: 4:17: mismatched types in range: u8 and i32
+fn f(a: u8, b: i32) {
+    for i in a..b { }
+}

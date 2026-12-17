@@ -1,0 +1,5 @@
+// assert の引数は bool
+// error: 4:12: condition must be bool, found i32
+fn f() {
+    assert(1)
+}

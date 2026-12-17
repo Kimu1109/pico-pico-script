@@ -1,5 +1,5 @@
 /*
- * natives.c — print_i32 / print_u32 / print_str / assert（DESIGN.md §8）
+ * natives.c — print_i32 / print_u32 / print_str / check / test_add（DESIGN.md §8）
  *              test_add（戻り値のあるネイティブ呼び出しのテスト用）
  *
  * ポート側なので stdio を使ってよい（VM 本体では禁止）。
@@ -48,13 +48,13 @@ static pps_status n_print_str(pps_vm *vm, const uint32_t *args, uint32_t *ret)
     return PPS_OK;
 }
 
-static pps_status n_assert(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+static pps_status n_check(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
     (void)ret;
     if (args[0] == 0u) {
         fflush(stdout);
-        fprintf(stderr, "assertion failed\n");
+        fprintf(stderr, "check failed\n");
         return PPS_E_TRAP;
     }
     return PPS_OK;
@@ -77,7 +77,7 @@ static const struct {
     { "print_i32", 1, 0, { PPS_T_VOID, PPS_T_I32 },           n_print_i32 },
     { "print_u32", 1, 0, { PPS_T_VOID, PPS_T_U32 },           n_print_u32 },
     { "print_str", 1, 0, { PPS_T_VOID, PPS_T_STR },           n_print_str },
-    { "assert",    1, 0, { PPS_T_VOID, PPS_T_BOOL },          n_assert    },
+    { "check",     1, 0, { PPS_T_VOID, PPS_T_BOOL },          n_check     },
     { "test_add",  2, 1, { PPS_T_I32, PPS_T_I32, PPS_T_I32 }, n_test_add  },
 };
 

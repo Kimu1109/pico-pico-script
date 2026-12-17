@@ -35,6 +35,11 @@ pub enum Kw {
     True,
     False,
     As,
+    Match,
+    Enum,
+    For,
+    In,
+    Mut,
 }
 
 const KEYWORDS: &[(&str, Kw)] = &[
@@ -54,18 +59,23 @@ const KEYWORDS: &[(&str, Kw)] = &[
     ("true", Kw::True),
     ("false", Kw::False),
     ("as", Kw::As),
+    ("match", Kw::Match),
+    ("enum", Kw::Enum),
+    ("for", Kw::For),
+    ("in", Kw::In),
+    ("mut", Kw::Mut),
 ];
 
 /// 長いものから順に並べる（最長一致）
 const PUNCTS: &[&str] = &[
-    "<<=", ">>=", "->", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+    "<<=", ">>=", "..=", "->", "=>", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
     "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "<", ">", "=", "(", ")", "[", "]", "{", "}", ",", ":",
     ";", ".",
 ];
 
 /// この記号で行が終わったら、次の改行は文の区切りにしない
 const CONTINUES: &[&str] = &[
-    "<<=", ">>=", "->", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+    "<<=", ">>=", "..=", "->", "=>", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
     "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "<", ">", "=", ",", ":", ".",
 ];
 
@@ -168,6 +178,13 @@ pub fn lex_file(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
             let tok = lex_number(&chars, &mut i, pos)?;
             col += (i - start) as u32;
             out.push(Token { tok, pos });
+            continue;
+        }
+        if c == '\'' {
+            let start = i;
+            let v = lex_char(&chars, &mut i, pos)?;
+            col += (i - start) as u32;
+            out.push(Token { tok: Tok::Int(v as u64), pos });
             continue;
         }
         if c == '"' {
@@ -278,6 +295,55 @@ fn lex_number(chars: &[char], i: &mut usize, pos: Pos) -> Result<Tok, Diag> {
     Ok(Tok::Int(v))
 }
 
+/// エスケープ（`\` の次の文字から）を読む。文字列と文字リテラルで共通
+fn lex_escape(chars: &[char], i: &mut usize, pos: Pos, what: &str) -> Result<u8, Diag> {
+    let e = chars.get(*i).copied();
+    *i += 1;
+    Ok(match e {
+        Some('n') => b'\n',
+        Some('t') => b'\t',
+        Some('r') => b'\r',
+        Some('\\') => b'\\',
+        Some('"') => b'"',
+        Some('\'') => b'\'',
+        Some('0') => 0,
+        Some('x') => {
+            let h: String = chars.get(*i..*i + 2).map(|h| h.iter().collect()).unwrap_or_default();
+            let v = u8::from_str_radix(&h, 16)
+                .map_err(|_| Diag::new(pos, format!("bad \\x escape in {what}: \\x{h}")))?;
+            *i += 2;
+            v
+        }
+        Some(e) => return Err(Diag::new(pos, format!("unknown escape '\\{e}' in {what}"))),
+        None => return Err(Diag::new(pos, format!("unterminated {what}"))),
+    })
+}
+
+/// 文字リテラル 'a'（DESIGN.md §4.7）：0〜255 の整数定数
+fn lex_char(chars: &[char], i: &mut usize, pos: Pos) -> Result<u8, Diag> {
+    *i += 1;
+    let v = match chars.get(*i).copied() {
+        Some('\\') => {
+            *i += 1;
+            lex_escape(chars, i, pos, "character literal")?
+        }
+        Some('\'') => return Err(Diag::new(pos, "empty character literal")),
+        Some(c) if c.is_ascii() && c != '\n' => {
+            *i += 1;
+            c as u8
+        }
+        Some(c) if c != '\n' => {
+            return Err(Diag::new(pos, format!("character literal '{c}' is not ASCII (use a \\x escape)")))
+        }
+        _ => return Err(Diag::new(pos, "unterminated character literal")),
+    };
+    if chars.get(*i) != Some(&'\'') {
+        return Err(Diag::new(pos, "character literal must contain exactly one character"));
+    }
+    *i += 1;
+    Ok(v)
+}
+
 fn lex_string(chars: &[char], i: &mut usize, pos: Pos) -> Result<Vec<u8>, Diag> {
     *i += 1;
     let mut s = Vec::new();
@@ -287,27 +353,7 @@ fn lex_string(chars: &[char], i: &mut usize, pos: Pos) -> Result<Vec<u8>, Diag> 
         match c {
             '"' => return Ok(s),
             '\n' => return Err(Diag::new(pos, "unterminated string literal")),
-            '\\' => {
-                let e = chars.get(*i).copied();
-                *i += 1;
-                match e {
-                    Some('n') => s.push(b'\n'),
-                    Some('t') => s.push(b'\t'),
-                    Some('r') => s.push(b'\r'),
-                    Some('\\') => s.push(b'\\'),
-                    Some('"') => s.push(b'"'),
-                    Some('0') => s.push(0),
-                    Some('x') => {
-                        let h: String = chars.get(*i..*i + 2).map(|h| h.iter().collect()).unwrap_or_default();
-                        let v = u8::from_str_radix(&h, 16)
-                            .map_err(|_| Diag::new(pos, format!("bad \\x escape in string literal: \\x{h}")))?;
-                        *i += 2;
-                        s.push(v);
-                    }
-                    Some(e) => return Err(Diag::new(pos, format!("unknown escape '\\{e}' in string literal"))),
-                    None => return Err(Diag::new(pos, "unterminated string literal")),
-                }
-            }
+            '\\' => s.push(lex_escape(chars, i, pos, "string literal")?),
             c => {
                 let mut buf = [0u8; 4];
                 s.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
@@ -343,6 +389,16 @@ mod tests {
         // 演算子で終わる行と括弧の中は続く
         assert_eq!(toks("a +\nb").len(), 5);
         assert_eq!(toks("f(a,\nb\n)").len(), 8);
+    }
+
+    #[test]
+    fn chars_and_ranges() {
+        assert_eq!(toks("'a' '\\n' '\\x41' '\\''")[..4], [Tok::Int(97), Tok::Int(10), Tok::Int(0x41), Tok::Int(39)]);
+        assert!(lex("''").is_err());
+        assert!(lex("'ab'").is_err());
+        assert!(lex("'é'").is_err());
+        assert_eq!(toks("0..n")[..3], [Tok::Int(0), Tok::P(".."), Tok::Ident("n".into())]);
+        assert_eq!(toks("1..=9 =>")[..4], [Tok::Int(1), Tok::P("..="), Tok::Int(9), Tok::P("=>")]);
     }
 
     #[test]

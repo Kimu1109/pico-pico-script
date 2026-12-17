@@ -18,7 +18,6 @@
 
 extern fn print_i32(v: i32)
 extern fn print_u32(v: u32)
-extern fn assert(c: bool)
 
 export fn main() {
     assert(rs_not(false))

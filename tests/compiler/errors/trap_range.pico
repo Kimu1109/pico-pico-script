@@ -1,0 +1,5 @@
+// trap の番号は 0〜255 の定数
+// error: 4:10: trap code must be 0..255, found 256
+fn f() {
+    trap(256)
+}

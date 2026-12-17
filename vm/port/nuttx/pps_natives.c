@@ -41,20 +41,11 @@ static pps_status ppsb_pps_nuttx_natives_print_str(pps_vm *vm, const uint32_t *a
     return PPS_OK;
 }
 
-/* assert(bool) */
-static pps_status ppsb_pps_nuttx_natives_assert(pps_vm *vm, const uint32_t *args, uint32_t *ret)
-{
-    (void)vm;
-    (void)ret;
-    return host_assert(pps_arg_bool(args[0]));
-}
-
 /* name_hash の昇順（natives_sorted = 1 で使える） */
 const pps_native_def pps_nuttx_natives[] = {
     { NULL, 0x11E4A02Du, 2u, 1u, 0xC283u, ppsb_pps_nuttx_natives_test_add }, /* test_add */
     { NULL, 0x17C9CBF5u, 1u, 0u, 0x852Du, ppsb_pps_nuttx_natives_print_i32 }, /* print_i32 */
     { NULL, 0x36DDE1A1u, 1u, 0u, 0x86BEu, ppsb_pps_nuttx_natives_print_u32 }, /* print_u32 */
     { NULL, 0x70BB0C00u, 1u, 0u, 0x81D4u, ppsb_pps_nuttx_natives_print_str }, /* print_str */
-    { NULL, 0xA5655C7Bu, 1u, 0u, 0x864Cu, ppsb_pps_nuttx_natives_assert }, /* assert */
 };
-const uint16_t pps_nuttx_natives_count = 5u;
+const uint16_t pps_nuttx_natives_count = 4u;

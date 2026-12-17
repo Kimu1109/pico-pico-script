@@ -1,0 +1,5 @@
+// trap の番号は定数
+// error: 4:10: trap code must be a constant
+fn f(n: i32) {
+    trap(n)
+}

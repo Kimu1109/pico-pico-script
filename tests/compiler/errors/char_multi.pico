@@ -1,0 +1,4 @@
+// 文字リテラルは 1 文字
+// error: 3:11: character literal must contain exactly one character
+const C = 'ab'
+

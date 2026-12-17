@@ -1,0 +1,89 @@
+// P7（DESIGN.md §4.7）：文字リテラル、for、.len、min・max・abs、assert
+// expect: 65
+// expect: 10
+// expect: 39
+// expect: 45
+// expect: 55
+// expect: 4
+// expect: 30
+// expect: 256
+// expect: 3
+// expect: 6
+// expect: -3
+// expect: 7
+// expect: 8
+// expect: -128
+// expect: 5
+// expect: 1
+// expect: 2
+// expect: 1
+// expect: 12
+// expect: 8
+// expect: 0
+
+extern fn print_i32(v: i32)
+extern fn print_u32(v: u32)
+
+var tbl: [i32; 4]
+var grid: [[u8; 3]; 5]
+var n: i32 = 10
+
+fn count_u8() -> u32 {
+    var c: u32 = 0
+    for k in 0 as u8..=255 {   // 型の最大値まで（i == end で抜ける）
+        c += 1
+    }
+    return c
+}
+
+fn sum_to(m: i32) -> i32 {
+    var s = 0
+    for i in 1..=m { s += i }   // 終わりが変数の a..=b
+    return s
+}
+
+fn big(a: i32, b: i32) -> i32 { return max(a + 1, b * 2) }
+
+export fn main() {
+    print_i32('A')
+    print_i32('\n')
+    print_i32('\'')
+    var s = 0
+    for i in 0..n { s += i }
+    print_i32(s)
+    print_i32(sum_to(10))
+    print_i32(tbl.len)
+    var t = 0
+    for i in 0..tbl.len {
+        tbl[i] = i * 5
+    }
+    for i in 0..tbl.len { t += tbl[i] }
+    print_i32(t)
+    print_u32(count_u8())
+    print_i32(grid[0].len)
+    // break と continue
+    var c = 0
+    for i in 0..100 {
+        if i == 10 { break }
+        if i % 3 == 0 { continue }
+        c += 1
+    }
+    print_i32(c)
+    print_i32(min(-3, 4))
+    print_i32(max(n - 3, 4))
+    print_i32(big(4, 3) + 2)
+    var x: i8 = -128
+    print_i32(abs(x) as i32)
+    print_i32(abs(n - 15))
+    // f32：NaN でない方を返す
+    var z: f32 = 0.0
+    var nan = z / z
+    print_i32(min(nan, 1.0) as i32)
+    print_i32(max(2.0, nan) as i32)
+    print_i32(abs(-1.5) as i32)
+    print_i32(min(grid.len, 3) * 4)
+    print_i32(max(tbl[1], tbl[2]) - 2)
+    assert(s == 45)
+    for i in 5..2 { print_i32(i) }   // 回らない
+    print_i32(0)
+}

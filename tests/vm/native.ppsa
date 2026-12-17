@@ -2,7 +2,7 @@
 .native test_add 2 1
 .native print_i32 1 0
 .native print_str 1 0
-.native assert 1 0
+.native check 1 0
 .str s "native ok"
 
 .func main 0 0 0 export
@@ -15,7 +15,7 @@
     CALLN test_add      ; ラップ
     CALLN print_i32
     PUSH_1
-    CALLN assert
+    CALLN check
     PUSH_ROM s
     CALLN print_str
     RET

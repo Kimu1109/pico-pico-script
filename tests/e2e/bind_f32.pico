@@ -9,7 +9,6 @@
 // expect: -5
 
 extern fn print_i32(v: i32)
-extern fn assert(c: bool)
 
 export fn main() {
     assert(c_mul(1.5, 4.0) == 6.0)

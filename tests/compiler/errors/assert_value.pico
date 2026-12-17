@@ -1,0 +1,5 @@
+// assert は値を返さない
+// error: 4:12: function 'assert' does not return a value
+fn f() -> i32 {
+    return assert(true)
+}

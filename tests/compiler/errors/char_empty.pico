@@ -1,0 +1,4 @@
+// 空の文字リテラル
+// error: 3:11: empty character literal
+const C = ''
+

@@ -1,0 +1,6 @@
+// ループ変数は for の外では使えない
+// error: 5:12: unknown name 'i'
+fn f() -> i32 {
+    for i in 0..3 { }
+    return i
+}

@@ -1,0 +1,8 @@
+// for のループ変数には代入できない
+// error: 6:9: cannot assign to loop variable 'i'
+extern fn print_i32(v: i32)
+fn f() {
+    for i in 0..4 {
+        i = 2
+    }
+}

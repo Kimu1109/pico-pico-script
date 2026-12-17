@@ -1,0 +1,5 @@
+// abs は符号なし整数に使えない
+// error: 4:12: 'abs' needs a signed integer or f32, found u32
+fn f(a: u32) -> u32 {
+    return abs(a)
+}

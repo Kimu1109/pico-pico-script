@@ -1,0 +1,5 @@
+// for の範囲は整数
+// error: 4:14: range bounds must be integers, found f32
+fn f() {
+    for x in 0.0..1.0 { }
+}

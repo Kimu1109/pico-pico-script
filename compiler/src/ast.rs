@@ -112,6 +112,8 @@ pub enum StmtKind {
     Expr(Expr),
     If { cond: Expr, then: Block, els: Option<Box<Stmt>> },
     While { cond: Expr, body: Block },
+    /// for VAR in START..END / START..=END
+    For { var: String, var_pos: Pos, start: Expr, end: Expr, inclusive: bool, body: Block },
     Loop(Block),
     Break,
     Continue,

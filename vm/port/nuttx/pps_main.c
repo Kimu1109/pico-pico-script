@@ -91,17 +91,6 @@ void host_print_str(const char *s)
     out("\n", 1);
 }
 
-pps_status host_assert(bool c)
-{
-    if (!c) {
-        if (!g_capture) { /* posix の pps_run と同じく、期待出力には含めない */
-            printf("assertion failed\n");
-        }
-        return PPS_E_TRAP;
-    }
-    return PPS_OK;
-}
-
 int32_t host_test_add(int32_t a, int32_t b)
 {
     /* 符号付きのオーバーフローを避けて、ラップする加算にする */

@@ -1,0 +1,5 @@
+// 組み込みの関数の名前はローカル変数に使えない
+// error: 4:5: 'min' is a built-in function
+fn f() {
+    var min = 3
+}

@@ -112,6 +112,12 @@ enum TE {
     Cast(Box<TE>, Ty, Ty),
     Call(u16, Vec<TE>),
     CallN(u8, Vec<TE>, Option<Ty>),
+    /// min（false）・max（true）
+    MinMax(bool, Box<TE>, Box<TE>, Ty),
+    Abs(Box<TE>, Ty),
+    /// 文としてだけ使う組み込み（値を返さない）
+    Assert(Box<TE>),
+    Trap(u8),
 }
 
 /// グローバルの集約型の中の位置
@@ -143,7 +149,12 @@ struct Local {
     name: String,
     slot: u8,
     ty: Ty,
+    /// for のループ変数（代入できない）
+    ro: bool,
 }
+
+/// 組み込みの関数の名前（予約。DESIGN.md §4.7）
+const BUILTINS: &[&str] = &["min", "max", "abs", "assert", "trap"];
 
 /// 配列の要素の番地の再利用（DESIGN.md §4.6）：`base[i]` の番地を隠れローカルに残したもの
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -185,6 +196,8 @@ struct FnCtx {
     site_hit: Vec<bool>,
     /// 2 回目：番地を隠れローカルに残す回（None なら 1 回目で、すべて残す）
     site_on: Option<Vec<bool>>,
+    /// 式の途中の一時ローカルが 255 個を超えた
+    temp_overflow: bool,
 }
 
 pub struct Compiler<'a> {
@@ -241,6 +254,9 @@ impl<'a> Compiler<'a> {
         for (i, d) in decls.iter().enumerate() {
             if kw_type_name(&d.name) {
                 return err(d.pos, format!("'{}' is a built-in type name", d.name));
+            }
+            if BUILTINS.contains(&d.name.as_str()) {
+                return err(d.pos, format!("'{}' is a built-in function", d.name));
             }
             if self.syms.contains_key(&d.name) {
                 return err(d.pos, format!("'{}' is already declared", d.name));
@@ -666,8 +682,37 @@ impl<'a> Compiler<'a> {
                 Some(Found::Sym(Sym::Const(i))) => matches!(self.const_val(i)?, CVal::Untyped(_)),
                 _ => false,
             },
+            ExprKind::Field(b, f) => f == "len" && self.static_arr_len(b).is_some(),
             _ => false,
         })
+    }
+
+    /// `a.len` の a が長さの決まった配列なら、その長さ（式は評価しない）
+    fn static_arr_len(&self, e: &Expr) -> Option<u32> {
+        match self.static_place_ty(e)? {
+            Ty::Arr(_, n) => Some(n),
+            _ => None,
+        }
+    }
+
+    /// 集約型の位置の式の型（添字の式は検査も評価もしない）
+    fn static_place_ty(&self, e: &Expr) -> Option<Ty> {
+        match &e.kind {
+            ExprKind::Paren(x) => self.static_place_ty(x),
+            ExprKind::Ident(n) => match self.lookup(n) {
+                Some(Found::Sym(Sym::Global(i))) => self.globals[i].ty.clone().filter(Ty::is_aggregate),
+                _ => None,
+            },
+            ExprKind::Index(b, _) => match self.static_place_ty(b)? {
+                Ty::Arr(el, _) => Some(*el),
+                _ => None,
+            },
+            ExprKind::Field(b, f) => match self.static_place_ty(b)? {
+                Ty::Struct(si) => self.structs[si].fields.iter().find(|(n, _, _)| n == f).map(|(_, t, _)| t.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     fn eval_untyped(&mut self, e: &Expr) -> Res<i64> {
@@ -684,6 +729,7 @@ impl<'a> Compiler<'a> {
                 },
                 _ => unreachable!(),
             },
+            ExprKind::Field(b, _) => self.static_arr_len(b).unwrap() as i64,
             ExprKind::Binary(o, a, b) => {
                 let (x, y) = (self.eval_untyped(a)? as i128, self.eval_untyped(b)? as i128);
                 let r = match o {
@@ -902,7 +948,7 @@ impl<'a> Compiler<'a> {
                 })
             }
             ExprKind::Call(n, args) => {
-                let (te, r) = self.call(n, args, e.pos)?;
+                let (te, r) = self.call(n, args, e.pos, hint)?;
                 match r {
                     Some(t) => Ok((te, t)),
                     None => err(e.pos, format!("function '{n}' does not return a value")),
@@ -948,7 +994,10 @@ impl<'a> Compiler<'a> {
         Ok((TE::Bin(o, Box::new(ta), Box::new(tb), tya), rt))
     }
 
-    fn call(&mut self, n: &str, args: &[Expr], pos: Pos) -> Res<(TE, Option<Ty>)> {
+    fn call(&mut self, n: &str, args: &[Expr], pos: Pos, hint: Option<&Ty>) -> Res<(TE, Option<Ty>)> {
+        if BUILTINS.contains(&n) {
+            return self.builtin(n, args, pos, hint);
+        }
         if self.const_ctx {
             return err(pos, "function calls are not allowed in constant expressions");
         }
@@ -977,6 +1026,84 @@ impl<'a> Compiler<'a> {
                 (TE::CallN(id, tes, ret.clone()), ret)
             }
         })
+    }
+
+    /// 同じ型になる 2 つの式を検査する（型の付いていない定数は相手の型にする）
+    fn check_pair(&mut self, a: &Expr, b: &Expr, hint: Option<&Ty>) -> Res<((TE, Ty), (TE, Ty))> {
+        if self.is_untyped(a)? && !self.is_untyped(b)? {
+            let rb = self.check(b, hint)?;
+            let ra = self.check(a, Some(&rb.1))?;
+            Ok((ra, rb))
+        } else {
+            let ra = self.check(a, hint)?;
+            let rb = self.check(b, Some(&ra.1))?;
+            Ok((ra, rb))
+        }
+    }
+
+    /// 組み込みの関数（DESIGN.md §4.7）
+    fn builtin(&mut self, n: &str, args: &[Expr], pos: Pos, hint: Option<&Ty>) -> Res<(TE, Option<Ty>)> {
+        let want = match n {
+            "min" | "max" => 2,
+            _ => 1,
+        };
+        if args.len() != want {
+            return err(pos, format!("'{n}' takes {want} argument(s) but {} were given", args.len()));
+        }
+        if self.const_ctx && matches!(n, "assert" | "trap") {
+            return err(pos, format!("'{n}' is not allowed in constant expressions"));
+        }
+        match n {
+            "min" | "max" => {
+                let ((ta, t), (tb, tb_ty)) = self.check_pair(&args[0], &args[1], hint)?;
+                if t != tb_ty {
+                    return err(pos, format!("mismatched types in '{n}': {} and {}", self.tn(&t), self.tn(&tb_ty)));
+                }
+                if !(t.is_int() || t == Ty::F32) {
+                    return err(pos, format!("'{n}' needs integers or f32, found {}", self.tn(&t)));
+                }
+                let is_max = n == "max";
+                if let (TE::Const(a), TE::Const(b)) = (&ta, &tb) {
+                    let take_b = if t == Ty::F32 {
+                        let (x, y) = (f32::from_bits(*a), f32::from_bits(*b));
+                        x.is_nan() || if is_max { y > x } else { y < x }
+                    } else {
+                        fold_bin(if is_max { BinOp::Lt } else { BinOp::Gt }, &t, *a, *b) == Ok(1)
+                    };
+                    return Ok((TE::Const(if take_b { *b } else { *a }), Some(t)));
+                }
+                Ok((TE::MinMax(is_max, Box::new(ta), Box::new(tb), t.clone()), Some(t)))
+            }
+            "abs" => {
+                let (ta, t) = self.check(&args[0], hint)?;
+                if !(t.is_signed() || t == Ty::F32) {
+                    return err(pos, format!("'abs' needs a signed integer or f32, found {}", self.tn(&t)));
+                }
+                if let TE::Const(v) = ta {
+                    let r = if t == Ty::F32 { v & 0x7FFF_FFFF } else if (v as i32) < 0 { normalize(&t, 0u32.wrapping_sub(v)) } else { v };
+                    return Ok((TE::Const(r), Some(t)));
+                }
+                Ok((TE::Abs(Box::new(ta), t.clone()), Some(t)))
+            }
+            "assert" => {
+                let c = self.cond(&args[0])?;
+                Ok((TE::Assert(Box::new(c)), None))
+            }
+            _ => {
+                let (te, t) = self.check(&args[0], Some(&Ty::I32))?;
+                let TE::Const(c) = te else {
+                    return err(args[0].pos, "trap code must be a constant");
+                };
+                if !t.is_int() {
+                    return err(args[0].pos, format!("trap code must be an integer, found {}", self.tn(&t)));
+                }
+                let v = cell_value(&t, c);
+                if !(0..=255).contains(&v) {
+                    return err(args[0].pos, format!("trap code must be 0..255, found {v}"));
+                }
+                Ok((TE::Trap(v as u8), None))
+            }
+        }
     }
 
     /// グローバルの集約型の中の位置（a、a[i]、a.f の組み合わせ）
@@ -1037,6 +1164,7 @@ impl<'a> Compiler<'a> {
             ExprKind::Paren(x) => self.lvalue(x),
             ExprKind::Ident(n) => match self.lookup(n) {
                 None => err(e.pos, format!("unknown name '{n}'")),
+                Some(Found::Local(s, _)) if self.local_ro(s) => err(e.pos, format!("cannot assign to loop variable '{n}'")),
                 Some(Found::Local(s, t)) => Ok(LV::Local(s, t)),
                 Some(Found::Sym(Sym::Global(i))) => match (&self.globals[i].loc, self.globals[i].ty.clone()) {
                     (_, None) => err(e.pos, format!("the type of '{n}' is not known here; give it a type")),
@@ -1052,6 +1180,11 @@ impl<'a> Compiler<'a> {
             }
             _ => err(e.pos, "cannot assign to this expression"),
         }
+    }
+
+    fn local_ro(&self, slot: u8) -> bool {
+        let fx = self.fx.as_ref().unwrap();
+        fx.scopes.iter().rev().flatten().find(|l| l.slot == slot && !l.name.is_empty()).is_some_and(|l| l.ro)
     }
 
     // ---- 文 ----
@@ -1092,6 +1225,9 @@ impl<'a> Compiler<'a> {
             self.em().op(op::RET);
         }
         let fx = self.fx.as_mut().unwrap();
+        if fx.temp_overflow {
+            return err(d.pos, "too many local variables (max 255 including parameters and temporaries)");
+        }
         let code = fx.em.encode().map_err(|m| Diag::new(d.pos, m))?;
         Ok((code, fx.max as u8))
     }
@@ -1099,6 +1235,9 @@ impl<'a> Compiler<'a> {
     fn declare(&mut self, name: &str, ty: Ty, pos: Pos) -> Res<u8> {
         if kw_type_name(name) {
             return err(pos, format!("'{name}' is a built-in type name"));
+        }
+        if BUILTINS.contains(&name) {
+            return err(pos, format!("'{name}' is a built-in function"));
         }
         if self.lookup(name).is_some() {
             return err(pos, format!("'{name}' is already declared (shadowing is not allowed)"));
@@ -1110,7 +1249,7 @@ impl<'a> Compiler<'a> {
         let slot = fx.next as u8;
         fx.next += 1;
         fx.max = fx.max.max(fx.next);
-        fx.scopes.last_mut().unwrap().push(Local { name: name.to_string(), slot, ty });
+        fx.scopes.last_mut().unwrap().push(Local { name: name.to_string(), slot, ty, ro: false });
         Ok(slot)
     }
 
@@ -1207,7 +1346,7 @@ impl<'a> Compiler<'a> {
         fx.next += 1;
         fx.max = fx.max.max(fx.next);
         fx.dirty[slot as usize] = true;
-        fx.scopes.last_mut().unwrap().push(Local { name: String::new(), slot, ty: Ty::U32 });
+        fx.scopes.last_mut().unwrap().push(Local { name: String::new(), slot, ty: Ty::U32, ro: false });
         fx.cache.push(AddrCache { stat, idx, len, size, slot, site });
         fx.em.imm(op::TEEL, slot as i64);
     }
@@ -1325,7 +1464,7 @@ impl<'a> Compiler<'a> {
                 let ExprKind::Call(n, args) = &e.kind else {
                     return err(e.pos, "this expression cannot be used as a statement (only calls can)");
                 };
-                let (te, r) = self.call(n, args, e.pos)?;
+                let (te, r) = self.call(n, args, e.pos, None)?;
                 self.gen(&te);
                 if r.is_some() {
                     self.em().op(op::DROP);
@@ -1392,6 +1531,9 @@ impl<'a> Compiler<'a> {
                 self.jump(op::JMP, head);
                 self.place_label(end);
             }
+            StmtKind::For { var, var_pos, start, end, inclusive, body } => {
+                self.for_stmt(var, *var_pos, start, end, *inclusive, body)?;
+            }
             StmtKind::Break | StmtKind::Continue => {
                 let Some(&(brk, cont)) = self.fx.as_ref().unwrap().loops.last() else {
                     let w = if matches!(s.kind, StmtKind::Break) { "break" } else { "continue" };
@@ -1419,6 +1561,78 @@ impl<'a> Compiler<'a> {
             }
             StmtKind::Block(b) => self.block(b)?,
         }
+        Ok(())
+    }
+
+    /// for i in a..b / a..=b（DESIGN.md §4.7）。i はループの中だけのローカルで、代入できない。
+    /// a..b：     i = a; JMP cond; head: 本体; cont: i += 1; cond: i < b なら head へ
+    /// a..=b：    i = a; JMP cond; head: 本体; cont: i == b なら end へ; i += 1; cond: i <= b なら head へ
+    ///            （b が定数で型の最大値でなければ a..b+1 と同じにする）
+    fn for_stmt(&mut self, var: &str, var_pos: Pos, start: &Expr, end: &Expr, inclusive: bool, body: &Block) -> Res<()> {
+        let ((ts, ty), (tend, tend_ty)) = self.check_pair(start, end, None)?;
+        if ty != tend_ty {
+            return err(end.pos, format!("mismatched types in range: {} and {}", self.tn(&ty), self.tn(&tend_ty)));
+        }
+        if !ty.is_int() {
+            return err(start.pos, format!("range bounds must be integers, found {}", self.tn(&ty)));
+        }
+        let fx = self.fx.as_mut().unwrap();
+        fx.scopes.push(Vec::new());
+        let saved = fx.next;
+        let slot = self.declare(var, ty.clone(), var_pos)?;
+        self.fx.as_mut().unwrap().scopes.last_mut().unwrap().last_mut().unwrap().ro = true;
+        self.fx.as_mut().unwrap().dirty[slot as usize] = true;
+        self.gen(&ts);
+        self.em().imm(op::STL, slot as i64);
+        self.wrote_local(slot);
+        let (mut bound, mut inclusive) = (tend, inclusive);
+        match bound {
+            TE::Const(v) => {
+                if inclusive && cell_value(&ty, v) < ty.range().1 {
+                    bound = TE::Const(normalize(&ty, v.wrapping_add(1)));
+                    inclusive = false;
+                }
+            }
+            _ => {
+                // 終わりの値は 1 回だけ評価して、名前のないローカルに置く
+                let fx = self.fx.as_mut().unwrap();
+                if fx.next >= 255 {
+                    return err(end.pos, "too many local variables (max 255 including parameters)");
+                }
+                let t = fx.next as u8;
+                fx.next += 1;
+                fx.max = fx.max.max(fx.next);
+                fx.dirty[t as usize] = true;
+                fx.scopes.last_mut().unwrap().push(Local { name: String::new(), slot: t, ty: ty.clone(), ro: false });
+                self.gen(&bound);
+                self.em().imm(op::STL, t as i64);
+                self.wrote_local(t);
+                bound = TE::Local(t);
+            }
+        }
+        let head = self.em().new_label();
+        let l_end = self.em().new_label();
+        let cont = self.em().new_label();
+        let l_cond = self.em().new_label();
+        let r0 = self.em().reachable;
+        self.jump(op::JMP, l_cond);
+        self.place_loop_head(head, r0);
+        self.loop_body(body, l_end, cont)?;
+        self.place_label(cont);
+        let i = || Box::new(TE::Local(slot));
+        if inclusive {
+            self.gen_cond(&TE::Bin(BinOp::Eq, i(), Box::new(bound.clone()), ty.clone()), l_end, true);
+        }
+        self.em().incl(slot, 1);
+        self.wrote_local(slot);
+        self.place_label(l_cond);
+        let o = if inclusive { BinOp::Le } else { BinOp::Lt };
+        self.gen_cond(&TE::Bin(o, i(), Box::new(bound), ty), head, true);
+        self.place_label(l_end);
+        let fx = self.fx.as_mut().unwrap();
+        fx.scopes.pop();
+        fx.next = saved;
+        fx.cache.retain(|e| (e.slot as u32) < saved && (e.idx as u32) < saved);
         Ok(())
     }
 
@@ -1643,7 +1857,92 @@ impl<'a> Compiler<'a> {
                     self.ext(t);
                 }
             }
+            TE::MinMax(is_max, a, b, t) => {
+                // min：a > b なら b、max：a < b なら b。f32 は a が NaN でも b（NaN でない方を返す）
+                let (a, ta) = self.spill(a);
+                let (b, tb) = self.spill(b);
+                let take_b = self.em().new_label();
+                let end = self.em().new_label();
+                let c = if *t == Ty::F32 {
+                    let o = if *is_max { BinOp::Gt } else { BinOp::Lt };
+                    TE::OrOr(
+                        Box::new(TE::Bin(o, Box::new(b.clone()), Box::new(a.clone()), Ty::F32)),
+                        Box::new(TE::Bin(BinOp::Ne, Box::new(a.clone()), Box::new(a.clone()), Ty::F32)),
+                    )
+                } else {
+                    let o = if *is_max { BinOp::Lt } else { BinOp::Gt };
+                    TE::Bin(o, Box::new(a.clone()), Box::new(b.clone()), t.clone())
+                };
+                self.gen_cond(&c, take_b, true);
+                self.gen(&a);
+                self.jump(op::JMP, end);
+                self.place_label(take_b);
+                self.gen(&b);
+                self.place_label(end);
+                self.free_temp(tb);
+                self.free_temp(ta);
+            }
+            TE::Abs(x, t) => {
+                if *t == Ty::F32 {
+                    // 符号ビットを落とす（-0.0 も NaN もそのまま正しい）
+                    self.gen(x);
+                    self.em().push_const(0x7FFF_FFFF);
+                    self.em().op(op::AND);
+                    return;
+                }
+                let (x, tx) = self.spill(x);
+                let pos = self.em().new_label();
+                let end = self.em().new_label();
+                self.gen_cond(&TE::Bin(BinOp::Ge, Box::new(x.clone()), Box::new(TE::Const(0)), t.clone()), pos, true);
+                self.gen(&x);
+                self.em().op(op::NEG);
+                self.ext(t);
+                self.jump(op::JMP, end);
+                self.place_label(pos);
+                self.gen(&x);
+                self.place_label(end);
+                self.free_temp(tx);
+            }
+            TE::Assert(c) => {
+                let ok = self.em().new_label();
+                self.gen_cond(c, ok, true);
+                self.em().imm(op::TRAP, 0);
+                self.place_label(ok);
+            }
+            TE::Trap(n) => self.em().imm(op::TRAP, *n as i64),
         }
+    }
+
+    /// 2 回読む値を用意する。定数・ローカルはそのまま、それ以外は計算して一時ローカルに置く
+    fn spill(&mut self, te: &TE) -> (TE, Option<u8>) {
+        if matches!(te, TE::Const(_) | TE::Local(_)) {
+            return (te.clone(), None);
+        }
+        let fx = self.fx.as_mut().unwrap();
+        let slot = if fx.next >= 255 {
+            fx.temp_overflow = true;
+            254
+        } else {
+            let s = fx.next as u8;
+            fx.next += 1;
+            fx.max = fx.max.max(fx.next);
+            s
+        };
+        fx.dirty[slot as usize] = true;
+        self.gen(te);
+        self.em().imm(op::STL, slot as i64);
+        self.wrote_local(slot);
+        (TE::Local(slot), Some(slot))
+    }
+
+    fn free_temp(&mut self, t: Option<u8>) {
+        let (Some(slot), fx) = (t, self.fx.as_mut().unwrap()) else { return };
+        if fx.temp_overflow {
+            return;
+        }
+        fx.next = slot as u32;
+        let next = fx.next;
+        fx.cache.retain(|e| (e.slot as u32) < next && (e.idx as u32) < next);
     }
 
     fn gen_bin(&mut self, o: BinOp, a: &TE, b: &TE, t: &Ty) {
@@ -1777,6 +2076,7 @@ impl FnCtx {
             sites: 0,
             site_hit: Vec::new(),
             site_on: None,
+            temp_overflow: false,
         }
     }
 }

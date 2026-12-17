@@ -1,0 +1,6 @@
+// .len は配列にだけ
+// error: 5:12: 'x' is not an array or struct
+var x: i32
+fn f() -> i32 {
+    return x.len
+}

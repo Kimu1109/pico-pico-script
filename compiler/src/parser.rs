@@ -280,6 +280,25 @@ impl Parser {
                 self.next();
                 StmtKind::Loop(self.block()?)
             }
+            Tok::Kw(Kw::For) => {
+                self.next();
+                let (var, var_pos) = self.ident()?;
+                if !self.is_kw(Kw::In) {
+                    return self.unexpected("'in'");
+                }
+                self.next();
+                let start = self.expr()?;
+                let inclusive = if self.eat_p("..") {
+                    false
+                } else if self.eat_p("..=") {
+                    true
+                } else {
+                    return self.unexpected("'..' or '..='");
+                };
+                let end = self.expr()?;
+                let body = self.block()?;
+                StmtKind::For { var, var_pos, start, end, inclusive, body }
+            }
             Tok::Kw(Kw::Break) => {
                 self.next();
                 StmtKind::Break

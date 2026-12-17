@@ -12,7 +12,7 @@ nsh> pps /data/prog.ppb main  # ファイルのモジュールを読んで expor
 nsh> pps bench [REPEAT]       # Lua 5.4 との比較（PPS_BENCH=1 でビルドしたときだけ。bench/README.md）
 ```
 
-ネイティブ関数は posix の `pps_run` と同じ `print_i32`・`print_u32`・`print_str`・`assert`・`test_add` です。
+ネイティブ関数は posix の `pps_run` と同じ `print_i32`・`print_u32`・`print_str`・`test_add` です（posix の VM テスト用の `check` はありません）。
 表は `natives.pico` から ppsbind で生成しています（`pps_natives.c`・`pps_natives.h`）。
 
 ## ビルド

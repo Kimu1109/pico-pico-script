@@ -1,0 +1,5 @@
+// 組み込みの関数の引数の数
+// error: 4:12: 'max' takes 2 argument(s) but 1 were given
+fn f() -> i32 {
+    return max(1)
+}

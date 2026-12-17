@@ -10,7 +10,6 @@
 void host_print_i32(int32_t v);
 void host_print_u32(uint32_t v);
 void host_print_str(const char *s);
-pps_status host_assert(bool c);
 int32_t host_test_add(int32_t a, int32_t b);
 
 #endif
