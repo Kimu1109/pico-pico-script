@@ -5,11 +5,14 @@
 
 pub mod ast;
 pub mod bind;
+pub mod cli;
 pub mod compile;
 pub mod diag;
 pub mod emit;
 pub mod lexer;
+pub mod lsp;
 pub mod parser;
+pub mod project;
 pub mod testing;
 pub mod types;
 

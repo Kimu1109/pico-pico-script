@@ -41,12 +41,18 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-スクリプトをコンパイルして PC で実行します（`pps_run` は `main` を呼びます）。
+PC の道具は1つのコマンド `pps` にまとまっています（DESIGN.md §5.1）。`cargo install --path compiler` で入れるか、
+`cargo run -q -p ppsc --bin pps -- ...` で使います。
 
 ```sh
-cargo run -q -p ppsc -- hello.pico std/std.pico -o hello.ppb -g
-build/vm/pps_run hello.ppb
+pps run hello.pico            # -g でコンパイルして、C の VM のホスト pps_run で export fn main を呼ぶ
+pps build hello.pico -g       # hello.ppb とデバッグ情報 hello.ppd
+pps check hello.pico          # 型検査だけ
+pps dis hello.ppb             # 逆アセンブル（隣の .ppd があればソースの行も）
 ```
+
+一緒にコンパイルするファイルは、スクリプトの行頭に `// with: ../std/std.pico` のように書きます（そのファイルからの相対パス）。
+`pps run` は `pps_run` を `$PPS_RUN`、`pps` と同じディレクトリ、`./build/vm/`、`PATH` の順に探します。
 
 ## 資料
 

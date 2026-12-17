@@ -408,11 +408,11 @@ PC の道具を1つのコマンド `pps`（Rust、クレート `ppsc` のバイ�
 | --- | --- |
 | `pps build <in.pico>... [-o out.ppb] [-g] [--disasm]` | コンパイル（`ppsc` と同じ）。`-o` を省くと、最初の入力の拡張子を `.ppb` にしたファイル |
 | `pps check <in.pico>...` | 型検査だけ（何も書かない） |
-| `pps run <in.pico>... [-- 引数...]` | `-g` でコンパイルして、C の VM のホスト `pps_run` で実行する。`.ppb` を渡せばそのまま実行。`--` の後ろは `pps_run` に渡す |
+| `pps run <in.pico>... [--export NAME] [-- オプション...]` | `-g` でコンパイルして（一時ディレクトリに書く）、C の VM のホスト `pps_run` で export fn NAME（既定 `main`）を呼ぶ。`.ppb` を1つ渡せばそのまま実行。`--` の後ろは `pps_run` のオプション（`--set` など）。終了コードは `pps_run` のもの |
 | `pps dis`・`pps asm`・`pps bind` | `ppsdis`・`ppsasm`・`ppsbind` と同じ |
 | `pps lsp` | 言語サーバー（LSP、標準入出力） |
 
-- **一緒にコンパイルするファイル**：`pps build`・`check`・`run` と言語サーバーは、最初の入力の先頭のコメント `// with: パス`
+- **一緒にコンパイルするファイル**：`pps build`・`check`・`run` と言語サーバーは、最初の入力の行頭のコメント `// with: パス`
   （そのファイルからの相対パス、複数行可。e2e テストと同じ書き方）を読み、そのファイルを入力の後ろに足します。`ppsc` は読みません。
 - **`pps_run` の探し方**：環境変数 `PPS_RUN`、`pps` と同じディレクトリ、カレントディレクトリの `build/vm/pps_run`、`PATH` の順。
   見つからなければ、CMake でビルドするよう伝えて終わります（VM を `pps` に組み込まない）。

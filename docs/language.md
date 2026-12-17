@@ -25,9 +25,12 @@ export fn main() {
 ```
 
 ```sh
-cargo run -q -p ppsc -- hello.pico std/std.pico -o hello.ppb   # コンパイル
-build/vm/pps_run hello.ppb                                     # PC で実行（main を呼ぶ）
+pps run hello.pico std/std.pico            # コンパイルして PC で実行（main を呼ぶ）
+pps build hello.pico std/std.pico          # hello.ppb を作る（ppsc hello.pico std/std.pico -o hello.ppb と同じ）
 ```
+
+`std/std.pico` を毎回書く代わりに、スクリプトの行頭に `// with: std/std.pico`（そのファイルからの相対パス）と書いておくと、
+`pps` が一緒にコンパイルします（`ppsc` は読みません）。`pps` の使い方は [`README.md`](../README.md) にあります。
 
 - `export fn` はホストから名前で呼べる関数です（`pps_run` は既定で `main` を呼びます）。
 - `print_str`・`print_i32` は**ネイティブ関数**（ホストの C などで書いた関数）で、`std/std.pico` に宣言があります。
@@ -353,8 +356,7 @@ export fn on_timer() {               // ホストが pps_find_export("on_timer")
 `-g` を付けてコンパイルすると、デバッグ情報 `.ppd` ができます。`pps_run` はトラップした場所と呼び出し元をソースの位置で表示します：
 
 ```sh
-cargo run -q -p ppsc -- prog.pico std/std.pico -o prog.ppb -g
-build/vm/pps_run prog.ppb
+pps run prog.pico std/std.pico      # pps run はいつも -g でコンパイルする
 # trap: BOUNDS at pc=16
 #   at get (prog.pico:5:5)
 #   called from main (prog.pico:12:9)

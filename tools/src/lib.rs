@@ -7,6 +7,7 @@
 //! - `debug`：デバッグ情報 `.ppd`（spec/debug.md）
 
 pub mod asm;
+pub mod cli;
 pub mod debug;
 pub mod decode;
 pub mod disasm;

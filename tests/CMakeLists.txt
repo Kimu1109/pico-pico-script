@@ -111,6 +111,11 @@ if(PPS_BUILD_TOOLS)
     add_test(NAME debug.cli
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/debug/cli.sh ${PPS_CARGO_DIR}/debug/ppsc ${PPS_CARGO_DIR}/debug/ppsdis
                      $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/debug ${CMAKE_CURRENT_SOURCE_DIR}/e2e)
+
+    # まとめたコマンド pps（DESIGN.md §5.1、P10）
+    add_test(NAME tools.pps_cli
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/pps_cli.sh ${PPS_CARGO_DIR}/debug/pps ${PPS_CARGO_DIR}/debug/ppsc
+                     $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/pps_cli ${PROJECT_SOURCE_DIR})
 endif()
 
 # NuttX ポート（vm/port/nuttx、DESIGN.md §8 P4）のホスト側のコードを PC でビルドし、埋め込んだ e2e テストを

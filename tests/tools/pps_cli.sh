@@ -1,0 +1,73 @@
+#!/bin/sh
+# まとめたコマンド pps（DESIGN.md §5.1）のテスト（CTest の tools.pps_cli）
+#   pps_cli.sh PPS PPSC PPS_RUN WORK SRC_DIR
+# - pps build：-o の既定、// with: の読み込み、ppsc と同じ .ppb・.ppd、型エラーで 1
+# - pps check：何も書かない、型エラーで 1
+# - pps run：.pico（// with: とバックトレース）、.ppb、--export、-- の後ろのオプション、終了コード、pps_run が見つからないとき
+# - pps dis・asm・bind・使い方の誤り
+set -eu
+PPS=$1; PPSC=$2; PPS_RUN=$3; W=$4; SRC=$5
+rm -rf "$W" && mkdir -p "$W"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+E2E=$SRC/tests/e2e
+cd "$E2E"
+
+# build：// with: で inc/backtrace_lib.pico を足し、-o を省くと入力の隣（ここでは作業ディレクトリへコピーして試す）
+cp trap_backtrace.pico "$W/" && mkdir -p "$W/inc" && cp inc/backtrace_lib.pico "$W/inc/"
+(cd "$W" && "$PPS" build trap_backtrace.pico -g) || fail "pps build"
+[ -f "$W/trap_backtrace.ppb" ] && [ -f "$W/trap_backtrace.ppd" ] || fail "pps build: default output"
+(cd "$W" && "$PPSC" trap_backtrace.pico inc/backtrace_lib.pico -o ref.ppb -g)
+cmp "$W/trap_backtrace.ppb" "$W/ref.ppb" || fail "pps build differs from ppsc"
+cmp "$W/trap_backtrace.ppd" "$W/ref.ppd" || fail "pps build: .ppd differs from ppsc"
+# 入力に同じファイルを書いても2回は足さない
+"$PPS" build trap_backtrace.pico inc/backtrace_lib.pico -o "$W/c.ppb" || fail "duplicate with"
+cmp "$W/c.ppb" "$W/ref.ppb" || fail "duplicate with: differs"
+"$PPS" build std.pico -o "$W/s.ppb" --disasm | grep -q 'print_i32' || fail "--disasm"
+
+# 型エラー
+printf 'export fn main() {\n    var x: i32 = true\n}\n' > "$W/bad.pico"
+"$PPS" check "$W/bad.pico" 2> "$W/err.txt" && fail "check should fail"
+grep -q 'bad.pico:2:' "$W/err.txt" || fail "check: error position: $(cat "$W/err.txt")"
+"$PPS" build "$W/bad.pico" 2>/dev/null && fail "build should fail"
+[ ! -f "$W/bad.ppb" ] || fail "build wrote a module on error"
+
+# check は何も書かない
+"$PPS" check std.pico || fail "check"
+[ ! -f std.ppb ] || fail "check wrote std.ppb"
+
+# run
+PPS_RUN=$PPS_RUN "$PPS" run std.pico > "$W/out.txt" || fail "run std.pico"
+printf -- '-5\n4000000000\nhello\n1\n' | cmp - "$W/out.txt" || fail "run output: $(cat "$W/out.txt")"
+set +e
+PPS_RUN=$PPS_RUN "$PPS" run trap_backtrace.pico > /dev/null 2> "$W/bt.txt"; rc=$?
+set -e
+[ "$rc" -ne 0 ] || fail "run: trap should give a non-zero exit"
+grep -q '^  at get (inc/backtrace_lib.pico:5:5)$' "$W/bt.txt" || fail "run: backtrace: $(cat "$W/bt.txt")"
+grep -q '^  called from main (trap_backtrace.pico:26:9)$' "$W/bt.txt" || fail "run: backtrace main"
+PPS_RUN=$PPS_RUN "$PPS" run "$W/s.ppb" | cmp - "$W/out.txt" || fail "run .ppb"
+PPS_RUN=$PPS_RUN "$PPS" run export_var.pico -- --set speed=7 --set gain=-3 --set table=1000 --get speed | tail -1 \
+    | grep -q '^speed: 08 00 00 00$' || fail "run -- options"
+printf 'export fn other() {\n    print_i32(42)\n}\n// with: %s\n' "$SRC/std/std.pico" > "$W/exp.pico"
+[ "$(PPS_RUN=$PPS_RUN "$PPS" run "$W/exp.pico" --export other)" = 42 ] || fail "run --export"
+# pps_run が見つからない（PATH にもカレントの build/vm にもない）
+set +e
+(cd "$W" && PPS_RUN= PATH=/nonexistent "$PPS" run "$E2E/std.pico" > /dev/null 2> "$W/nf.txt"); rc=$?
+set -e
+[ "$rc" -eq 2 ] && grep -q 'pps_run not found' "$W/nf.txt" || fail "pps_run not found: rc=$rc $(cat "$W/nf.txt")"
+
+# dis・asm・bind
+"$PPS" dis "$W/trap_backtrace.ppb" | grep -q '; trap_backtrace.pico:26:9' || fail "dis (with .ppd)"
+"$PPS" asm "$SRC/tests/vm/calli.ppsa" -o "$W/calli.ppb" || fail "asm"
+"$PPS" dis "$W/calli.ppb" | grep -q 'CALLI' || fail "asm/dis"
+"$PPS" bind "$SRC/std/std.pico" -o "$W/b.c" --table t --header "$W/b.h" || fail "bind"
+grep -q 'print_i32' "$W/b.c" || fail "bind output"
+
+# 使い方の誤り
+set +e
+"$PPS" > /dev/null 2>&1; [ $? -eq 2 ] || fail "no command"
+"$PPS" frobnicate > /dev/null 2>&1; [ $? -eq 2 ] || fail "unknown command"
+"$PPS" build > /dev/null 2>&1; [ $? -eq 2 ] || fail "build without inputs"
+"$PPS" asm x.ppsa 2>&1 | grep -q '^usage: pps asm' || fail "asm usage"
+set -e
+"$PPS" --help | grep -q '^usage: pps' || fail "--help"
+echo "OK"

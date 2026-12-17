@@ -36,6 +36,7 @@ Rust（ルートの Cargo workspace：`tools/`、`compiler/`、`bind/rust/`、`t
 
 ```sh
 cargo build && cargo test
+cargo run -q -p ppsc --bin pps -- build|check|run|dis|asm|bind|lsp ...   # まとめたコマンド（DESIGN.md §5.1、// with: を読む）
 cargo run -q -p ppstools --bin ppsasm -- in.ppsa -o out.ppb
 cargo run -q -p ppstools --bin ppsdis -- out.ppb [--pc PC]   # 隣に .ppd があればソースの行も
 cargo run -q -p ppsc -- prog.pico [more.pico...] -o prog.ppb [--disasm] [-g]   # -g：デバッグ情報 prog.ppd（spec/debug.md）

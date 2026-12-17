@@ -15,14 +15,7 @@ fn read(p: &Path) -> Result<String, String> {
     std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
 }
 
-/// 行頭の `// key: value` を集める
-pub fn directives(src: &str, key: &str) -> Vec<String> {
-    let pre = format!("// {key}:");
-    src.lines()
-        .filter_map(|l| l.trim_start().strip_prefix(&pre))
-        .map(|v| v.strip_prefix(' ').unwrap_or(v).trim_end().to_string())
-        .collect()
-}
+pub use crate::project::directives;
 
 /// `pico` と、その `// with: FILE` 行で挙げたファイル（`pico` と同じディレクトリからの相対パス）を
 /// この順に読み、複数入力としてコンパイルする（DESIGN.md §5）。戻り値の文字列は `pico` のソース。

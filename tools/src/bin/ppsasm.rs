@@ -1,35 +1,6 @@
-//! ppsasm <input.ppsa> -o <output.ppb>
+//! ppsasm <input.ppsa> -o <output.ppb>（処理は `ppstools::cli::asm::main`）
 
-use std::process::ExitCode;
-
-fn main() -> ExitCode {
+fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (input, output) = match args.as_slice() {
-        [i, o, out] if o == "-o" => (i, out),
-        [o, out, i] if o == "-o" => (i, out),
-        _ => {
-            eprintln!("usage: ppsasm <input.ppsa> -o <output.ppb>");
-            return ExitCode::from(2);
-        }
-    };
-    let src = match std::fs::read_to_string(input) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("{input}: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    match ppstools::asm::assemble(&src) {
-        Ok(a) => {
-            if let Err(e) = std::fs::write(output, a.module.to_bytes()) {
-                eprintln!("{output}: {e}");
-                return ExitCode::from(2);
-            }
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("{input}:{e}");
-            ExitCode::from(1)
-        }
-    }
+    ppstools::cli::asm::main("ppsasm", &args)
 }
