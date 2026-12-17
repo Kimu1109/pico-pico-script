@@ -32,8 +32,8 @@ static void test_opcodes(void)
     unsigned char seen[256];
     size_t i;
 
-    /* spec/bytecode.md §1：コア 87 個、f32 10 個 */
-    CHECK((0 PPS_OPCODES_CORE(COUNT)) == 87);
+    /* spec/bytecode.md §1：コア 88 個、f32 10 個 */
+    CHECK((0 PPS_OPCODES_CORE(COUNT)) == 88);
     CHECK((0 PPS_OPCODES_F32(COUNT)) == 10);
 
     memset(seen, 0, sizeof(seen));
@@ -114,6 +114,7 @@ static void make_module(uint8_t *m, uint32_t hash, uint16_t sig)
 {
     memset(m, 0, 41);
     memcpy(m, "PPB0", 4);
+    m[4] = 1;      /* version */
     m[8] = 1;      /* n_funcs */
     m[10] = 1;     /* n_natives */
     m[20] = 1;     /* code_size */
@@ -215,6 +216,86 @@ static void test_natives(void)
     CHECK(pps_load(&vm, mod, sizeof(mod)) == PPS_OK);
 }
 
+/* §6.2 の API：export var をホストから読み書きする。pps_mem_ro・pps_mem_rw の範囲 */
+static void test_globals(void)
+{
+    static uint32_t stack[16];
+    static uint8_t frames[4 * PPS_FRAME_SIZE];
+    static uint8_t verify_buf[64];
+    static uint8_t ram[32];
+    /* ヘッダ 24、エクスポート 1、グローバルのエクスポート 2、関数 2、ROM 4、コード 10 */
+    static uint8_t m[24 + 8 + 16 + 16 + 4 + 10];
+    uint8_t *e = m + 24, *g = m + 32, *f = m + 48, *rom = m + 64, *code = m + 68;
+    pps_vm vm;
+    pps_config cfg;
+    uint16_t size = 0;
+    uint32_t r = 0;
+    int32_t off;
+    uint8_t *p;
+
+    memset(m, 0, sizeof(m));
+    memcpy(m, "PPB0", 4);
+    m[4] = 1;      /* version */
+    m[8] = 2;      /* n_funcs */
+    m[12] = 1;     /* n_exports */
+    m[14] = 8;     /* globals_size */
+    m[16] = 4;     /* rom_size */
+    m[18] = 2;     /* n_gexports */
+    m[20] = 10;    /* code_size */
+    put32(e, pps_fnv1a("get"));
+    e[4] = 1;                      /* func 1 */
+    put32(g, pps_fnv1a("speed"));
+    g[4] = 0; g[6] = 4;            /* off 0, size 4 */
+    put32(g + 8, pps_fnv1a("buf"));
+    g[12] = 4; g[14] = 4;          /* off 4, size 4 */
+    f[6] = 1;                      /* 関数0（__init）：max_stack 1 */
+    f[8] = 6; f[14] = 1; f[15] = 1; /* 関数1（get）：code_off 6、max_stack 1、戻り値 1 */
+    rom[0] = 0xAB;
+    code[0] = PPS_OP_PUSH_I8; code[1] = 100;      /* __init：speed = 100 */
+    code[2] = PPS_OP_STG; code[3] = 0; code[4] = 0;
+    code[5] = PPS_OP_RET;
+    code[6] = PPS_OP_LDG; code[7] = 0; code[8] = 0; /* get：return speed */
+    code[9] = PPS_OP_RET1;
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.stack = stack;           cfg.stack_cells = 16;
+    cfg.frames = frames;         cfg.max_frames = 4;
+    cfg.verify_buf = verify_buf; cfg.verify_buf_size = sizeof(verify_buf);
+    cfg.ram = ram;               cfg.ram_size = sizeof(ram);
+    CHECK(pps_vm_init(&vm, &cfg) == PPS_OK);
+    CHECK(pps_find_global(&vm, "speed", &size) == -1); /* ロード前 */
+    CHECK(pps_mem_ro(&vm, 0u, 4u) == NULL);
+    CHECK(pps_load(&vm, m, sizeof(m)) == PPS_OK);
+
+    /* 名前で引いて読み書きする */
+    off = pps_find_global(&vm, "speed", &size);
+    CHECK(off == 0 && size == 4u);
+    p = pps_global_ptr(&vm, off, size);
+    CHECK(p != NULL && p[0] == 100u);
+    p[0] = 7u;
+    CHECK(pps_call(&vm, 1u, NULL, 0u, &r) == PPS_OK && r == 7u);
+    CHECK(pps_find_global(&vm, "buf", NULL) == 4);
+    CHECK(pps_find_global(&vm, "nope", &size) == -1);
+    CHECK(pps_global_ptr(&vm, -1, 4u) == NULL);
+    CHECK(pps_global_ptr(&vm, 30, 4u) == NULL);      /* RAM 領域の外 */
+
+    /* pps_mem_ro は ROM も読める。pps_mem_rw は ROM を拒否する */
+    CHECK(pps_mem_ro(&vm, PPS_REF_ROM, 4u) != NULL && pps_mem_ro(&vm, PPS_REF_ROM, 1u)[0] == 0xABu);
+    CHECK(pps_mem_ro(&vm, PPS_REF_ROM, 5u) == NULL);
+    CHECK(pps_mem_ro(&vm, PPS_REF_ROM | 4u, 1u) == NULL);
+    CHECK(pps_mem_rw(&vm, PPS_REF_ROM, 1u) == NULL);
+    CHECK(pps_mem_rw(&vm, 28u, 4u) == ram + 28);
+    CHECK(pps_mem_rw(&vm, 29u, 4u) == NULL);
+    CHECK(pps_mem_ro(&vm, 0xFFFFFFFFu, 2u) == NULL);
+
+    /* off + size が globals_size を超えるグローバルのエクスポートは拒否する */
+    g[14] = 5;
+    CHECK(pps_load(&vm, m, sizeof(m)) == PPS_E_BADMOD);
+    g[14] = 4;
+    m[4] = 0;      /* version 0 は拒否する */
+    CHECK(pps_load(&vm, m, sizeof(m)) == PPS_E_BADMOD);
+}
+
 int main(void)
 {
     test_opcodes();
@@ -222,6 +303,7 @@ int main(void)
     test_init();
     test_sig();
     test_natives();
+    test_globals();
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

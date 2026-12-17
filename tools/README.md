@@ -51,6 +51,8 @@ loop:                          ; コードラベル（関数内で有効）
 | --- | --- |
 | `.flags N` | ヘッダの flags を指定する。省略時は f32 命令を使っていれば bit0 を立てる |
 | `.globals N` | globals_size |
+| `.version N` | ヘッダの version（省略時 1。古い版を拒否するテスト用） |
+| `.gexport NAME OFF SIZE` | グローバルのエクスポート表のエントリ（`export var`。RAM 領域内の位置とバイト数） |
 | `.native NAME NARGS NRET [SIG]` | ネイティブ表のエントリ。名前は FNV-1a でハッシュする。SIG は型シグネチャ（spec/bytecode.md §6、省略時 0 = 照合しない）。逆アセンブラは 0 でないときだけ出す |
 | `.str LABEL "..."` | ROM 文字列。エスケープは `\n \t \r \\ \" \0 \xHH`。各項目は 2 バイト境界から置く |
 | `.bytes LABEL B...` | ROM の生バイト列 |
@@ -82,7 +84,7 @@ loop:                          ; コードラベル（関数内で有効）
 | `; truncate: EXPR` | このケースのモジュールを EXPR バイトに切り詰める |
 | `; vm-args: ARGS` | このケースで `pps_run` に渡すオプション（`--ram N`、`--verify-buf N`） |
 
-`EXPR` は整数と名前を `+` と `-` でつないだ式です。名前は `hdr` `natives` `exports` `funcs` `rom` `code` `size`（各セクションの先頭とモジュールの大きさ）と、コードラベル（`code` からの位置）です。たとえば `funcs+8+5` は関数1の n_locals、`loop+1` はラベル `loop` の命令のオペランドです。
+`EXPR` は整数と名前を `+` と `-` でつないだ式です。名前は `hdr` `natives` `exports` `gexports` `funcs` `rom` `code` `size`（各セクションの先頭とモジュールの大きさ）と、コードラベル（`code` からの位置）です。たとえば `funcs+8+5` は関数1の n_locals、`loop+1` はラベル `loop` の命令のオペランドです。
 
 `requires` に使える名前は `pps_run --features` が表示するもの（`f32`、`trusted`）です。検証器に頼るテスト（`bad_code` など）は `; requires: !trusted` を付けます。
 

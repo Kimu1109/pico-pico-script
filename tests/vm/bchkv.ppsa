@@ -1,0 +1,50 @@
+; 0x5C BCHKV：( i n -- i )。i >= n（符号なし）なら BOUNDS（スライスの添字の検査）
+.native print_i32 1 0
+
+.func main 0 0 0 export
+    PUSH_I8 2
+    PUSH_I8 3
+    BCHKV               ; 2 < 3：i を残す
+    CALLN print_i32
+    PUSH_0
+    PUSH_1
+    BCHKV
+    CALLN print_i32
+    RET
+
+.func eq 0 0 0 export
+    PUSH_I8 3
+    PUSH_I8 3
+at_eq:
+    BCHKV
+    DROP
+    RET
+
+.func zero_len 0 0 0 export
+    PUSH_0
+    PUSH_0
+at_zero:
+    BCHKV
+    DROP
+    RET
+
+.func negative 0 0 0 export
+    PUSH_I8 -1          ; 符号なしでは最大値
+    PUSH_I32 0x7FFFFFFF
+at_neg:
+    BCHKV
+    DROP
+    RET
+
+; entry: main
+; expect: 2
+; expect: 0
+; entry: eq
+; trap: BOUNDS
+; trap-at: at_eq
+; entry: zero_len
+; trap: BOUNDS
+; trap-at: at_zero
+; entry: negative
+; trap: BOUNDS
+; trap-at: at_neg

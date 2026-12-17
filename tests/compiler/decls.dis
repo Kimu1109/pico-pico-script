@@ -1,4 +1,4 @@
-; ppb version=0 flags=0x0000 globals=36 rom=0 code=45
+; ppb version=1 flags=0x0000 globals=36 rom=0 code=45
 .native gpio_write 2 0 0x53a6    ; #0
 .native millis 0 1 0x5a6a    ; #1
 .export on_tick -> func 1

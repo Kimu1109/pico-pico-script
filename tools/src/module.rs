@@ -5,6 +5,8 @@ pub const HEADER_SIZE: usize = 24;
 pub const ENTRY_SIZE: usize = 8;
 /// ヘッダ flags bit0：f32 命令を使う
 pub const FLAG_F32: u16 = 0x0001;
+/// モジュール形式の版（spec/bytecode.md §6。VM は この版だけを受け付ける）
+pub const VERSION: u16 = 1;
 
 /// FNV-1a 32bit（offset basis 2166136261、prime 16777619）
 /// 型コード（spec/bytecode.md §6 の sig）
@@ -58,6 +60,14 @@ pub struct Export {
     pub func: u16,
 }
 
+/// グローバルのエクスポート（export var）
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GExport {
+    pub name_hash: u32,
+    pub off: u16,
+    pub size: u16,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Func {
     pub code_off: u32,
@@ -67,18 +77,34 @@ pub struct Func {
     pub n_ret: u8,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Module {
     pub version: u16,
     pub flags: u16,
     pub globals_size: u16,
-    pub reserved: u16,
     pub natives: Vec<Native>,
     pub exports: Vec<Export>,
+    pub gexports: Vec<GExport>,
     pub funcs: Vec<Func>,
     /// 定数プール。長さは 4 の倍数にすること（to_bytes は検査しない）
     pub rom: Vec<u8>,
     pub code: Vec<u8>,
+}
+
+impl Default for Module {
+    fn default() -> Self {
+        Module {
+            version: VERSION,
+            flags: 0,
+            globals_size: 0,
+            natives: Vec::new(),
+            exports: Vec::new(),
+            gexports: Vec::new(),
+            funcs: Vec::new(),
+            rom: Vec::new(),
+            code: Vec::new(),
+        }
+    }
 }
 
 fn rd16(b: &[u8], o: usize) -> u16 {
@@ -101,7 +127,7 @@ impl Module {
         out.extend_from_slice(&(self.exports.len() as u16).to_le_bytes());
         out.extend_from_slice(&self.globals_size.to_le_bytes());
         out.extend_from_slice(&(self.rom.len() as u16).to_le_bytes());
-        out.extend_from_slice(&self.reserved.to_le_bytes());
+        out.extend_from_slice(&(self.gexports.len() as u16).to_le_bytes());
         out.extend_from_slice(&(self.code.len() as u32).to_le_bytes());
         for n in &self.natives {
             out.extend_from_slice(&n.name_hash.to_le_bytes());
@@ -113,6 +139,11 @@ impl Module {
             out.extend_from_slice(&e.name_hash.to_le_bytes());
             out.extend_from_slice(&e.func.to_le_bytes());
             out.extend_from_slice(&[0, 0]);
+        }
+        for g in &self.gexports {
+            out.extend_from_slice(&g.name_hash.to_le_bytes());
+            out.extend_from_slice(&g.off.to_le_bytes());
+            out.extend_from_slice(&g.size.to_le_bytes());
         }
         for f in &self.funcs {
             out.extend_from_slice(&f.code_off.to_le_bytes());
@@ -138,15 +169,15 @@ impl Module {
         let n_natives = rd16(b, 10) as usize;
         let n_exports = rd16(b, 12) as usize;
         let rom_size = rd16(b, 16) as usize;
+        let n_gexports = rd16(b, 18) as usize;
         let code_size = rd32(b, 20) as usize;
         let mut m = Module {
             version: rd16(b, 4),
             flags: rd16(b, 6),
             globals_size: rd16(b, 14),
-            reserved: rd16(b, 18),
             ..Default::default()
         };
-        let need = HEADER_SIZE + ENTRY_SIZE * (n_funcs + n_natives + n_exports) + rom_size + code_size;
+        let need = HEADER_SIZE + ENTRY_SIZE * (n_funcs + n_natives + n_exports + n_gexports) + rom_size + code_size;
         if need > b.len() {
             return Err(format!("sections end at {need}, beyond module size {}", b.len()));
         }
@@ -157,6 +188,10 @@ impl Module {
         }
         for _ in 0..n_exports {
             m.exports.push(Export { name_hash: rd32(b, o), func: rd16(b, o + 4) });
+            o += ENTRY_SIZE;
+        }
+        for _ in 0..n_gexports {
+            m.gexports.push(GExport { name_hash: rd32(b, o), off: rd16(b, o + 4), size: rd16(b, o + 6) });
             o += ENTRY_SIZE;
         }
         for _ in 0..n_funcs {

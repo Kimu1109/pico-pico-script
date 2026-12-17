@@ -40,6 +40,30 @@ const char *pps_rom_str(const pps_vm *vm, uint32_t ref, uint16_t *len)
     return (const char *)(vm->rom + off + 2u);
 }
 
+const uint8_t *pps_mem_ro(const pps_vm *vm, uint32_t ref, uint32_t len)
+{
+    if ((vm->state & PPS_ST_LOADED) == 0u) {
+        return NULL;
+    }
+    return pps_mem_r(vm, ref, 0u, len);
+}
+
+uint8_t *pps_mem_rw(pps_vm *vm, uint32_t ref, uint32_t len)
+{
+    if ((vm->state & PPS_ST_LOADED) == 0u) {
+        return NULL;
+    }
+    return pps_mem_w(vm, ref, 0u, len);
+}
+
+uint8_t *pps_global_ptr(pps_vm *vm, int32_t off, uint16_t size)
+{
+    if (off < 0 || (vm->state & PPS_ST_LOADED) == 0u) {
+        return NULL;
+    }
+    return pps_mem_w(vm, (uint32_t)off, 0u, size);
+}
+
 uint32_t pps_fnv1a(const char *s)
 {
     uint32_t h = 2166136261u;

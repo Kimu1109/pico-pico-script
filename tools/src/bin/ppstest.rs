@@ -144,7 +144,8 @@ fn eval(expr: &str, name: &dyn Fn(&str) -> Option<i64>) -> Result<i64, String> {
 fn apply(c: &Case, base: &[u8], m: &Module, labels: &HashMap<String, Option<u32>>) -> Result<Vec<u8>, String> {
     let natives = HEADER_SIZE as i64;
     let exports = natives + (ENTRY_SIZE * m.natives.len()) as i64;
-    let funcs = exports + (ENTRY_SIZE * m.exports.len()) as i64;
+    let gexports = exports + (ENTRY_SIZE * m.exports.len()) as i64;
+    let funcs = gexports + (ENTRY_SIZE * m.gexports.len()) as i64;
     let rom = funcs + (ENTRY_SIZE * m.funcs.len()) as i64;
     let code = rom + m.rom.len() as i64;
     let size = base.len() as i64;
@@ -153,6 +154,7 @@ fn apply(c: &Case, base: &[u8], m: &Module, labels: &HashMap<String, Option<u32>
             "hdr" => 0,
             "natives" => natives,
             "exports" => exports,
+            "gexports" => gexports,
             "funcs" => funcs,
             "rom" => rom,
             "code" => code,

@@ -548,6 +548,13 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret)
             }
             ip += 2;
         } NEXT;
+        CASE(BCHKV) {
+            /* ( i n -- i )：スライスの添字の検査 */
+            if (sp[-2] >= sp[-1]) {
+                TRAP(PPS_E_BOUNDS);
+            }
+            sp -= 1;
+        } NEXT;
         CASE(ALLOC) {
             uint32_t n = pps_align4(pps_rd16(ip));
             uint32_t top = vm->arena_top;

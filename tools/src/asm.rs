@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
-use crate::module::{fnv1a, Export, Func, Module, Native, FLAG_F32};
+use crate::module::{fnv1a, Export, Func, GExport, Module, Native, FLAG_F32};
 use crate::opcodes::{self, op, OpInfo, OperandKind};
 use crate::stack;
 
@@ -167,6 +167,8 @@ fn instr_len(info: &OpInfo, args: &[Tok]) -> usize {
 
 pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
     let mut flags: Option<u16> = None;
+    let mut version: Option<u16> = None;
+    let mut gexports: Vec<GExport> = Vec::new();
     let mut globals_size: u16 = 0;
     let mut natives: Vec<(String, Native)> = Vec::new();
     let mut rom: Vec<u8> = Vec::new();
@@ -203,6 +205,17 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
             ".flags" => {
                 nargs(1)?;
                 flags = Some(int_in(&args[0], ln, 0, 0xFFFF, ".flags")? as u16);
+            }
+            ".version" => {
+                nargs(1)?;
+                version = Some(int_in(&args[0], ln, 0, 0xFFFF, ".version")? as u16);
+            }
+            ".gexport" => {
+                nargs(3)?;
+                let name = word(&args[0], ln)?.to_string();
+                let off = int_in(&args[1], ln, 0, 0xFFFF, ".gexport off")? as u16;
+                let size = int_in(&args[2], ln, 0, 0xFFFF, ".gexport size")? as u16;
+                gexports.push(GExport { name_hash: fnv1a(&name), off, size });
             }
             ".globals" => {
                 nargs(1)?;
@@ -496,11 +509,15 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
         globals_size,
         natives: natives.iter().map(|(_, n)| n.clone()).collect(),
         exports: mexports,
+        gexports,
         funcs: mfuncs,
         rom,
         code,
         ..Default::default()
     };
+    if let Some(v) = version {
+        module.version = v;
+    }
 
     for (i, f) in funcs.iter().enumerate() {
         module.funcs[i].max_stack = match f.max_stack {

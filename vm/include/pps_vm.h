@@ -67,6 +67,7 @@ struct pps_vm {
     uint32_t       code_size;
     uint16_t       n_funcs;
     uint16_t       n_exports;
+    uint16_t       n_gexports;   /* グローバルのエクスポート表（エクスポート表の直後）の数 */
     uint16_t       n_mod_natives;
     uint16_t       globals_size;
     uint16_t       rom_size;
@@ -103,6 +104,18 @@ void        pps_arena_reset(pps_vm *vm);
 
 uint32_t    pps_trap_pc(const pps_vm *vm);   /* 直近のトラップ位置（コード領域内のオフセット） */
 uint8_t     pps_trap_arg(const pps_vm *vm);  /* TRAP 命令のオペランド */
+
+/* ref から len バイトを読める位置。範囲外なら NULL。ROM も可（ネイティブ関数のスライス引数） */
+const uint8_t *pps_mem_ro(const pps_vm *vm, uint32_t ref, uint32_t len);
+
+/* ref から len バイトを書ける位置。範囲外か ROM なら NULL */
+uint8_t       *pps_mem_rw(pps_vm *vm, uint32_t ref, uint32_t len);
+
+/* export var を名前で引く。見つからなければ -1、見つかれば RAM 領域内の位置。size が NULL でなければ *size にバイト数 */
+int32_t        pps_find_global(const pps_vm *vm, const char *name, uint16_t *size);
+
+/* RAM 領域内の位置 → ポインタ（範囲外なら NULL）。pps_call の実行中は、ネイティブ関数の中からだけ触ってよい */
+uint8_t       *pps_global_ptr(pps_vm *vm, int32_t off, uint16_t size);
 
 /* str 引数の取得。不正なら NULL。*len に長さ（NUL を含まない）を書く。 */
 const char *pps_rom_str(const pps_vm *vm, uint32_t ref, uint16_t *len);

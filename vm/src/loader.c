@@ -73,13 +73,13 @@ static const pps_native_def *find_native(const pps_vm *vm, uint32_t hash)
 /* 手順1〜6。成功すれば vm の各ポインタが設定されている。 */
 static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
 {
-    uint16_t flags, n_funcs, n_natives, n_exports, globals_size, rom_size;
+    uint16_t flags, n_funcs, n_natives, n_exports, n_gexports, globals_size, rom_size;
     uint32_t code_size, off, i;
 
     /* 手順1：magic・version・flags・各サイズ */
     if (m == NULL || size < PPS_HEADER_SIZE ||
         m[0] != 'P' || m[1] != 'P' || m[2] != 'B' || m[3] != '0' ||
-        pps_rd16(m + 4) != 0u) {
+        pps_rd16(m + 4) != 1u) {
         return PPS_E_BADMOD;
     }
     flags = pps_rd16(m + 6);
@@ -97,6 +97,7 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
     n_exports = pps_rd16(m + 12);
     globals_size = pps_rd16(m + 14);
     rom_size = pps_rd16(m + 16);
+    n_gexports = pps_rd16(m + 18);
     code_size = pps_rd32(m + 20);
     if (n_funcs == 0u || n_natives > 256u || n_natives > vm->cfg.max_slots ||
         (globals_size & 3u) != 0u || (rom_size & 3u) != 0u ||
@@ -104,7 +105,7 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
         return PPS_E_BADMOD;
     }
     /* 各項は 16bit 以下なので、合計は 32bit に収まる */
-    off = PPS_HEADER_SIZE + PPS_ENTRY_SIZE * ((uint32_t)n_natives + n_exports + n_funcs) + rom_size;
+    off = PPS_HEADER_SIZE + PPS_ENTRY_SIZE * ((uint32_t)n_natives + n_exports + n_gexports + n_funcs) + rom_size;
     if (off > size || code_size > size - off) {
         return PPS_E_BADMOD;
     }
@@ -112,12 +113,13 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
     vm->mod = m;
     vm->ntab = m + PPS_HEADER_SIZE;
     vm->exports = vm->ntab + PPS_ENTRY_SIZE * (uint32_t)n_natives;
-    vm->funcs = vm->exports + PPS_ENTRY_SIZE * (uint32_t)n_exports;
+    vm->funcs = vm->exports + PPS_ENTRY_SIZE * ((uint32_t)n_exports + n_gexports);
     vm->rom = vm->funcs + PPS_ENTRY_SIZE * (uint32_t)n_funcs;
     vm->code = vm->rom + rom_size;
     vm->code_size = code_size;
     vm->n_funcs = n_funcs;
     vm->n_exports = n_exports;
+    vm->n_gexports = n_gexports;
     vm->n_mod_natives = n_natives;
     vm->globals_size = globals_size;
     vm->rom_size = rom_size;
@@ -148,6 +150,13 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
     /* 手順4：エクスポート表 */
     for (i = 0; i < n_exports; i++) {
         if (pps_rd16(vm->exports + i * PPS_ENTRY_SIZE + 4u) >= n_funcs) {
+            return PPS_E_BADMOD;
+        }
+    }
+    for (i = 0; i < n_gexports; i++) {
+        const uint8_t *g = vm->exports + ((uint32_t)n_exports + i) * PPS_ENTRY_SIZE;
+        /* 各項は 16bit なので和は 32bit に収まる */
+        if ((uint32_t)pps_rd16(g + 4) + pps_rd16(g + 6) > globals_size) {
             return PPS_E_BADMOD;
         }
     }
@@ -205,6 +214,27 @@ int32_t pps_find_export(const pps_vm *vm, const char *name)
         const uint8_t *e = vm->exports + (uint32_t)i * PPS_ENTRY_SIZE;
         if (pps_rd32(e) == h) {
             return (int32_t)pps_rd16(e + 4);
+        }
+    }
+    return -1;
+}
+
+int32_t pps_find_global(const pps_vm *vm, const char *name, uint16_t *size)
+{
+    uint32_t h;
+    uint16_t i;
+
+    if ((vm->state & PPS_ST_LOADED) == 0u || name == NULL) {
+        return -1;
+    }
+    h = pps_fnv1a(name);
+    for (i = 0; i < vm->n_gexports; i++) {
+        const uint8_t *g = vm->exports + ((uint32_t)vm->n_exports + i) * PPS_ENTRY_SIZE;
+        if (pps_rd32(g) == h) {
+            if (size != NULL) {
+                *size = pps_rd16(g + 6);
+            }
+            return (int32_t)pps_rd16(g + 4);
         }
     }
     return -1;

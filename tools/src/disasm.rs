@@ -54,6 +54,9 @@ pub fn disassemble_with(m: &Module, names: &Names, func_names: &[String]) -> Str
     for e in &m.exports {
         let _ = writeln!(s, ".export {} -> func {}", names.show(e.name_hash), e.func);
     }
+    for g in &m.gexports {
+        let _ = writeln!(s, ".gexport {} {} {}", names.show(g.name_hash), g.off, g.size);
+    }
     for (row, chunk) in m.rom.chunks(16).enumerate() {
         let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
         let txt: String = chunk.iter().map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '.' }).collect();

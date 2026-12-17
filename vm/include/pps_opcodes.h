@@ -111,6 +111,7 @@ typedef enum {
     X(BCHK,     0x59, PPS_OPD_U16,    1, 1)         \
     X(ALLOC,    0x5A, PPS_OPD_U16,    0, 1)         \
     X(MCOPY,    0x5B, PPS_OPD_U16,    2, 0)         \
+    X(BCHKV,    0x5C, PPS_OPD_NONE,   2, 1)         \
     /* 0x80 比較＋分岐（成り立てば飛ぶ） */        \
     X(BR_EQ,    0x80, PPS_OPD_REL8,   2, 0)         \
     X(BR_NE,    0x81, PPS_OPD_REL8,   2, 0)         \
@@ -155,7 +156,7 @@ typedef enum {
     PPS_E_TRAP,      /* TRAP 命令（オペランドは別途 vm->trap_arg に入る） */
     PPS_E_DIV0,
     PPS_E_MEM,       /* ref 範囲外 / ROM への書き込み */
-    PPS_E_BOUNDS,    /* BCHK 失敗 */
+    PPS_E_BOUNDS,    /* BCHK・BCHKV 失敗 */
     PPS_E_OOM,       /* アリーナ不足 */
     PPS_E_STACK,     /* CALL 時のスタック不足 */
     PPS_E_BADMOD     /* ロード時検証の失敗 */
