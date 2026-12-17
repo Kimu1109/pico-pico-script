@@ -1,0 +1,4 @@
+// export var に参照は使えない
+// error: 4:12: an export var cannot have type &[i32; 2] (use i32, u32, f32, bool, an enum of i32 or u32, an array or a struct)
+var a: [i32; 2]
+export var r: &[i32; 2] = &a

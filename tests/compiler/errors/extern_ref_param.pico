@@ -1,0 +1,4 @@
+// ネイティブ関数の引数にスライス以外の参照は使えない
+// error: 4:16: parameter type &P is not allowed for a native function
+struct P { x: i32 }
+extern fn n(p: &P)

@@ -1,0 +1,5 @@
+// スライスのグローバルは型を書く
+// error: 5:9: a global variable of a slice type needs its type written
+var a: [i32; 2]
+var s: &[i32] = &a
+var t = s

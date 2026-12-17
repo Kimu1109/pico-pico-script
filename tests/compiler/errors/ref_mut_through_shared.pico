@@ -1,0 +1,7 @@
+// & 参照の先から &mut は作れない
+// error: 6:13: cannot make a '&mut' reference: the data is behind a '&' reference (read-only)
+struct P { x: i32 }
+var ps: [P; 2]
+fn f(r: &[P; 2]) {
+    var q = &mut r[0]
+}

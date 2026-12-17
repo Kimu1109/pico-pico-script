@@ -6,12 +6,16 @@ use crate::diag::Pos;
 pub enum TypeExpr {
     Named(String, Pos),
     Array(Box<TypeExpr>, Box<Expr>, Pos),
+    /// &T・&mut T
+    Ref(Box<TypeExpr>, bool, Pos),
+    /// &[T]・&mut [T]
+    Slice(Box<TypeExpr>, bool, Pos),
 }
 
 impl TypeExpr {
     pub fn pos(&self) -> Pos {
         match self {
-            TypeExpr::Named(_, p) | TypeExpr::Array(_, _, p) => *p,
+            TypeExpr::Named(_, p) | TypeExpr::Array(_, _, p) | TypeExpr::Ref(_, _, p) | TypeExpr::Slice(_, _, p) => *p,
         }
     }
 }
@@ -90,6 +94,10 @@ pub enum ExprKind {
     Index(Box<Expr>, Box<Expr>),
     Field(Box<Expr>, String),
     Paren(Box<Expr>),
+    /// &e・&mut e
+    Ref(Box<Expr>, bool),
+    /// *e（集約型の丸ごとの代入の代入元・代入先だけ）
+    Deref(Box<Expr>),
     /// [e1, e2, ...]
     ArrayLit(Vec<Expr>),
     /// [e; N]
@@ -158,7 +166,7 @@ pub struct Param {
 #[derive(Clone, Debug)]
 pub enum DeclKind {
     Const { ty: Option<TypeExpr>, init: Expr },
-    Var { ty: Option<TypeExpr>, init: Option<Expr> },
+    Var { ty: Option<TypeExpr>, init: Option<Expr>, export: bool },
     Struct { fields: Vec<Param> },
     /// enum NAME[: REPR] { A, B = expr, ... }
     Enum { repr: Option<TypeExpr>, variants: Vec<(String, Pos, Option<Expr>)> },

@@ -1,0 +1,14 @@
+// スライスの添字の検査（BCHKV）：実行時の長さを超えると PPS_E_BOUNDS で止まる
+// expect: 3
+// trap: BOUNDS
+
+extern fn print_i32(v: i32)
+var a: [i32; 4] = [0, 1, 2, 3]
+
+fn get(s: &[i32], i: i32) -> i32 { return s[i] }
+
+export fn main() {
+    print_i32(get(&a, 3))
+    print_i32(get(&a, 4))
+    print_i32(99)
+}

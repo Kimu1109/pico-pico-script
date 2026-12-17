@@ -1,0 +1,6 @@
+// スカラーのグローバルへの参照は作れない
+// error: 5:13: a reference can only point to an array or struct, not i32
+var x: i32
+fn f() {
+    var r = &x
+}

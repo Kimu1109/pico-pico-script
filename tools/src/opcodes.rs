@@ -62,8 +62,8 @@ mod tests {
 
     #[test]
     fn counts_match_spec() {
-        // spec/bytecode.md §1：コア 87 個、f32 10 個
-        assert_eq!(OPCODES.iter().filter(|o| !o.f32).count(), 87);
+        // spec/bytecode.md §1：コア 88 個、f32 10 個
+        assert_eq!(OPCODES.iter().filter(|o| !o.f32).count(), 88);
         assert_eq!(OPCODES.iter().filter(|o| o.f32).count(), 10);
     }
 

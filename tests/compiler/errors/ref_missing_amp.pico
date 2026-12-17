@@ -1,0 +1,7 @@
+// 集約型を参照の引数に渡すには & が要る
+// error: 6:7: mismatched types: expected &[i32], found [i32; 4] (make a reference with '&')
+var a: [i32; 4]
+fn g(s: &[i32]) {}
+fn f() {
+    g(a)
+}

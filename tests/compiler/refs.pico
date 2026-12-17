@@ -1,0 +1,29 @@
+// P7（DESIGN.md §4.7）の参照・スライス・export var のコード
+struct P { x: i16, y: i16 }
+
+const TBL: [u8; 4] = [1, 2, 4, 8]
+var ps: [P; 4]
+export var speed: i32 = 10                     // .gexport speed 0 4
+export var buf: [u8; 8]                        // .gexport buf … 8
+var view: &[u8] = &TBL                         // 2 セル：PUSH_ROM; PUSH_I8 4; STG; STG
+var cur: &mut P = &mut ps[1]                   // GADDR
+
+extern fn send(data: &[u8]) -> i32             // sig のスライス：0x43
+
+fn get(s: &[u8], i: i32) -> u8 { return s[i] } // BCHKV
+fn move(p: &mut P, d: i16) { p.x += d }        // LDL0; DUP; LD16_S 0; …; ST16 0
+fn at(i: i32) -> &mut P { return &mut ps[i] }  // 参照を返す
+fn len(s: &[u8]) -> i32 { return s.len }       // 2 セル目
+
+export fn main() -> i32 {
+    var n = send(&buf)                         // &[u8; 8] → &[u8]：GADDR; PUSH_I8 8
+    n += send(&[0x3C, 0xAF])                   // ROM の名前のない表
+    n += send(view)                            // LDG; LDG
+    move(&mut ps[2], 3)
+    var q = at(3)
+    q.y = 5                                    // LDL; …; ST16 2
+    ps[0] = *q                                 // MCOPY 4
+    var s: &mut [u8] = &mut buf                // スライスのローカル：STL n+1; STL n
+    s[1] = get(s, 0)
+    return n + len(s) + cur.x as i32
+}

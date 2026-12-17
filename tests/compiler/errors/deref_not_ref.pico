@@ -1,0 +1,7 @@
+// 参照でないものに * は使えない
+// error: 6:9: only a reference can be dereferenced with '*'
+var a: [i32; 2]
+var b: [i32; 2]
+fn f() {
+    a = *b
+}

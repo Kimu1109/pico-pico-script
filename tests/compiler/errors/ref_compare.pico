@@ -1,0 +1,6 @@
+// 参照どうしは比べられない
+// error: 5:14: operator '==' cannot be applied to type &P
+struct P { x: i32 }
+fn f(p: &P, q: &P) -> bool {
+    return p == q
+}

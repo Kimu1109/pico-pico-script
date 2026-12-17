@@ -1,0 +1,6 @@
+// スライスは戻り値にできない
+// error: 4:11: a slice cannot be returned (a return value is one cell)
+var a: [i32; 2]
+fn f() -> &[i32] {
+    return &a
+}

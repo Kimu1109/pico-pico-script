@@ -22,6 +22,10 @@ pub enum Ty {
     Struct(usize),
     /// enum（番号と中身の整数型。DESIGN.md §4.7）
     Enum(usize, Box<Ty>),
+    /// 参照 &T・&mut T（T は配列か構造体。1 セル）
+    Ref(Box<Ty>, bool),
+    /// スライス &[T]・&mut [T]（ref と要素数の 2 セル）
+    Slice(Box<Ty>, bool),
 }
 
 impl Ty {
@@ -43,6 +47,9 @@ impl Ty {
     /// 型コード（spec/bytecode.md §6 の sig）。ネイティブ関数に使える型だけ。
     pub fn code(&self) -> u8 {
         use ppstools::module::tcode;
+        if let Ty::Slice(e, m) = self {
+            return if *m { 0x80 } else { 0x40 } + e.code();
+        }
         match self.repr() {
             Ty::Bool => tcode::BOOL,
             Ty::I8 => tcode::I8,
@@ -76,6 +83,20 @@ impl Ty {
     /// 値としてスタックに積める型（bool・整数・f32）
     pub fn is_scalar(&self) -> bool {
         self.is_int() || matches!(self, Ty::Bool | Ty::F32 | Ty::Enum(..))
+    }
+
+    /// 引数・ローカル・戻り値・スカラーのグローバルに置ける型（スカラー・参照・スライス）
+    pub fn is_value(&self) -> bool {
+        self.is_scalar() || matches!(self, Ty::Ref(..) | Ty::Slice(..))
+    }
+
+    /// 値のセル数（スライスは 2）
+    pub fn cells(&self) -> u32 {
+        if matches!(self, Ty::Slice(..)) {
+            2
+        } else {
+            1
+        }
     }
 
     pub fn is_aggregate(&self) -> bool {

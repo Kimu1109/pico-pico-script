@@ -1,0 +1,7 @@
+// スライスの要素の型は同じでないといけない
+// error: 6:7: mismatched types: expected &[i16], found &[i32; 4]
+var a: [i32; 4]
+fn g(s: &[i16]) {}
+fn f() {
+    g(&a)
+}

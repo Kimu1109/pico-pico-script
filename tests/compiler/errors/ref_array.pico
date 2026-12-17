@@ -1,0 +1,4 @@
+// 配列の要素に参照は置けない
+// error: 4:9: arrays of references are not allowed
+struct Q { x: i32 }
+var a: [&Q; 2]

@@ -1,0 +1,6 @@
+// リテラルへの参照は要素がすべて定数
+// error: 5:12: the elements of a literal after '&' must be constants (it is placed in ROM)
+fn g(a: &[i32]) {}
+fn f(x: i32) {
+    g(&[1, x])
+}

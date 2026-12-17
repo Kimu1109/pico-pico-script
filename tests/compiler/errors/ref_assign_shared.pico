@@ -1,0 +1,6 @@
+// & 参照の先には代入できない
+// error: 5:6: cannot assign through a '&' reference (it is read-only; use '&mut')
+struct P { x: i32 }
+fn f(p: &P) {
+    p.x = 1
+}

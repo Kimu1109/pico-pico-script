@@ -1,0 +1,4 @@
+// ネイティブ関数は参照を返せない
+// error: 4:18: a native function cannot return a reference
+struct P { x: i32 }
+extern fn n() -> &P

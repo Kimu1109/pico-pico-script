@@ -1,0 +1,7 @@
+// 参照の先を丸ごとコピーするには * が要る
+// error: 6:13: to copy what a reference points to, write '*' before it
+struct P { x: i32 }
+var ps: [P; 2]
+fn f(q: &P) {
+    ps[0] = q
+}

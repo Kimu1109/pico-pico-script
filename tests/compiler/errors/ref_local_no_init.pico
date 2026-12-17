@@ -1,0 +1,6 @@
+// 参照の型の変数には初期値が要る
+// error: 5:5: a variable of type &P needs an initial value
+struct P { x: i32 }
+fn f() {
+    var r: &P
+}

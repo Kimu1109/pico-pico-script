@@ -1,0 +1,4 @@
+// ネイティブ関数のスライスの要素はスカラーだけ
+// error: 4:16: parameter type &[P] is not allowed for a native function
+struct P { x: i32 }
+extern fn n(p: &[P])

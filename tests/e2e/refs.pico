@@ -1,0 +1,96 @@
+// P7（DESIGN.md §4.7）：参照・スライス・export var
+// expect: 36
+// expect: 240
+// expect: 240
+// expect: 6
+// expect: 10
+// expect: 7
+// expect: 0
+// expect: 3
+// expect: 9
+// expect: 16
+// expect: 8
+// expect: 5
+// expect: 2
+// expect: 4
+// expect: 21
+// expect: 3
+// expect: 100
+
+extern fn print_i32(v: i32)
+
+struct P { x: i32, y: i32, vx: i32, vy: i32 }
+struct Row { v: [u8; 4], n: u8 }
+
+var ps: [P; 3]
+var buf: [i32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
+var rows: [Row; 2] = [Row { v: [1, 2, 3, 4], n: 4 }, Row { v: [5, 6, 0, 0], n: 2 }]
+const SIN: [i16; 4] = [0, 70, 100, 70]
+export var speed: i32 = 100
+export var samples: [i16; 4]
+var gs: &[i16] = &SIN              // スライスのグローバル（2 セル）
+var gr: &mut P = &mut ps[1]        // 参照のグローバル
+var calls: i32
+
+fn sum(a: &[i32]) -> i32 {
+    var s = 0
+    for i in 0..a.len { s += a[i] }
+    return s
+}
+fn sum16(a: &[i16]) -> i32 {
+    var s = 0
+    for i in 0..a.len { s += a[i] as i32 }
+    return s
+}
+fn step(p: &mut P) { p.x += p.vx }
+fn pick(i: i32) -> &mut P {
+    calls += 1
+    return &mut ps[i]
+}
+fn fill(a: &mut [i32], v: i32) {
+    for i in 0..a.len { a[i] = v }
+}
+fn row_sum(r: &Row) -> i32 {
+    var s = 0
+    for i in 0..r.n as i32 { s += r.v[i] as i32 }
+    return s
+}
+fn first(a: &[i32; 8]) -> i32 { return a[0] + a.len }
+
+export fn main() {
+    print_i32(sum(&buf))                   // &[i32; 8] → &[i32]
+    print_i32(sum16(&SIN))                 // ROM の表
+    print_i32(sum16(gs))
+    print_i32(sum16(&[1, 2, 3]))           // ROM に置く名前のないリテラル
+    ps[2].vx = 5
+    step(&mut ps[2])
+    step(&mut ps[2])
+    print_i32(ps[2].x)
+    var q = &mut ps[2]
+    q.y = 7
+    ps[0] = *q                             // 参照の先を丸ごとコピー
+    print_i32(ps[0].y)
+    *q = ps[1]
+    print_i32(ps[2].x)
+    pick(1).vy = 3                         // 戻り値の参照（pick は 1 回だけ呼ぶ）
+    pick(1).vy += 0
+    print_i32(ps[1].vy + calls - 2)
+    gr.x = 9
+    print_i32(ps[1].x)
+    var s: &mut [i32] = &mut buf
+    fill(s, 2)
+    print_i32(sum(s))
+    print_i32(s.len)
+    var t: &[i32] = s                      // &mut [T] → &[T]
+    t = &buf
+    print_i32(t.len - 3)
+    var w = &buf
+    print_i32(w[3])
+    print_i32(row_sum(&rows[0]) - 6)
+    var r: &Row = &rows[1]
+    print_i32(row_sum(r) + 10)
+    buf[0] = 1
+    print_i32(first(&buf) - 6)
+    samples[1] = SIN[2]
+    print_i32(speed)
+}

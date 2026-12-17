@@ -1,0 +1,7 @@
+// * は丸ごとのコピーの両辺だけ
+// error: 6:7: '*' can only be used to copy a whole array or struct (`a = *r` or `*r = a`)
+struct P { x: i32 }
+fn g(x: i32) {}
+fn f(p: &P) {
+    g(*p)
+}

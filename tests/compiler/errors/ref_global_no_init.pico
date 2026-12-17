@@ -1,0 +1,3 @@
+// 参照の型のグローバルにも初期値が要る
+// error: 3:5: a variable of type &[u8] needs an initial value
+var s: &[u8]

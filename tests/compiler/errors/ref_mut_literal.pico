@@ -1,0 +1,6 @@
+// リテラルから &mut は作れない
+// error: 5:7: cannot make a '&mut' reference to a literal (literals are read-only, in ROM)
+fn g(a: &mut [u8]) {}
+fn f() {
+    g(&mut [1, 2])
+}

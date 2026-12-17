@@ -1,0 +1,4 @@
+// const に参照は置けない
+// error: 4:11: references are not allowed in constant expressions
+var a: [i32; 2]
+const R = &a

@@ -1,0 +1,5 @@
+// スライスの len には代入できない
+// error: 4:6: cannot assign to the length of a slice
+fn f(s: &[i32]) {
+    s.len = 3
+}

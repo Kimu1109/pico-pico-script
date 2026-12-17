@@ -1,0 +1,5 @@
+// リテラルへの参照は型を文脈から決める
+// error: 4:13: a reference to a literal needs its type from context (a typed variable, a parameter or an assignment)
+fn f() {
+    var r = &[1, 2]
+}

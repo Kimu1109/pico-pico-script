@@ -1,0 +1,7 @@
+// ROM の表から &mut は作れない
+// error: 6:7: cannot make a '&mut' reference: the data is a constant in ROM
+const T: [i32; 2] = [1, 2]
+fn g(a: &mut [i32]) {}
+fn f() {
+    g(&mut T)
+}

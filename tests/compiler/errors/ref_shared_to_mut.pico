@@ -1,0 +1,7 @@
+// & を &mut には変換しない
+// error: 6:7: mismatched types: expected &mut P, found &P
+struct P { x: i32 }
+fn g(p: &mut P) {}
+fn f(p: &P) {
+    g(p)
+}

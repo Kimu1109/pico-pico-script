@@ -1,0 +1,3 @@
+// 参照が指せるのは配列・構造体だけ
+// error: 3:9: a reference can only point to an array or struct, not i32
+fn f(r: &i32) {}

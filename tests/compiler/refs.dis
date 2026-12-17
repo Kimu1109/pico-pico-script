@@ -1,0 +1,100 @@
+; ppb version=1 flags=0x0000 globals=40 rom=8 code=153
+.native send 2 1 0xb9bf    ; #0
+.export main -> func 5
+.gexport speed 0 4
+.gexport buf 32 8
+; rom 0000: 01 02 04 08 3c af 00 00                          ....<...
+
+.func 0 args=0 locals=0 max_stack=2 ret=0    ; __init
+  0000  PUSH_I8 10
+  0002  STG 0
+  0005  PUSH_ROM 0
+  0008  PUSH_I8 4
+  000a  STG 2
+  000d  STG 1
+  0010  GADDR 20
+  0013  STG 3
+  0016  RET
+
+.func 1 args=3 locals=3 max_stack=3 ret=1    ; get
+  0017  LDL0
+  0018  LDL2
+  0019  LDL1
+  001a  BCHKV
+  001b  IDX 1
+  001e  LD8_U 0
+  0020  RET1
+
+.func 2 args=2 locals=2 max_stack=3 ret=0    ; move
+  0021  LDL0
+  0022  DUP
+  0023  LD16_S 0
+  0025  LDL1
+  0026  ADD
+  0027  SEXT16
+  0028  ST16 0
+  002a  RET
+
+.func 3 args=1 locals=1 max_stack=2 ret=1    ; at
+  002b  GADDR 16
+  002e  LDL0
+  002f  BCHK 4
+  0032  IDX 4
+  0035  RET1
+
+.func 4 args=2 locals=2 max_stack=1 ret=1    ; len
+  0036  LDL1
+  0037  RET1
+
+.func 5 args=0 locals=4 max_stack=4 ret=1    ; main (export)
+  0038  GADDR 32
+  003b  PUSH_I8 8
+  003d  CALLN 0    ; send
+  003f  STL 0
+  0041  LDL0
+  0042  PUSH_ROM 4
+  0045  PUSH_I8 2
+  0047  CALLN 0    ; send
+  0049  ADD
+  004a  STL 0
+  004c  LDL0
+  004d  LDG 1
+  0050  LDG 2
+  0053  CALLN 0    ; send
+  0055  ADD
+  0056  STL 0
+  0058  GADDR 24
+  005b  PUSH_I8 3
+  005d  CALL 2    ; move
+  0060  PUSH_I8 3
+  0062  CALL 3    ; at
+  0065  STL 1
+  0067  LDL1
+  0068  PUSH_I8 5
+  006a  ST16 2
+  006c  GADDR 16
+  006f  LDL1
+  0070  MCOPY 4
+  0073  GADDR 32
+  0076  PUSH_I8 8
+  0078  STL 3
+  007a  STL 2
+  007c  LDL2
+  007d  PUSH_1
+  007e  LDL3
+  007f  BCHKV
+  0080  IDX 1
+  0083  LDL2
+  0084  LDL3
+  0085  PUSH_0
+  0086  CALL 1    ; get
+  0089  ST8 0
+  008b  LDL0
+  008c  LDL2
+  008d  LDL3
+  008e  CALL 4    ; len
+  0091  ADD
+  0092  LDG 3
+  0095  LD16_S 0
+  0097  ADD
+  0098  RET1

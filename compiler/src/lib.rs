@@ -56,6 +56,6 @@ pub fn compile_sources_on_this_thread<S: AsRef<str>>(srcs: &[S]) -> Result<Outpu
 
 /// `--disasm` の出力（関数名・ネイティブ名・エクスポート名つき）
 pub fn disasm(out: &Output) -> String {
-    let names = Names::new(out.native_names.iter().chain(&out.export_names).cloned());
+    let names = Names::new(out.native_names.iter().chain(&out.export_names).chain(&out.gexport_names).cloned());
     disassemble_with(&out.module, &names, &out.func_names)
 }

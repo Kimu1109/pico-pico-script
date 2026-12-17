@@ -1,5 +1,5 @@
 // 構造体は引数にできない（v0）
-// error: 5:9: parameter of type P is not allowed: arrays and structs can only be global variables
+// error: 5:9: parameter of type P is not allowed: arrays and structs can only be global variables (pass a reference: &P)
 
 struct P { x: i32 }
 fn f(p: P) { }

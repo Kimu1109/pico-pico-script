@@ -133,7 +133,7 @@ impl Parser {
             Tok::Kw(Kw::Var) => {
                 self.next();
                 let (name, pos, ty, init) = self.var_rest()?;
-                Ok(Decl { name, pos, kind: DeclKind::Var { ty, init } })
+                Ok(Decl { name, pos, kind: DeclKind::Var { ty, init, export: false } })
             }
             Tok::Kw(Kw::Struct) => {
                 self.next();
@@ -189,8 +189,13 @@ impl Parser {
                 let export = self.is_kw(Kw::Export);
                 if export {
                     self.next();
+                    if self.is_kw(Kw::Var) {
+                        self.next();
+                        let (name, pos, ty, init) = self.var_rest()?;
+                        return Ok(Decl { name, pos, kind: DeclKind::Var { ty, init, export: true } });
+                    }
                     if !self.is_kw(Kw::Fn) {
-                        return self.unexpected("'fn'");
+                        return self.unexpected("'fn' or 'var'");
                     }
                 }
                 self.next();
@@ -236,6 +241,27 @@ impl Parser {
     }
 
     fn ty(&mut self) -> Res<TypeExpr> {
+        if self.is_p("&") {
+            // &T・&mut T・&[T]・&mut [T]・&[T; N]
+            let pos = self.next().pos;
+            let m = self.is_kw(Kw::Mut);
+            if m {
+                self.next();
+            }
+            if self.is_p("[") && !self.slice_is_array() {
+                self.next();
+                self.enter()?;
+                let elem = self.ty();
+                self.depth -= 1;
+                let elem = elem?;
+                self.expect_p("]")?;
+                return Ok(TypeExpr::Slice(Box::new(elem), m, pos));
+            }
+            self.enter()?;
+            let t = self.ty();
+            self.depth -= 1;
+            return Ok(TypeExpr::Ref(Box::new(t?), m, pos));
+        }
         if self.is_p("[") {
             let pos = self.next().pos;
             self.enter()?;
@@ -253,6 +279,27 @@ impl Parser {
                 Ok(TypeExpr::Named(s, pos))
             }
             _ => self.unexpected("a type"),
+        }
+    }
+
+    /// `[` の後ろが `T; N]`（配列の型）か `T]`（スライス）か。対応する `]` の手前に深さ 1 の `;` があれば配列
+    fn slice_is_array(&self) -> bool {
+        let mut depth = 0i32;
+        let mut j = 0;
+        loop {
+            match self.peek_at(j) {
+                Tok::P("[") => depth += 1,
+                Tok::P("]") => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return false;
+                    }
+                }
+                Tok::P(";") if depth == 1 => return true,
+                Tok::Eof | Tok::Newline => return false,
+                _ => {}
+            }
+            j += 1;
         }
     }
 
@@ -532,6 +579,20 @@ impl Parser {
     }
 
     fn unary(&mut self) -> Res<Expr> {
+        if self.is_p("&") || self.is_p("*") {
+            let deref = self.is_p("*");
+            let pos = self.next().pos;
+            let m = !deref && self.is_kw(Kw::Mut);
+            if m {
+                self.next();
+            }
+            self.enter()?;
+            let e = self.unary();
+            self.depth -= 1;
+            let e = Box::new(e?);
+            let kind = if deref { ExprKind::Deref(e) } else { ExprKind::Ref(e, m) };
+            return Ok(Expr { kind, pos });
+        }
         let op = match self.peek() {
             Tok::P("-") => UnOp::Neg,
             Tok::P("!") => UnOp::Not,
