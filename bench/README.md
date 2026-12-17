@@ -103,8 +103,12 @@ PASS types        load    665 us  run      232 us
 12 passed, 0 failed, 0 skipped
 ```
 
-ロードは PC の sim（30〜50 µs）の約 10 倍、6〜13 万サイクルかかっています。原因（Flash からの実行か、検証器か、
-`pps_vm_init` の初期化か）はまだ調べていません。
+ロードは PC の sim（30〜50 µs）の約 10 倍、6〜13 万サイクルかかっています。
+このときの NuttX の `memset` は既定の C 版（`CONFIG_LIBC_MEMSET_OPTSPEED` も `CONFIG_ARM_M_MEMSET` も無効）で、
+逆アセンブルすると Flash 上で 1 バイトずつ `strb` するループでした。`pps_load` は RAM 領域（既定 8 KB）・
+検証用バッファ（2 KB）・`pps_vm` 構造体を `memset` で 0 にするので、およそ 400 µs の固定分の多くはこれと見ています。
+そこで `build.sh rp2350` は `ARM_M_MEMSET`・`ARM_M_MEMCPY`・`ARM_M_MEMMOVE`（ARM-M 向けのアセンブリ版）を有効にしました。
+上の結果はその前のものです。実機での再計測待ちです。
 
 NuttX の sim（x86_64 の Linux 上で動く NuttX）では、`sh vm/port/nuttx/build.sh sim` で次のとおり通ります（時間は PC のものです）：
 

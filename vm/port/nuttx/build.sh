@@ -78,6 +78,11 @@ rp2350)
     configure "raspberrypi-pico-2:${2:-nsh}"
     # pps selftest の時間をサイクルカウンタで測る（ないとシステムティックの 10 ms 単位になる）
     kconfig-tweak --enable ARCH_PERF_EVENTS
+    # memset・memcpy・memmove を ARM-M 向けのアセンブリ版にする。既定の C 版は 1 バイトずつ書くループで、
+    # ロードのたびに RAM 領域（既定 8 KB）を 0 で埋める memset が遅かった
+    kconfig-tweak --enable ARM_M_MEMSET
+    kconfig-tweak --enable ARM_M_MEMCPY
+    kconfig-tweak --enable ARM_M_MEMMOVE
     if ! command -v picotool >/dev/null 2>&1; then
         echo "picotool がないので UF2 は作りません（ELF の nuttx だけ）" >&2
         kconfig-tweak --disable RP23XX_UF2_BINARY
