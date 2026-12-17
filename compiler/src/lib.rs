@@ -9,6 +9,7 @@ pub mod cli;
 pub mod compile;
 pub mod diag;
 pub mod emit;
+pub mod json;
 pub mod lexer;
 pub mod lsp;
 pub mod parser;
@@ -56,6 +57,31 @@ pub fn compile_sources_on_this_thread<S: AsRef<str>>(srcs: &[S]) -> Result<Outpu
         decls.extend(parser::parse(toks)?);
     }
     compile::compile(&decls)
+}
+
+/// コンパイルして、言語サーバー用の解析結果（名前の使用と宣言、トップレベルの名前）も返す（DESIGN.md §5.1）。
+/// 字句・構文のエラーなら解析結果は空。
+pub fn analyze_sources<S: AsRef<str>>(srcs: &[S]) -> (Result<Output, Diag>, compile::Analysis) {
+    let srcs: Vec<String> = srcs.iter().map(|s| s.as_ref().to_string()).collect();
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            if srcs.len() > u16::MAX as usize {
+                return (Err(Diag::new(diag::Pos::default(), "too many input files")), Default::default());
+            }
+            let mut decls = Vec::new();
+            for (i, src) in srcs.iter().enumerate() {
+                let r = lexer::lex_file(src, i as u16).and_then(parser::parse);
+                match r {
+                    Ok(d) => decls.extend(d),
+                    Err(e) => return (Err(e), Default::default()),
+                }
+            }
+            compile::compile_analyze(&decls)
+        })
+        .expect("cannot start compiler thread")
+        .join()
+        .expect("compiler thread panicked")
 }
 
 /// `--disasm` の出力（関数名・ネイティブ名・エクスポート名つき）

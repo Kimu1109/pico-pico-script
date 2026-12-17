@@ -1,0 +1,245 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "pico-pico-script",
+  "scopeName": "source.pico",
+  "fileTypes": [
+    "pico"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#literals"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#calls"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#identifiers"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.directive.pico",
+          "match": "^\\s*(//)\\s*(with):(.*)$",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.comment.pico"
+            },
+            "2": {
+              "name": "keyword.other.directive.pico"
+            },
+            "3": {
+              "name": "string.unquoted.path.pico"
+            }
+          }
+        },
+        {
+          "name": "comment.line.double-slash.pico",
+          "begin": "//",
+          "end": "$"
+        },
+        {
+          "name": "comment.block.pico",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.pico"
+            },
+            "2": {
+              "name": "entity.name.function.pico"
+            }
+          }
+        },
+        {
+          "match": "\\b(struct|enum)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.pico"
+            },
+            "2": {
+              "name": "entity.name.type.pico"
+            }
+          }
+        },
+        {
+          "match": "\\b(const)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.pico"
+            },
+            "2": {
+              "name": "variable.other.constant.pico"
+            }
+          }
+        },
+        {
+          "match": "\\b(var)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.pico"
+            },
+            "2": {
+              "name": "variable.other.declaration.pico"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.pico",
+          "match": "\\b(if|else|while|loop|for|in|break|continue|return|match)\\b"
+        },
+        {
+          "name": "storage.modifier.pico",
+          "match": "\\b(extern|export|mut)\\b"
+        },
+        {
+          "name": "storage.type.pico",
+          "match": "\\b(fn|struct|enum|const|var)\\b"
+        },
+        {
+          "name": "keyword.operator.cast.pico",
+          "match": "\\bas\\b"
+        }
+      ]
+    },
+    "literals": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.pico",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "constant.numeric.float.pico",
+          "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*([eE][+-]?[0-9]+)?\\b"
+        },
+        {
+          "name": "constant.numeric.hex.pico",
+          "match": "\\b0x[0-9A-Fa-f_]+\\b"
+        },
+        {
+          "name": "constant.numeric.binary.pico",
+          "match": "\\b0b[01_]+\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.pico",
+          "match": "\\b[0-9][0-9_]*\\b"
+        },
+        {
+          "name": "constant.character.pico",
+          "match": "'(\\\\(x[0-9A-Fa-f]{2}|[nrt0\\\\'\"])|[^'\\\\])'",
+          "captures": {
+            "1": {
+              "name": "constant.character.escape.pico"
+            }
+          }
+        },
+        {
+          "name": "string.quoted.double.pico",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.pico",
+              "match": "\\\\(x[0-9A-Fa-f]{2}|[nrt0\\\\'\"])"
+            },
+            {
+              "name": "invalid.illegal.escape.pico",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.pico",
+          "match": "\\b(bool|i8|u8|i16|u16|i32|u32|f32|str)\\b"
+        }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        {
+          "match": "\\b(min|max|abs|assert|trap)\\s*(?=\\()",
+          "captures": {
+            "1": {
+              "name": "support.function.builtin.pico"
+            }
+          }
+        },
+        {
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.call.pico"
+            }
+          }
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.range.pico",
+          "match": "\\.\\.=?"
+        },
+        {
+          "name": "keyword.operator.arrow.pico",
+          "match": "->|=>"
+        },
+        {
+          "name": "keyword.operator.assignment.pico",
+          "match": "(\\+|-|\\*|/|%|&|\\||\\^|<<|>>)?=(?!=)"
+        },
+        {
+          "name": "keyword.operator.comparison.pico",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.logical.pico",
+          "match": "&&|\\|\\||!"
+        },
+        {
+          "name": "keyword.operator.arithmetic.pico",
+          "match": "<<|>>|\\+|-|\\*|/|%|&|\\||\\^|~"
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "name": "variable.other.pico",
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b"
+        }
+      ]
+    }
+  }
+}

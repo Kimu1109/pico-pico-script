@@ -84,7 +84,11 @@ pico-pico-script/
 │       ├── compile.rs        # 名前解決・型付け・レイアウト計算・コード生成・モジュールの組み立て
 │       ├── types.rs          # 型と定数畳み込み
 │       ├── emit.rs           # 命令列・ラベル・ジャンプの短縮（max_stack と .ppb の書き出しは tools と共有）
-│       └── bin/              # ppsctest（テストランナー）、ppsbind（C のバインド生成器、§6.1）
+│       ├── cli/              # ppsc・ppsbind・pps の処理（バイナリは薄い入口、§5.1）
+│       ├── project.rs        # // with: の読み方（§5.1）
+│       ├── lsp.rs            # 言語サーバー pps lsp（§5.1）
+│       ├── json.rs           # 言語サーバー用の小さな JSON
+│       └── bin/              # pps（まとめたコマンド、§5.1）、ppsctest（テストランナー）、ppsbind（C のバインド生成器、§6.1）
 ├── bind/
 │   └── rust/                 # Rust のバインド（クレート pps-native、no_std、§6.1）
 ├── tools/                    # Rust クレート ppstools（構文は tools/README.md）
@@ -418,10 +422,11 @@ PC の道具を1つのコマンド `pps`（Rust、クレート `ppsc` のバイ�
   見つからなければ、CMake でビルドするよう伝えて終わります（VM を `pps` に組み込まない）。
 - **言語サーバー**：文書全体の同期（`TextDocumentSyncKind.Full`）。開いている文書を、上の `// with:` の規則で（ほかの開いている文書から
   `// with:` で参照されていればその文書を起点に）コンパイルし、次を返します。
-  - 診断：コンパイラの最初のエラー1件（§5 のとおり、エラーから立ち直る処理は入れない）
+  - 診断：コンパイラの最初のエラー1件（§5 のとおり、エラーから立ち直る処理は入れない）。エラーがほかのファイルにあり、そのファイルが開いていなければ、1行目に `ファイル:行:列: メッセージ` として出す
   - ホバー：名前の種類と型（変数・定数・関数のシグネチャ・構造体・enum とその値・フィールド）
   - 定義へ移動：名前の宣言の位置（ほかのファイルを含む）
-  - 補完：予約語・組み込み関数と、トップレベルの名前（エラーで止まったときは、止まるまでに集めた名前）
+  - 補完：予約語・型・組み込み関数と、トップレベルの名前（構文エラーのときは、最後に解析できたときの名前）。`.` の後は enum の値と、構造体（とその参照）の変数のフィールド
+  - ホバー・定義へ移動は、コンパイルがエラーで止まったときは、止まるまでに解析した部分だけ
 - **VS Code の拡張**（`editors/vscode/`）：`.pico` の色付け（TextMate 文法）と、`pps lsp` を起動して言語サーバーにつなぐ部分。
   `pps` の場所は設定 `pps.path`（既定は `PATH` の `pps`）。
 
@@ -633,6 +638,8 @@ P7 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 �
 P8 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 の条件で 4,679 B（+112 B）、`pps_vm` は 108 B（変わらず）です（`bench/README.md`）。テストは、関数の値のゴールデン（`tests/compiler/fnvals`）・e2e（`tests/e2e/fnvals.pico`・`trap_fnval.pico`）・型エラー（`tests/compiler/errors/fn_*`）、`CALLI` の VM テスト（`tests/vm/calli.ppsa`・`calli_bad.ppsa`）、`std/std.pico` を使う e2e（`tests/e2e/std.pico`、posix と NuttX の sim）です。
 
 P9 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 の条件で 4,725 B（+46 B、リンク後は +8 B）、`pps_vm` は 108 B（変わらず）です（`bench/README.md`）。テストは、`.ppd` のゴールデン（`tests/compiler/debug.pico`）、`-g` で `.ppb` が変わらないこと・`ppsdis --ppd`・`--pc`・`pps_run --ppd`（`tests/debug/cli.sh`）、バックトレースの e2e（`tests/e2e/trap_backtrace.pico`、`CALL`・`CALLI` を通って 4 段、2 つのファイル）と VM テスト（`tests/vm/backtrace.ppsa`）、C の API のテスト（`tests/unit/test_api.c`）です。e2e はすべて `.ppd` を書いて実行します。
+
+P10 は完了条件を満たしました（2026-12-17）。VM は変えていません。CI の NuttX のジョブが UF2 を成果物 `pps-rp2350-uf2` に残し、`vscode` のジョブが文法のテストと `.vsix`（成果物 `pico-pico-script-vsix`）を作ります。テストは、`pps` の各サブコマンド（`tests/tools/pps_cli.sh`、CTest の `tools.pps_cli`）、言語サーバーの JSON-RPC のやりとり（`compiler/tests/lsp.rs`：診断・ホバー・定義へ移動・補完、UTF-16 の位置、ほかのファイルのエラー、標準入出力）、文法（`editors/vscode/test/grammar.test.js`：決めたスコープと、言語ガイド・e2e の `.pico` がすべて色付けできること）です。VS Code の上で拡張を動かすテストはありません。
 
 テスト用のネイティブ関数として、posix ポートは標準の4つ（`print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`millis() -> u32`。§4.7）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
 

@@ -344,8 +344,8 @@ impl Parser {
         let kind = match self.peek() {
             Tok::Kw(Kw::Var) => {
                 self.next();
-                let (name, _, ty, init) = self.var_rest()?;
-                StmtKind::Var { name, ty, init }
+                let (name, name_pos, ty, init) = self.var_rest()?;
+                StmtKind::Var { name, name_pos, ty, init }
             }
             Tok::Kw(Kw::If) => return self.if_stmt(),
             Tok::Kw(Kw::While) => {

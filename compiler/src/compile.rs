@@ -3,7 +3,8 @@
 //! トップレベルの名前を先に集め（前方参照のため）、構造体レイアウト・定数・関数の型・グローバルの配置を
 //! 決めてから、関数ごとに「式を型付きの木（TE）にする → スタックコードを出す」を文単位で行う。
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 
 use ppstools::module::{fnv1a, sig, Export, Func, GExport, Module, Native, FLAG_F32};
 use ppstools::opcodes::{self, op};
@@ -214,6 +215,8 @@ enum Found {
 
 struct Local {
     name: String,
+    /// 宣言の位置（言語サーバー用）
+    pos: Pos,
     slot: u8,
     ty: Ty,
     /// for のループ変数（代入できない）
@@ -221,7 +224,7 @@ struct Local {
 }
 
 /// 組み込みの関数の名前（予約。DESIGN.md §4.7）
-const BUILTINS: &[&str] = &["min", "max", "abs", "assert", "trap"];
+pub const BUILTINS: &[&str] = &["min", "max", "abs", "assert", "trap"];
 
 /// 配列の要素の番地の再利用（DESIGN.md §4.6）：`base[i]` の番地を隠れローカルに残したもの
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -283,6 +286,8 @@ pub struct Compiler<'a> {
     fx: Option<FnCtx>,
     const_ctx: bool,
     globals_size: u32,
+    /// 言語サーバー用：名前を使った位置 → 宣言の位置と説明（DESIGN.md §5.1）
+    refs: RefCell<BTreeMap<Pos, SymRef>>,
 }
 
 fn kw_type_name(n: &str) -> bool {
@@ -312,8 +317,63 @@ pub fn compile(decls: &[Decl]) -> Res<Output> {
         fx: None,
         const_ctx: false,
         globals_size: 0,
+        refs: RefCell::new(BTreeMap::new()),
     };
     c.run()
+}
+
+/// 名前の1か所の使用（または宣言）：位置、長さ（文字数）、宣言の位置、説明
+#[derive(Clone, Debug, PartialEq)]
+pub struct SymRef {
+    pub pos: Pos,
+    pub len: u32,
+    pub def: Pos,
+    pub info: String,
+}
+
+/// トップレベルの名前（補完用）
+#[derive(Clone, Debug, PartialEq)]
+pub struct TopName {
+    pub name: String,
+    /// const・var・struct・enum・extern・fn
+    pub kind: &'static str,
+    pub info: String,
+    pub pos: Pos,
+    /// 構造体のフィールド・enum の値（`.` の後の補完）：(名前, 説明)
+    pub members: Vec<(String, String)>,
+}
+
+/// 言語サーバー用の解析結果。コンパイルがエラーで止まっても、止まるまでに集めたものを返す
+#[derive(Clone, Debug, Default)]
+pub struct Analysis {
+    /// 位置の順
+    pub refs: Vec<SymRef>,
+    pub names: Vec<TopName>,
+}
+
+/// コンパイルして、言語サーバー用の解析結果も返す
+pub fn compile_analyze(decls: &[Decl]) -> (Res<Output>, Analysis) {
+    let mut c = Compiler {
+        decls,
+        syms: HashMap::new(),
+        consts: Vec::new(),
+        structs: Vec::new(),
+        enums: Vec::new(),
+        globals: Vec::new(),
+        externs: Vec::new(),
+        funcs: Vec::new(),
+        natives: Vec::new(),
+        rom: Vec::new(),
+        strs: HashMap::new(),
+        fx: None,
+        const_ctx: false,
+        globals_size: 0,
+        refs: RefCell::new(BTreeMap::new()),
+    };
+    let r = c.run();
+    c.fx = None;
+    let a = c.analysis();
+    (r, a)
 }
 
 impl<'a> Compiler<'a> {
@@ -713,6 +773,9 @@ impl<'a> Compiler<'a> {
                 if let Some(t) = Ty::from_name(n) {
                     return Ok(t);
                 }
+                if let Some(sym) = self.syms.get(n) {
+                    self.note_sym(n, *pos, *sym);
+                }
                 match self.syms.get(n) {
                     Some(Sym::Struct(i)) => {
                         let i = *i;
@@ -972,7 +1035,7 @@ impl<'a> Compiler<'a> {
             ExprKind::Int(_) => true,
             ExprKind::Paren(x) | ExprKind::Unary(UnOp::Neg | UnOp::BitNot, x) => self.is_untyped(x)?,
             ExprKind::Binary(o, a, b) if !o.is_cmp() && !o.is_logic() => self.is_untyped(a)? && self.is_untyped(b)?,
-            ExprKind::Ident(n) => match self.lookup(n) {
+            ExprKind::Ident(n) => match self.lookup_at(n, e.pos) {
                 Some(Found::Sym(Sym::Const(i))) => matches!(self.const_val(i)?, CVal::Untyped(_)),
                 _ => false,
             },
@@ -994,7 +1057,7 @@ impl<'a> Compiler<'a> {
         Ok(match &e.kind {
             ExprKind::Paren(x) => self.static_place_ty(x)?,
             ExprKind::Ident(n) => {
-                let t = match self.lookup(n) {
+                let t = match self.lookup_at(n, e.pos) {
                     Some(Found::Local(_, t)) => Some(t),
                     Some(Found::Sym(Sym::Global(i))) => self.globals[i].ty.clone(),
                     Some(Found::Sym(Sym::Const(i))) => match self.const_val(i)? {
@@ -1089,6 +1152,10 @@ impl<'a> Compiler<'a> {
                         return err(e.pos, format!("mismatched types: expected {}, found {name}", self.tn(ty)));
                     }
                     _ => return err(e.pos, format!("'{name}' is not a struct")),
+                }
+                self.note_sym(name, e.pos, Sym::Struct(*si));
+                for (f, fpos, _) in fs {
+                    self.note_field(*si, f, *fpos, false);
                 }
                 let fields = self.structs[*si].fields.clone();
                 for (k, (f, fpos, _)) in fs.iter().enumerate() {
@@ -1247,7 +1314,7 @@ impl<'a> Compiler<'a> {
             ExprKind::Paren(x) => self.eval_untyped(x)?,
             ExprKind::Unary(UnOp::Neg, x) => self.eval_untyped(x)?.checked_neg().ok_or_else(over)?,
             ExprKind::Unary(UnOp::BitNot, x) => !self.eval_untyped(x)?,
-            ExprKind::Ident(n) => match self.lookup(n) {
+            ExprKind::Ident(n) => match self.lookup_at(n, e.pos) {
                 Some(Found::Sym(Sym::Const(i))) => match self.const_val(i)? {
                     CVal::Untyped(v) => v,
                     CVal::Typed(..) | CVal::Rom(..) => unreachable!(),
@@ -1301,6 +1368,186 @@ impl<'a> Compiler<'a> {
             }
         }
         self.syms.get(n).map(|s| Found::Sym(*s))
+    }
+
+    // ---- 言語サーバー用の記録（DESIGN.md §5.1）----
+
+    /// 名前を引き、使った位置を記録する
+    fn lookup_at(&self, n: &str, pos: Pos) -> Option<Found> {
+        let f = self.lookup(n);
+        match &f {
+            Some(Found::Local(..)) => {
+                let fx = self.fx.as_ref().unwrap();
+                if let Some(l) = fx.scopes.iter().rev().flatten().find(|l| l.name == n) {
+                    let what = if l.ro { "for" } else { "var" };
+                    self.record(pos, n.len(), l.pos, format!("{what} {n}: {}", self.tn(&l.ty)));
+                }
+            }
+            Some(Found::Sym(sym)) => self.note_sym(n, pos, *sym),
+            None => {}
+        }
+        f
+    }
+
+    fn record(&self, pos: Pos, len: usize, def: Pos, info: String) {
+        if pos.line == 0 {
+            return;
+        }
+        self.refs.borrow_mut().entry(pos).or_insert(SymRef { pos, len: len as u32, def, info });
+    }
+
+    fn note_sym(&self, n: &str, pos: Pos, sym: Sym) {
+        let def = self.decls[self.sym_decl(sym)].pos;
+        self.record(pos, n.len(), def, self.sym_info(sym));
+    }
+
+    /// `.f`（dot なら pos は `.` の位置）または構造体リテラルの `f:`
+    fn note_field(&self, si: usize, f: &str, pos: Pos, dot: bool) {
+        let DeclKind::Struct { fields } = &self.decls[self.structs[si].decl].kind else { return };
+        let Some(fd) = fields.iter().find(|p| p.name == f) else { return };
+        let ty = self.structs[si].fields.iter().find(|(n, _, _)| n == f).map(|(_, t, _)| self.tn(t));
+        let info = format!("{}.{f}: {}", self.decls[self.structs[si].decl].name, ty.unwrap_or_default());
+        self.record(pos, f.len() + dot as usize, fd.pos, info);
+    }
+
+    fn note_variant(&self, i: usize, v: &str, pos: Pos) {
+        let d = &self.decls[self.enums[i].decl];
+        let DeclKind::Enum { variants, .. } = &d.kind else { return };
+        let Some((_, vpos, _)) = variants.iter().find(|(n, _, _)| n == v) else { return };
+        self.record(pos, v.len() + 1, *vpos, self.variant_info(i, v));
+    }
+
+    fn variant_info(&self, i: usize, v: &str) -> String {
+        let name = &self.decls[self.enums[i].decl].name;
+        match self.enums[i].vals.iter().find(|(n, _)| n == v) {
+            Some((_, x)) => format!("{name}.{v} = {}", cell_value(&self.enums[i].repr, *x)),
+            None => format!("{name}.{v}"),
+        }
+    }
+
+    fn sym_decl(&self, sym: Sym) -> usize {
+        match sym {
+            Sym::Const(i) => self.consts[i].decl,
+            Sym::Global(i) => self.globals[i].decl,
+            Sym::Struct(i) => self.structs[i].decl,
+            Sym::Enum(i) => self.enums[i].decl,
+            Sym::Extern(i) => self.externs[i].decl,
+            Sym::Func(i) => self.funcs[i].decl,
+        }
+    }
+
+    fn sym_kind(sym: Sym) -> &'static str {
+        match sym {
+            Sym::Const(_) => "const",
+            Sym::Global(_) => "var",
+            Sym::Struct(_) => "struct",
+            Sym::Enum(_) => "enum",
+            Sym::Extern(_) => "extern",
+            Sym::Func(_) => "fn",
+        }
+    }
+
+    /// ホバーに出す説明（解決済みの範囲で）
+    fn sym_info(&self, sym: Sym) -> String {
+        let d = &self.decls[self.sym_decl(sym)];
+        let n = &d.name;
+        let params = |names: &[Param], tys: &[Ty], ret: &Option<Ty>, ok: bool| -> String {
+            let ps: Vec<String> = names
+                .iter()
+                .enumerate()
+                .map(|(k, p)| match tys.get(k) {
+                    Some(t) if ok => format!("{}: {}", p.name, self.tn(t)),
+                    _ => p.name.clone(),
+                })
+                .collect();
+            let r = match ret {
+                Some(t) if ok => format!(" -> {}", self.tn(t)),
+                _ => String::new(),
+            };
+            format!("{n}({}){r}", ps.join(", "))
+        };
+        match sym {
+            Sym::Const(i) => match &self.consts[i].state {
+                CState::Done(CVal::Untyped(v)) => format!("const {n} = {v}"),
+                CState::Done(CVal::Typed(t, v)) if matches!(t, Ty::Fn(..)) => format!("const {n}: {}", self.tn(t)),
+                CState::Done(CVal::Typed(t, v)) if *t == Ty::F32 => format!("const {n}: f32 = {}", f32::from_bits(*v)),
+                CState::Done(CVal::Typed(t, v)) if *t == Ty::Bool => format!("const {n}: bool = {}", *v != 0),
+                CState::Done(CVal::Typed(t, v)) => format!("const {n}: {} = {}", self.tn(t), cell_value(t, *v)),
+                CState::Done(CVal::Rom(t, _)) => format!("const {n}: {}", self.tn(t)),
+                _ => format!("const {n}"),
+            },
+            Sym::Global(i) => {
+                let ex = if matches!(d.kind, DeclKind::Var { export: true, .. }) { "export " } else { "" };
+                match &self.globals[i].ty {
+                    Some(t) => format!("{ex}var {n}: {}", self.tn(t)),
+                    None => format!("{ex}var {n}"),
+                }
+            }
+            Sym::Struct(i) => {
+                let st = &self.structs[i];
+                if st.state == 2 {
+                    let fs: Vec<String> = st.fields.iter().map(|(f, t, _)| format!("{f}: {}", self.tn(t))).collect();
+                    format!("struct {n} {{ {} }}  // {} bytes", fs.join(", "), st.size)
+                } else {
+                    format!("struct {n}")
+                }
+            }
+            Sym::Enum(i) => {
+                let e = &self.enums[i];
+                if e.state == 2 {
+                    let vs: Vec<String> =
+                        e.vals.iter().map(|(v, x)| format!("{v} = {}", cell_value(&e.repr, *x))).collect();
+                    format!("enum {n}: {} {{ {} }}", self.tn(&e.repr), vs.join(", "))
+                } else {
+                    format!("enum {n}")
+                }
+            }
+            Sym::Extern(i) => {
+                let DeclKind::Extern { params: ps, ret } = &d.kind else { unreachable!() };
+                let x = &self.externs[i];
+                let ok = x.params.len() == ps.len();
+                let r = if ok { x.ret.clone() } else { None };
+                let _ = ret;
+                format!("extern fn {}", params(ps, &x.params, &r, ok))
+            }
+            Sym::Func(i) => {
+                let DeclKind::Fn { params: ps, export, .. } = &d.kind else { unreachable!() };
+                let f = &self.funcs[i];
+                let ex = if *export { "export " } else { "" };
+                format!("{ex}fn {}", params(ps, &f.params, &f.ret, f.sig == 2))
+            }
+        }
+    }
+
+    /// 集めた記録と、宣言そのもの（名前・フィールド・enum の値）の記録をまとめる
+    fn analysis(&self) -> Analysis {
+        let mut names = Vec::new();
+        for (n, sym) in &self.syms {
+            let d = &self.decls[self.sym_decl(*sym)];
+            let info = self.sym_info(*sym);
+            self.record(d.pos, n.len(), d.pos, info.clone());
+            let mut members = Vec::new();
+            match (&d.kind, *sym) {
+                (DeclKind::Struct { fields }, Sym::Struct(si)) => {
+                    for f in fields {
+                        self.note_field(si, &f.name, f.pos, false);
+                        let info = self.refs.borrow().get(&f.pos).map_or(String::new(), |r| r.info.clone());
+                        members.push((f.name.clone(), info));
+                    }
+                }
+                (DeclKind::Enum { variants, .. }, Sym::Enum(ei)) => {
+                    for (v, vpos, _) in variants {
+                        let info = self.variant_info(ei, v);
+                        self.record(*vpos, v.len(), *vpos, info.clone());
+                        members.push((v.clone(), info));
+                    }
+                }
+                _ => {}
+            }
+            names.push(TopName { name: n.clone(), kind: Self::sym_kind(*sym), info, pos: d.pos, members });
+        }
+        names.sort_by(|a, b| a.pos.cmp(&b.pos));
+        Analysis { refs: self.refs.borrow().values().cloned().collect(), names }
     }
 
     fn intern(&mut self, s: &[u8], pos: Pos) -> Res<u16> {
@@ -1360,7 +1607,7 @@ impl<'a> Compiler<'a> {
                 Ok((TE::Rom(self.intern(s, e.pos)?), Ty::Str))
             }
             ExprKind::Paren(x) => self.check(x, hint),
-            ExprKind::Ident(n) => match self.lookup(n) {
+            ExprKind::Ident(n) => match self.lookup_at(n, e.pos) {
                 None => err(e.pos, format!("unknown name '{n}'")),
                 Some(Found::Local(s, t @ Ty::Slice(..))) => {
                     Ok((TE::Pair(Box::new(TE::Local(s)), Box::new(TE::Local(s + 1))), t))
@@ -1526,6 +1773,7 @@ impl<'a> Compiler<'a> {
             ExprKind::Field(b, f) if self.enum_of(b).is_some() => {
                 let i = self.enum_of(b).unwrap();
                 self.enum_vals(i)?;
+                self.note_variant(i, f, e.pos);
                 match self.enums[i].vals.iter().find(|(n, _)| n == f) {
                     Some((_, v)) => Ok((TE::Const(*v), self.enum_ty(i))),
                     None => err(e.pos, format!("enum {} has no value '{f}'", self.tn(&self.enum_ty(i)))),
@@ -1640,7 +1888,7 @@ impl<'a> Compiler<'a> {
     fn slice_of(&mut self, e: &Expr) -> Res<Option<(TE, TE, Ty, bool)>> {
         match &e.kind {
             ExprKind::Paren(x) => self.slice_of(x),
-            ExprKind::Ident(n) => Ok(match self.lookup(n) {
+            ExprKind::Ident(n) => Ok(match self.lookup_at(n, e.pos) {
                 Some(Found::Local(s, Ty::Slice(el, m))) => Some((TE::Local(s), TE::Local(s + 1), *el, m)),
                 Some(Found::Sym(Sym::Global(i))) if !self.const_ctx => match (&self.globals[i].ty, &self.globals[i].loc) {
                     (Some(Ty::Slice(el, m)), GLoc::Cell(c)) => {
@@ -1658,7 +1906,7 @@ impl<'a> Compiler<'a> {
     fn ref_place(&mut self, e: &Expr) -> Res<Option<(Place, Ty)>> {
         match &e.kind {
             ExprKind::Paren(x) => self.ref_place(x),
-            ExprKind::Ident(n) => Ok(match self.lookup(n) {
+            ExprKind::Ident(n) => Ok(match self.lookup_at(n, e.pos) {
                 Some(Found::Local(s, Ty::Ref(t, m))) => Some((Place::dyn_(TE::Local(s), !m), *t)),
                 Some(Found::Sym(Sym::Global(i))) if !self.const_ctx => match self.globals[i].ty.clone() {
                     Some(Ty::Ref(t, m)) => Some((Place::dyn_(TE::Global(i), !m), *t)),
@@ -1680,7 +1928,7 @@ impl<'a> Compiler<'a> {
     /// `E.V` の E が enum の名前なら、その番号
     fn enum_of(&self, b: &Expr) -> Option<usize> {
         match &b.kind {
-            ExprKind::Ident(n) => match self.lookup(n) {
+            ExprKind::Ident(n) => match self.lookup_at(n, b.pos) {
                 Some(Found::Sym(Sym::Enum(i))) => Some(i),
                 _ => None,
             },
@@ -1735,7 +1983,7 @@ impl<'a> Compiler<'a> {
         if self.const_ctx {
             return err(pos, "function calls are not allowed in constant expressions");
         }
-        let (params, ret, target) = match self.lookup(n) {
+        let (params, ret, target) = match self.lookup_at(n, pos) {
             Some(Found::Local(_, Ty::Fn(..))) => {
                 return self.call_value(&Expr { kind: ExprKind::Ident(n.to_string()), pos }, args, pos);
             }
@@ -1901,7 +2149,7 @@ impl<'a> Compiler<'a> {
                 p.steps.push(Step::IndexV(ti, n, size));
                 Ok((p, el))
             }
-            ExprKind::Ident(n) => match self.lookup(n) {
+            ExprKind::Ident(n) => match self.lookup_at(n, e.pos) {
                 None => err(e.pos, format!("unknown name '{n}'")),
                 Some(Found::Sym(Sym::Global(_))) if self.const_ctx => err(e.pos, format!("'{n}' is not a constant")),
                 Some(Found::Sym(Sym::Global(i))) => match (&self.globals[i].loc, &self.globals[i].ty) {
@@ -1947,6 +2195,7 @@ impl<'a> Compiler<'a> {
                 let Some((_, ft, off)) = self.structs[si].fields.iter().find(|(n, _, _)| n == f).cloned() else {
                     return err(e.pos, format!("struct {} has no field '{f}'", self.tn(&t)));
                 };
+                self.note_field(si, f, e.pos, true);
                 p.steps.push(Step::Off(off));
                 Ok((p, ft))
             }
@@ -1958,7 +2207,7 @@ impl<'a> Compiler<'a> {
     fn lvalue(&mut self, e: &Expr) -> Res<LV> {
         match &e.kind {
             ExprKind::Paren(x) => self.lvalue(x),
-            ExprKind::Ident(n) => match self.lookup(n) {
+            ExprKind::Ident(n) => match self.lookup_at(n, e.pos) {
                 None => err(e.pos, format!("unknown name '{n}'")),
                 Some(Found::Local(s, _)) if self.local_ro(s) => err(e.pos, format!("cannot assign to loop variable '{n}'")),
                 Some(Found::Local(s, t)) => Ok(LV::Local(s, t)),
@@ -2035,6 +2284,11 @@ impl<'a> Compiler<'a> {
     }
 
     fn declare(&mut self, name: &str, ty: Ty, pos: Pos) -> Res<u8> {
+        self.declare_at(name, ty, pos, pos)
+    }
+
+    /// pos はエラーの位置、name_pos は名前の位置（言語サーバー用）
+    fn declare_at(&mut self, name: &str, ty: Ty, pos: Pos, name_pos: Pos) -> Res<u8> {
         if kw_type_name(name) {
             return err(pos, format!("'{name}' is a built-in type name"));
         }
@@ -2055,7 +2309,9 @@ impl<'a> Compiler<'a> {
             fx.dirty[slot as usize + 1] = true;
         }
         fx.max = fx.max.max(fx.next);
-        fx.scopes.last_mut().unwrap().push(Local { name: name.to_string(), slot, ty, ro: false });
+        self.record(name_pos, name.len(), name_pos, format!("var {name}: {}", self.tn(&ty)));
+        let fx = self.fx.as_mut().unwrap();
+        fx.scopes.last_mut().unwrap().push(Local { name: name.to_string(), pos: name_pos, slot, ty, ro: false });
         Ok(slot)
     }
 
@@ -2172,7 +2428,7 @@ impl<'a> Compiler<'a> {
         fx.next += 1;
         fx.max = fx.max.max(fx.next);
         fx.dirty[slot as usize] = true;
-        fx.scopes.last_mut().unwrap().push(Local { name: String::new(), slot, ty: Ty::U32, ro: false });
+        fx.scopes.last_mut().unwrap().push(Local { name: String::new(), pos: Pos::default(), slot, ty: Ty::U32, ro: false });
         fx.cache.push(AddrCache { stat, idx, len, size, slot, site });
         fx.em.imm(op::TEEL, slot as i64);
     }
@@ -2244,7 +2500,7 @@ impl<'a> Compiler<'a> {
     fn stmt(&mut self, s: &Stmt) -> Res<()> {
         self.em().mark(s.pos);
         match &s.kind {
-            StmtKind::Var { name, ty, init } => {
+            StmtKind::Var { name, name_pos, ty, init } => {
                 let want = match ty {
                     Some(t) => {
                         let t = self.resolve_ty(t)?;
@@ -2271,7 +2527,7 @@ impl<'a> Compiler<'a> {
                     None => None,
                 };
                 let t = want.or_else(|| init.as_ref().map(|i| i.1.clone())).unwrap();
-                let slot = self.declare(name, t, s.pos)?;
+                let slot = self.declare_at(name, t, s.pos, *name_pos)?;
                 let fx = self.fx.as_mut().unwrap();
                 let reinit = fx.dirty[slot as usize] || !fx.loops.is_empty();
                 fx.dirty[slot as usize] = true;
@@ -2440,7 +2696,7 @@ impl<'a> Compiler<'a> {
                 fx.next += 1;
                 fx.max = fx.max.max(fx.next);
                 fx.dirty[t as usize] = true;
-                fx.scopes.last_mut().unwrap().push(Local { name: String::new(), slot: t, ty: ty.clone(), ro: false });
+                fx.scopes.last_mut().unwrap().push(Local { name: String::new(), pos: Pos::default(), slot: t, ty: ty.clone(), ro: false });
                 self.gen(&bound);
                 self.em().imm(op::STL, t as i64);
                 self.wrote_local(t);

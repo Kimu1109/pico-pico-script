@@ -41,6 +41,7 @@ cargo run -q -p ppstools --bin ppsasm -- in.ppsa -o out.ppb
 cargo run -q -p ppstools --bin ppsdis -- out.ppb [--pc PC]   # 隣に .ppd があればソースの行も
 cargo run -q -p ppsc -- prog.pico [more.pico...] -o prog.ppb [--disasm] [-g]   # -g：デバッグ情報 prog.ppd（spec/debug.md）
 cargo run -q -p ppsc --bin ppsbind -- decl.pico -o bind.c --table NAME [--header bind.h]
+cargo run -q -p ppsc --bin pps -- lsp   # 言語サーバー（テストは compiler/tests/lsp.rs）
 sh bind/size/measure.sh   # バインドの Flash 使用量（ARM、要 rustup target add thumbv8m.main-none-eabi）
 ```
 
@@ -58,6 +59,8 @@ PPS_BENCH=1 sh vm/port/nuttx/build.sh rp2350 usbnsh   # 実機で Lua と比べ�
 
 `tests/e2e/` を変えたら、NuttX ポートに埋め込んだテスト `vm/port/nuttx/pps_tests.c` を `ppsctest embed` で作り直してください（`ctest` の `nuttx.tests_up_to_date` が検査します。手順は同 README）。
 
+VS Code の拡張は `editors/vscode/`（`npm ci && npm test` で文法のテスト、`npm run package` で `.vsix`）。言語の構文を変えたら文法 `syntaxes/pico.tmLanguage.json` も直してください。
+
 ネイティブ関数のバインド（C の `ppsbind`・C++ の `vm/include/pps_bind.hpp`・Rust の `bind/rust/`＝`pps-native`）の使い方とサイズは `bind/README.md` にあります。
 
 アセンブリの構文と VM テストの書き方は `tools/README.md`、コンパイラのテスト（`tests/compiler/` のゴールデン、`tests/compiler/errors/` の型エラー、`tests/e2e/` の実行テスト）と、仕様に書かれていない点の扱いは `compiler/README.md` にあります。ゴールデンの期待値は `PPS_BLESS=1 cargo test -p ppsc --test compiler_tests` で書き直せますが、差分を必ず読んで正しいことを確かめてください。
@@ -70,4 +73,4 @@ cmake --build build-fuzz --target fuzz_load
 build-fuzz/tests/fuzz_load -max_total_time=60 tests/fuzz/corpus
 ```
 
-CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust、バインドのサイズ計測（ARM）、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）を回します。
+CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust、バインドのサイズ計測（ARM）、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）、VS Code の拡張（文法のテストと .vsix）を回します。RP2350 の UF2 と .vsix は成果物として残ります。

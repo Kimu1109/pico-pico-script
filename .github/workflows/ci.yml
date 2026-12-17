@@ -87,6 +87,25 @@ jobs:
       - run: cargo build --locked --workspace
       - run: cargo test --locked --workspace
 
+  # VS Code の拡張（editors/vscode、DESIGN.md §5.1）：文法のテストと .vsix のパッケージ
+  vscode:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pico-pico-script-vsix
+          path: editors/vscode/pico-pico-script.vsix
+
   # バインド1関数あたりの Flash 使用量（ARM Cortex-M33 向け、bind/README.md）。ビルドが通ることの確認を兼ねる
   bind-size:
     runs-on: ubuntu-latest

@@ -129,7 +129,7 @@ pub struct Block {
 
 #[derive(Clone, Debug)]
 pub enum StmtKind {
-    Var { name: String, ty: Option<TypeExpr>, init: Option<Expr> },
+    Var { name: String, name_pos: Pos, ty: Option<TypeExpr>, init: Option<Expr> },
     Assign { target: Expr, op: Option<BinOp>, value: Expr },
     Expr(Expr),
     If { cond: Expr, then: Block, els: Option<Box<Stmt>> },

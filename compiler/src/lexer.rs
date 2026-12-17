@@ -42,7 +42,7 @@ pub enum Kw {
     Mut,
 }
 
-const KEYWORDS: &[(&str, Kw)] = &[
+pub const KEYWORDS: &[(&str, Kw)] = &[
     ("const", Kw::Const),
     ("var", Kw::Var),
     ("fn", Kw::Fn),

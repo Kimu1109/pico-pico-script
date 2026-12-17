@@ -1,0 +1,70 @@
+{
+  "name": "pico-pico-script",
+  "displayName": "pico-pico-script",
+  "description": "Syntax highlighting and language server (pps lsp) for pico-pico-script (.pico)",
+  "version": "0.1.0",
+  "publisher": "pico-pico-script",
+  "private": true,
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "pico",
+        "aliases": [
+          "pico-pico-script",
+          "pico"
+        ],
+        "extensions": [
+          ".pico"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "pico",
+        "scopeName": "source.pico",
+        "path": "./syntaxes/pico.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "pico-pico-script",
+      "properties": {
+        "pps.path": {
+          "type": "string",
+          "default": "pps",
+          "description": "Path to the pps command (the language server is started as `pps lsp`)."
+        },
+        "pps.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace the communication with the language server."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node test/grammar.test.js",
+    "package": "vsce package --skip-license --allow-missing-repository -o pico-pico-script.vsix"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.2.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.1.0"
+  }
+}
