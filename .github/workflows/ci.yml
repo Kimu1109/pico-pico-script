@@ -104,15 +104,36 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi kconfig-frontends-nox genromfs xxd
       - name: sim (NSH で pps selftest と、Lua との比較 pps bench)
         run: PPS_BENCH=1 sh vm/port/nuttx/build.sh sim
+      # UF2 を作るための picotool（USB の機能は使わないので libusb なしでビルドする）
+      - uses: actions/cache@v4
+        id: picotool
+        with:
+          path: ~/picotool
+          key: picotool-2.3.1-${{ runner.os }}
+      - name: build picotool
+        if: steps.picotool.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          git clone -q --depth 1 -b 2.3.1 https://github.com/raspberrypi/pico-sdk.git
+          git clone -q --depth 1 -b 2.3.1 https://github.com/raspberrypi/picotool.git
+          cmake -S picotool -B picotool/build -DPICO_SDK_PATH="$PWD/pico-sdk" -DPICOTOOL_NO_LIBUSB=1 -DCMAKE_BUILD_TYPE=Release
+          cmake --build picotool/build -j"$(nproc)"
+          mkdir -p ~/picotool && cp picotool/build/picotool ~/picotool/
+      - run: echo "$HOME/picotool" >> "$GITHUB_PATH"
       - name: rp2350 (pps bench 入り、usbnsh)
-        run: PPS_BENCH=1 sh vm/port/nuttx/build.sh rp2350 usbnsh
+        run: |
+          PPS_BENCH=1 sh vm/port/nuttx/build.sh rp2350 usbnsh
+          mkdir -p dist && cp build-nuttx/nuttx/nuttx.uf2 dist/pps-rp2350-usbnsh-bench.uf2
       - name: rp2350 (raspberrypi-pico-2:nsh)
-        run: sh vm/port/nuttx/build.sh rp2350
+        run: |
+          sh vm/port/nuttx/build.sh rp2350
+          cp build-nuttx/nuttx/nuttx.uf2 dist/pps-rp2350-nsh.uf2
       - name: VM の大きさ（bench/README.md）
         run: sh bench/measure_vm.sh
       - name: Lua 5.4 との比較（PC の時間と ARM の Flash、bench/README.md）
         run: sh bench/measure_lua.sh
+      # Pico 2 に書き込める UF2（usbnsh は USB の NSH で pps bench 入り、nsh は UART0 の NSH）
       - uses: actions/upload-artifact@v4
         with:
-          name: nuttx-rp2350
-          path: build-nuttx/nuttx/nuttx
+          name: pps-rp2350-uf2
+          path: dist/*.uf2

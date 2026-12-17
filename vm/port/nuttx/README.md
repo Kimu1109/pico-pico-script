@@ -77,8 +77,12 @@ Lua は `setjmp` を使うので `CONFIG_ARCH_SETJMP_H` を選び、数学ライ
 
 ## 実機で動かす
 
+手元でビルドしなくても、CI（GitHub Actions の `ci` ワークフロー）の各実行の成果物 `pps-rp2350-uf2` に、
+main の最新のコミットからビルドした UF2 が入っています（`pps-rp2350-usbnsh-bench.uf2` は USB の NSH で `pps bench` 入り、
+`pps-rp2350-nsh.uf2` は UART0 の NSH）。CI は picotool 2.3.1 を libusb なしでビルドして UF2 を作ります。
+
 1. BOOTSEL ボタンを押しながら USB につなぐと、`RP2350` という USB ドライブが出ます。
-2. `nuttx.uf2` をそのドライブにコピーします（書き込むと自動で再起動します）。
+2. `nuttx.uf2`（CI の成果物ならその `.uf2`）をそのドライブにコピーします（書き込むと自動で再起動します）。
 3. `usbnsh` なら USB のシリアル（Linux では `/dev/ttyACM0`）、`nsh` なら UART0 に、115200bps の端末でつなぎます
    （例：`picocom -b 115200 /dev/ttyACM0`）。`usbnsh` では Enter を何回か押すと `nsh>` が出ます。
 4. `pps selftest` を実行します。期待する結果：
