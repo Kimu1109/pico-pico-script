@@ -47,7 +47,11 @@ NuttX ポート（`vm/port/nuttx`、NSH のコマンド `pps`）と大きさの�
 sh vm/port/nuttx/build.sh sim               # NuttX の sim でビルドし、NSH から pps selftest を走らせる
 sh vm/port/nuttx/build.sh rp2350 [usbnsh]   # RP2350（Pico 2）向け。picotool があれば UF2 も作る
 sh bench/measure_vm.sh                      # VM の Flash・RAM（arm-none-eabi-gcc -Os、DESIGN.md §1 の条件）
+sh bench/measure_lua.sh                     # Lua 5.4 との比較（P5）：PC での時間・RAM と ARM での Flash
+PPS_BENCH=1 sh vm/port/nuttx/build.sh rp2350 usbnsh   # 実機で Lua と比べる pps bench 入り
 ```
+
+`bench/workloads/`（Lua との比較の処理）を変えたら、`cargo run -q -p ppsc --bin ppsctest -- bench-embed -o bench/bench_data.c bench/workloads/*.pico` で作り直してください（`ctest` の `bench.data_up_to_date` が検査します）。
 
 `tests/e2e/` を変えたら、NuttX ポートに埋め込んだテスト `vm/port/nuttx/pps_tests.c` を `ppsctest embed` で作り直してください（`ctest` の `nuttx.tests_up_to_date` が検査します。手順は同 README）。
 
@@ -63,4 +67,4 @@ cmake --build build-fuzz --target fuzz_load
 build-fuzz/tests/fuzz_load -max_total_time=60 tests/fuzz/corpus
 ```
 
-CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust、バインドのサイズ計測（ARM）、NuttX（sim での selftest と RP2350 向けのビルド）を回します。
+CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust、バインドのサイズ計測（ARM）、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）を回します。

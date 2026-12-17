@@ -9,6 +9,7 @@ nsh> pps                      # = pps selftest：埋め込んだ e2e テスト�
 nsh> pps selftest NAME        # 1件だけ
 nsh> pps info                 # VM の構成と RAM の使用量
 nsh> pps /data/prog.ppb main  # ファイルのモジュールを読んで export fn main を呼ぶ
+nsh> pps bench [REPEAT]       # Lua 5.4 との比較（PPS_BENCH=1 でビルドしたときだけ。bench/README.md）
 ```
 
 ネイティブ関数は posix の `pps_run` と同じ `print_i32`・`print_u32`・`print_str`・`assert`・`test_add` です。
@@ -37,6 +38,21 @@ picotool は https://github.com/raspberrypi/picotool の手順でビルドしま
 VM の `vm/src`・`vm/include` を `apps/external/` と `apps/external/vm/` にコピーし、menuconfig の
 「pico-pico-script VM (pps)」（`CONFIG_PICO_PICO_SCRIPT`）を有効にします。make と CMake のどちらのビルドでも使えます。
 シンボリックリンクで置くと、NuttX がオブジェクトファイルをリポジトリの中に作ってしまうので、コピーしてください。
+
+### Lua との比較（pps bench）
+
+`PPS_BENCH=1` を付けると、Lua 5.4.9 のソースを lua.org から取り（sha256 を確かめる）、32 ビット整数・float の構成
+（`LUA_32BITS`）にして `apps/external/lua/` に置き、`bench/` の計測と一緒に `pps` に入れます
+（`CONFIG_PPS_BENCH_LUA`、C のスタックは 16 KB にする）。sim では `pps bench` まで走らせて、結果が一致することを確かめます。
+
+```sh
+PPS_BENCH=1 sh vm/port/nuttx/build.sh rp2350 usbnsh
+PPS_BENCH=1 sh vm/port/nuttx/build.sh sim
+```
+
+既存の NuttX に入れるときは、Lua の `src/`（`luaconf.h` の `LUA_32BITS` を 1 にしたもの）を `apps/external/lua/` に、
+`bench/bench.c`・`bench.h`・`bench_data.c` を `apps/external/bench/` に置き、`CONFIG_PPS_BENCH_LUA` を有効にします。
+Lua は `setjmp` を使うので `CONFIG_ARCH_SETJMP_H` を選び、数学ライブラリ（既定の `LIBM_TOOLCHAIN` など）が要ります。
 
 `pps selftest` の時間は、`CONFIG_ARCH_PERF_EVENTS` があればハードウェアのカウンタ（Cortex-M では DWT のサイクルカウンタ）で、
 なければ `clock_gettime` で測ります。`clock_gettime` はシステムティック（既定 10 ms）単位なので、実機では

@@ -62,4 +62,14 @@ config PPS_MODULE_MAX
 	int "Largest .ppb loaded from a file (bytes)"
 	default 16384
 
+config PPS_BENCH_LUA
+	bool "pps bench: compare with Lua 5.4 (DESIGN.md P5)"
+	default n
+	select ARCH_SETJMP_H
+	---help---
+		bench/ の処理を pps と Lua で走らせて比べる pps bench を入れる。Lua のソース（src/）を
+		このディレクトリの lua/ に置くこと（build.sh は PPS_BENCH=1 のとき Lua 5.4 を取ってきて置く）。
+		Lua はヒープ（malloc）と C のスタックを使うので、PPS_STACKSIZE を 16384 くらいにする。
+		数学ライブラリ（既定の LIBM_TOOLCHAIN など）が要る。
+
 endif

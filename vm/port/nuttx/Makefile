@@ -26,4 +26,16 @@ ifeq ($(CONFIG_PPS_USE_COMPUTED_GOTO),y)
 CFLAGS += ${DEFINE_PREFIX}PPS_USE_COMPUTED_GOTO
 endif
 
+# pps bench（Lua との比較）。bench/ は build.sh がコピーしたものか、リポジトリの中。Lua は ./lua に置く
+ifeq ($(CONFIG_PPS_BENCH_LUA),y)
+PPS_BENCH := $(if $(wildcard $(CURDIR)/bench/bench.c),$(CURDIR)/bench,$(abspath $(CURDIR)/../../../bench))
+PPS_LUA   := $(CURDIR)/lua
+LUA_CORE  := $(filter-out lua.c luac.c onelua.c linit.c %lib.c,$(notdir $(wildcard $(PPS_LUA)/*.c))) lauxlib.c
+VPATH     += $(PPS_BENCH) $(PPS_LUA)
+CSRCS     += bench.c bench_data.c $(LUA_CORE)
+CFLAGS    += ${INCDIR_PREFIX}$(PPS_BENCH) ${INCDIR_PREFIX}$(PPS_LUA)
+# ロケールは使わない（CONFIG_LIBC_LOCALE なしでは strcoll がない。"C" ロケールの strcoll は strcmp と同じ）
+CFLAGS    += "-Dlua_getlocaledecpoint()='.'" -Dstrcoll=strcmp
+endif
+
 include $(APPDIR)/Application.mk

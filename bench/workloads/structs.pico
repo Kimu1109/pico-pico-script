@@ -1,0 +1,44 @@
+// P5 の比較：構造体の配列の更新（64 個の点を動かし、壁で跳ね返す。structs.lua と同じ計算）
+// n-host: 20000
+// n-device: 200
+struct P { x: i32, y: i32, vx: i32, vy: i32 }
+
+const N = 64
+var ps: [P; 64]
+
+export fn setup() {
+    var i = 0
+    while i < N {
+        ps[i].x = (i * 37) % 1000
+        ps[i].y = (i * 91) % 1000
+        ps[i].vx = i % 7 - 3
+        ps[i].vy = i % 5 - 2
+        i += 1
+    }
+}
+
+export fn run(n: i32) -> i32 {
+    var step = 0
+    while step < n {
+        var i = 0
+        while i < N {
+            ps[i].x += ps[i].vx
+            if ps[i].x < 0 || ps[i].x > 1000 {
+                ps[i].vx = -ps[i].vx
+            }
+            ps[i].y += ps[i].vy
+            if ps[i].y < 0 || ps[i].y > 1000 {
+                ps[i].vy = -ps[i].vy
+            }
+            i += 1
+        }
+        step += 1
+    }
+    var sum = 0
+    var j = 0
+    while j < N {
+        sum += ps[j].x + ps[j].y
+        j += 1
+    }
+    return sum
+}

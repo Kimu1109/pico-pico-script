@@ -7,7 +7,8 @@
 #                                               CONFIG は nsh（UART0、既定）か usbnsh（USB の CDC/ACM）。
 #                                               picotool が PATH にあれば nuttx.uf2 も作る
 #
-# 環境変数：WORK（作業ディレクトリ、既定 build-nuttx）、NUTTX_DIR・APPS_DIR（既にあるソースを使うとき）。
+# 環境変数：WORK（作業ディレクトリ、既定 build-nuttx）、NUTTX_DIR・APPS_DIR（既にあるソースを使うとき）、
+#           PPS_BENCH=1（Lua 5.4 との比較 pps bench も入れる。Lua のソースを lua.org から取る）。
 # 既定では下の NUTTX_REV・APPS_REV を取ってくる（動作を確かめた版）。
 # 必要なもの：git、make、python3、kconfig-frontends（kconfig-tweak）、genromfs、xxd、
 #   rp2350 では arm-none-eabi-gcc。
@@ -50,6 +51,21 @@ mkdir -p "$ext/vm"
 cp "$port"/Kconfig "$port"/Make.defs "$port"/Makefile "$port"/CMakeLists.txt "$port"/*.c "$port"/*.h "$ext/"
 cp -R "$root/vm/src" "$root/vm/include" "$ext/vm/"
 
+# PPS_BENCH=1：Lua 5.4 との比較（pps bench、bench/README.md）も入れる。Lua は 32 ビット整数・float の構成にする
+LUA_VERSION=5.4.9
+LUA_SHA256=2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6
+if [ "${PPS_BENCH:-0}" = 1 ]; then
+    if [ ! -f "$WORK/lua-$LUA_VERSION/src/lua.h" ]; then
+        curl -sSfL -o "$WORK/lua.tar.gz" "https://www.lua.org/ftp/lua-$LUA_VERSION.tar.gz"
+        echo "$LUA_SHA256  $WORK/lua.tar.gz" | sha256sum -c - >/dev/null
+        tar xzf "$WORK/lua.tar.gz" -C "$WORK"
+    fi
+    cp -R "$WORK/lua-$LUA_VERSION/src" "$ext/lua"
+    sed "s/^#define LUA_32BITS[[:space:]].*/#define LUA_32BITS	1/" "$WORK/lua-$LUA_VERSION/src/luaconf.h" >"$ext/lua/luaconf.h"
+    mkdir -p "$ext/bench"
+    cp "$root"/bench/bench.c "$root"/bench/bench.h "$root"/bench/bench_data.c "$ext/bench/"
+fi
+
 configure() { # configure BOARD:CONFIG
     cd "$NUTTX_DIR"
     if [ -f .config ]; then
@@ -57,6 +73,10 @@ configure() { # configure BOARD:CONFIG
     fi
     ./tools/configure.sh -l "$1" >/dev/null
     kconfig-tweak --enable PICO_PICO_SCRIPT
+    if [ "${PPS_BENCH:-0}" = 1 ]; then
+        kconfig-tweak --enable PPS_BENCH_LUA
+        kconfig-tweak --set-val PPS_STACKSIZE 16384
+    fi
 }
 
 case "$target" in
@@ -65,14 +85,22 @@ sim)
     make olddefconfig >/dev/null
     make -j"$(nproc)" >/dev/null
     # NSH にコマンドを流し込む（sim は標準入力をコンソールにする）
-    out=$( (sleep 2; printf 'pps info\n'; sleep 1; printf 'pps selftest\n'; sleep 5; printf 'poweroff\n'; sleep 1) |
-        timeout 30 ./nuttx 2>&1 | tr -d '\r' ) || true
+    bench_cmd=""
+    [ "${PPS_BENCH:-0}" = 1 ] && bench_cmd='pps bench 1'
+    out=$( (sleep 2; printf 'pps info\n'; sleep 1; printf 'pps selftest\n'; sleep 5
+            [ -n "$bench_cmd" ] && { printf '%s\n' "$bench_cmd"; sleep 10; }
+            printf 'poweroff\n'; sleep 1) |
+        timeout 60 ./nuttx 2>&1 | tr -d '\r' ) || true
     printf '%s\n' "$out" | sed -n '/pps info/,$p'
     summary=$(printf '%s\n' "$out" | grep -E '^[0-9]+ passed, [0-9]+ failed' || true)
     case "$summary" in
     *" 0 failed"*) echo "OK: $summary" ;;
     *) echo "selftest failed" >&2; exit 1 ;;
     esac
+    if [ -n "$bench_cmd" ]; then
+        printf '%s\n' "$out" | grep -q '^bench ok' || { echo "pps bench failed" >&2; exit 1; }
+        echo "OK: pps bench"
+    fi
     ;;
 rp2350)
     configure "raspberrypi-pico-2:${2:-nsh}"

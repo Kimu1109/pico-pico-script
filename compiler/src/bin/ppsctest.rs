@@ -8,6 +8,9 @@
 //!   ppsctest embed [--check] -o OUT.c FILE.pico...
 //!                                        e2e テストをコンパイルし、モジュールと期待出力を C の配列にする
 //!                                        （NuttX ポートのセルフテスト用。--check は OUT.c が最新か確かめる）
+//!   ppsctest bench-embed [--check] -o OUT.c FILE.pico...
+//!                                        Lua との比較（bench/）の処理を C の配列にする。FILE.pico ごとに、
+//!                                        同じ名前の FILE.lua と `// n-host:`・`// n-device:`（繰り返し回数）を読む
 //!
 //! e2e の指示：`// expect: TEXT`（標準出力の1行、順に並べる）、`// trap: NAME`（pps_run がそのトラップで
 //! 止まること）、`// entry: NAME`（呼ぶエクスポート。省略時は main）、`// requires: f32` / `!f32`、
@@ -21,7 +24,10 @@ use std::process::{Command, ExitCode};
 use ppsc::testing::{check_error, check_golden, compile_with, directives};
 
 fn usage() -> ExitCode {
-    eprintln!("usage: ppsctest golden FILE.pico | error FILE.pico | e2e --pps-run PATH --work DIR FILE.pico | embed [--check] -o OUT.c FILE.pico...");
+    eprintln!(
+        "usage: ppsctest golden FILE.pico | error FILE.pico | e2e --pps-run PATH --work DIR FILE.pico | \
+         embed [--check] -o OUT.c FILE.pico... | bench-embed [--check] -o OUT.c FILE.pico..."
+    );
     ExitCode::from(2)
 }
 
@@ -136,14 +142,8 @@ fn embed(files: &[PathBuf]) -> Result<String, String> {
         let bytes = out.module.to_bytes();
         let name = f.file_stem().unwrap().to_string_lossy().to_string();
         let id: String = name.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' }).collect();
-        c += &format!("\n/* {name}.pico */\nstatic const union {{ uint32_t align; uint8_t b[{}]; }} m_{id} = {{ .b = {{", bytes.len());
-        for (i, b) in bytes.iter().enumerate() {
-            if i % 16 == 0 {
-                c += "\n   ";
-            }
-            c += &format!(" 0x{b:02x},");
-        }
-        c += "\n} };\n";
+        c += &format!("\n/* {name}.pico */\n");
+        c += &c_bytes(&format!("m_{id}"), &bytes);
         let mut expect = directives(&src, "expect").join("\n");
         if !expect.is_empty() {
             expect.push('\n');
@@ -170,6 +170,81 @@ fn embed(files: &[PathBuf]) -> Result<String, String> {
     Ok(c)
 }
 
+/// モジュールのバイト列を、4 バイト境界にそろえた C の配列にする。
+fn c_bytes(id: &str, bytes: &[u8]) -> String {
+    let mut c = format!("static const union {{ uint32_t align; uint8_t b[{}]; }} {id} = {{ .b = {{", bytes.len());
+    for (i, b) in bytes.iter().enumerate() {
+        if i % 16 == 0 {
+            c += "\n   ";
+        }
+        c += &format!(" 0x{b:02x},");
+    }
+    c += "\n} };\n";
+    c
+}
+
+/// `ppsctest bench-embed`：Lua との比較（bench/）の処理を、PC と NuttX で共用する C ソースにする。
+fn bench_embed(files: &[PathBuf]) -> Result<String, String> {
+    let mut c = String::from(
+        "/* ppsctest bench-embed が bench/workloads/ から生成しました。手で編集しないでください。\n \
+         * 作り直し：cargo run -q -p ppsc --bin ppsctest -- bench-embed -o bench/bench_data.c bench/workloads/ の .pico すべて\n \
+         * （ctest の bench.data_up_to_date が、このファイルが最新かを確かめる） */\n\
+         #include \"bench.h\"\n",
+    );
+    let mut entries = Vec::new();
+    let mut files = files.to_vec();
+    files.sort();
+    for f in &files {
+        let src = std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
+        let lua_path = f.with_extension("lua");
+        let lua = std::fs::read_to_string(&lua_path).map_err(|e| format!("{}: {e}", lua_path.display()))?;
+        let num = |key: &str| -> Result<u32, String> {
+            directives(&src, key)
+                .pop()
+                .and_then(|v| v.trim().parse().ok())
+                .ok_or_else(|| format!("{}: missing or bad `// {key}:`", f.display()))
+        };
+        let (n_host, n_device) = (num("n-host")?, num("n-device")?);
+        let (_, out) = compile_with(f)?;
+        let bytes = out.module.to_bytes();
+        let name = f.file_stem().unwrap().to_string_lossy().to_string();
+        let id: String = name.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' }).collect();
+        c += &format!("\n/* {name}.pico */\n");
+        c += &c_bytes(&format!("m_{id}"), &bytes);
+        c += &format!("\n/* {name}.lua */\nstatic const char l_{id}[] =");
+        // コメントだけの行は空行にする（行番号は保つ。マイコンの Flash に日本語のコメントを置かない）
+        for line in lua.split_inclusive('\n') {
+            let line = if line.trim_start().starts_with("--") { "\n" } else { line };
+            c += &format!("\n    {}", c_str(line));
+        }
+        c += ";\n";
+        entries.push(format!(
+            "    {{ {}, m_{id}.b, {}u, l_{id}, sizeof(l_{id}) - 1u, {n_host}, {n_device} }},\n",
+            c_str(&name),
+            bytes.len()
+        ));
+    }
+    c += "\nconst struct bench_workload bench_workloads[] = {\n";
+    for e in &entries {
+        c += e;
+    }
+    c += &format!("}};\nconst unsigned bench_n_workloads = {}u;\n", entries.len());
+    Ok(c)
+}
+
+/// 生成した text を out に書く。check なら out が text と同じかを確かめるだけ。
+fn write_or_check(out: &Path, text: &str, check: bool, how: &str) -> Result<(), String> {
+    if check {
+        let old = std::fs::read_to_string(out).map_err(|e| format!("{}: {e}", out.display()))?;
+        if old != text {
+            return Err(format!("{} is out of date; run: {how}", out.display()));
+        }
+        Ok(())
+    } else {
+        std::fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -177,7 +252,7 @@ fn main() -> ExitCode {
             report(check_golden(Path::new(&args[1]), std::env::var_os("PPS_BLESS").is_some()))
         }
         Some("error") if args.len() == 2 => report(check_error(Path::new(&args[1]))),
-        Some("embed") => {
+        Some(cmd @ ("embed" | "bench-embed")) => {
             let (mut check, mut out, mut files) = (false, None, Vec::new());
             let mut it = args[1..].iter();
             while let Some(a) = it.next() {
@@ -188,21 +263,13 @@ fn main() -> ExitCode {
                 }
             }
             let Some(out) = out else { return usage() };
-            let r = embed(&files).and_then(|text| {
-                if check {
-                    let old = std::fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-                    if old != text {
-                        return Err(format!(
-                            "{} is out of date; run: ppsctest embed -o {} tests/e2e/*.pico",
-                            out.display(),
-                            out.display()
-                        ));
-                    }
-                    Ok(())
-                } else {
-                    std::fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))
-                }
-            });
+            let r = if cmd == "embed" {
+                let how = format!("ppsctest embed -o {} tests/e2e/*.pico", out.display());
+                embed(&files).and_then(|text| write_or_check(&out, &text, check, &how))
+            } else {
+                let how = format!("ppsctest bench-embed -o {} bench/workloads/*.pico", out.display());
+                bench_embed(&files).and_then(|text| write_or_check(&out, &text, check, &how))
+            };
             report(r)
         }
         Some("e2e") => {

@@ -19,6 +19,29 @@ if(CONFIG_PICO_PICO_SCRIPT)
     list(APPEND PPS_DEFS PPS_USE_COMPUTED_GOTO)
   endif()
 
+  # pps bench（Lua との比較）。bench/ は build.sh がコピーしたものか、リポジトリの中。Lua は ./lua に置く
+  set(PPS_BENCH_SRCS)
+  set(PPS_BENCH_INCS)
+  if(CONFIG_PPS_BENCH_LUA)
+    if(EXISTS ${PPS_PORT_DIR}/bench/bench.c)
+      set(PPS_BENCH ${PPS_PORT_DIR}/bench)
+    else()
+      get_filename_component(PPS_BENCH ${PPS_PORT_DIR}/../../../bench ABSOLUTE)
+    endif()
+    set(PPS_LUA ${PPS_PORT_DIR}/lua)
+    file(GLOB PPS_LUA_ALL ${PPS_LUA}/*.c)
+    foreach(f ${PPS_LUA_ALL})
+      get_filename_component(n ${f} NAME)
+      if(NOT n MATCHES "^(lua|luac|onelua|linit)\\.c$" AND NOT n MATCHES "lib\\.c$")
+        list(APPEND PPS_BENCH_SRCS ${f})
+      endif()
+    endforeach()
+    list(APPEND PPS_BENCH_SRCS ${PPS_LUA}/lauxlib.c ${PPS_BENCH}/bench.c ${PPS_BENCH}/bench_data.c)
+    list(APPEND PPS_BENCH_INCS ${PPS_BENCH} ${PPS_LUA})
+    # ロケールは使わない（CONFIG_LIBC_LOCALE なしでは strcoll がない。"C" ロケールの strcoll は strcmp と同じ）
+    list(APPEND PPS_DEFS "lua_getlocaledecpoint()='.'" strcoll=strcmp)
+  endif()
+
   nuttx_add_application(
     NAME
     ${CONFIG_PPS_PROGNAME}
@@ -30,10 +53,12 @@ if(CONFIG_PICO_PICO_SCRIPT)
     ${PPS_VM}/src/loader.c
     ${PPS_VM}/src/verify.c
     ${PPS_VM}/src/mem.c
+    ${PPS_BENCH_SRCS}
     INCLUDE_DIRECTORIES
     ${PPS_VM}/include
     ${PPS_VM}/src
     ${PPS_PORT_DIR}
+    ${PPS_BENCH_INCS}
     DEFINITIONS
     ${PPS_DEFS}
     STACKSIZE

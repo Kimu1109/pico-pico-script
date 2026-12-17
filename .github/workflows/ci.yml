@@ -102,12 +102,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: install tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi kconfig-frontends-nox genromfs xxd
-      - name: sim (NSH で pps selftest)
-        run: sh vm/port/nuttx/build.sh sim
+      - name: sim (NSH で pps selftest と、Lua との比較 pps bench)
+        run: PPS_BENCH=1 sh vm/port/nuttx/build.sh sim
+      - name: rp2350 (pps bench 入り、usbnsh)
+        run: PPS_BENCH=1 sh vm/port/nuttx/build.sh rp2350 usbnsh
       - name: rp2350 (raspberrypi-pico-2:nsh)
         run: sh vm/port/nuttx/build.sh rp2350
       - name: VM の大きさ（bench/README.md）
         run: sh bench/measure_vm.sh
+      - name: Lua 5.4 との比較（PC の時間と ARM の Flash、bench/README.md）
+        run: sh bench/measure_lua.sh
       - uses: actions/upload-artifact@v4
         with:
           name: nuttx-rp2350

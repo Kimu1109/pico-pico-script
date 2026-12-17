@@ -109,6 +109,10 @@ if(PPS_BUILD_TOOLS)
              COMMAND sh -c "mkdir -p '${PPS_NX_GEN}' && \
                  '${PPSBIND}' '${PPS_NX}/natives.pico' -o '${PPS_NX_GEN}/pps_natives.c' --header '${PPS_NX_GEN}/pps_natives.h' --table pps_nuttx_natives && \
                  cmp '${PPS_NX_GEN}/pps_natives.c' '${PPS_NX}/pps_natives.c' && cmp '${PPS_NX_GEN}/pps_natives.h' '${PPS_NX}/pps_natives.h'")
+    # Lua との比較（bench/）に埋め込んだ処理（bench_data.c）が、bench/workloads/ と合っていること
+    file(GLOB PPS_BENCH_ALL CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/bench/workloads/*.pico)
+    add_test(NAME bench.data_up_to_date
+             COMMAND ${PPSCTEST} bench-embed --check -o ${PROJECT_SOURCE_DIR}/bench/bench_data.c ${PPS_BENCH_ALL})
 endif()
 
 # ファジング（DESIGN.md §1 の安全性の確認）。VM を PPS_STEP_LIMIT 付きで別にビルドする。
