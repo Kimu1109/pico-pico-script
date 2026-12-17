@@ -1,0 +1,367 @@
+# pico-pico-script 言語ガイド
+
+マイコン向けの小さなスクリプト言語 pico-pico-script の書き方を、例で説明します。
+厳密な定義は [`DESIGN.md`](DESIGN.md) §4 が正です。このガイドとの食い違いはガイドの誤りです。
+
+- スクリプト（`.pico`）は PC でコンパイルし（`ppsc`）、できたモジュール（`.ppb`）をマイコンの VM で実行します。
+- 静的型付けです。型の誤りはコンパイル時にすべて見つかり、VM は型を調べません。
+- ヒープも GC もありません。データはグローバル変数と ROM の表に置きます。
+- 範囲外の添字・0 での割り算などは**トラップ**になり、スクリプトはその場で止まります。ホストのメモリは壊れません。
+
+このガイドの ` ```pico ` の例は、どれも `std/std.pico` と一緒にコンパイルできます（`cargo test -p ppsc --test docs` が確かめます）。
+
+## 1. はじめてのプログラム
+
+```pico
+// hello.pico
+export fn main() {
+    print_str("hello")
+    var sum = 0
+    for i in 1..=10 {
+        sum += i
+    }
+    print_i32(sum)        // 55
+}
+```
+
+```sh
+cargo run -q -p ppsc -- hello.pico std/std.pico -o hello.ppb   # コンパイル
+build/vm/pps_run hello.ppb                                     # PC で実行（main を呼ぶ）
+```
+
+- `export fn` はホストから名前で呼べる関数です（`pps_run` は既定で `main` を呼びます）。
+- `print_str`・`print_i32` は**ネイティブ関数**（ホストの C などで書いた関数）で、`std/std.pico` に宣言があります。
+  どのポートにもある標準のネイティブ関数は `print_i32`・`print_u32`・`print_str`・`millis` の 4 つです。
+- 入力ファイルはいくつでも並べられ、1 つのモジュールになります（`import` 文はありません）。
+
+## 2. 字句
+
+- 文は改行で区切ります（`;` も使えます）。`(` `[` の中と、二項演算子・`,`・`=` で終わる行の後の改行は続きとみなします。
+- コメントは `// 行末まで` と `/* ... */`（入れ子なし）。
+- 整数は `123`、`0x7F`、`0b1010`、`1_000_000`。文字 `'a'`・`'\n'`・`'\x41'` は 0〜255 の整数です。
+- 浮動小数は `1.0`、`2.5e-3`（整数部と小数部の両方が要ります）。
+- 文字列は `"..."`、エスケープは `\n \t \r \\ \" \0 \xHH`。
+
+## 3. 型と値
+
+| 型 | 内容 |
+| --- | --- |
+| `bool` | `true`・`false` |
+| `i8` `u8` `i16` `u16` `i32` `u32` | 整数。演算はその型の幅でラップする |
+| `f32` | 単精度浮動小数（VM を `PPS_ENABLE_F32` でビルドしたときだけ実行できる） |
+| `str` | 文字列リテラル。ネイティブ関数の引数にだけ使える |
+| `[T; N]`、構造体 | 配列と構造体（グローバル変数と ROM の表に置く） |
+| `enum` | 名前の付いた整数 |
+| `&T`、`&mut T`、`&[T]`、`&mut [T]` | 参照とスライス（§9） |
+| `fn(T...) -> R` | 関数の値（§10） |
+
+**暗黙の変換はありません。** 変換は `as` で書きます。`bool` と数の変換は `as` でもできず、比較で作ります。
+
+```pico
+export fn main() {
+    var a: u8 = 250
+    a += 10                   // 4（u8 でラップ）
+    var b = a as i32 * 100    // 400
+    var big = b > 300         // bool は比較で作る
+    var f = b as f32 / 3.0
+    var n = f as i32          // 133（f32 → 整数は飽和、NaN は 0）
+    if big {
+        print_i32(n)
+    }
+}
+```
+
+- 整数リテラルは文脈の型になり、文脈がなければ `i32` です。型の範囲外ならコンパイルエラーです。
+- 二項演算の両辺は同じ型でなければなりません。`>>` は符号付きの型なら算術シフトです。
+- `&&`・`||` は短絡評価です。評価順は左から右です。
+
+## 4. 宣言
+
+```pico
+const LED: u8 = 25                  // 定数（使う場所に埋め込む）
+const N = 8                         // 型を省略した整数定数は、使う場所の型になる
+var count: i32                      // グローバル変数（0 で始まる）
+var limit: i32 = LED as i32 * 4     // 初期値はロード時（__init）に計算する
+var temps: [i16; N]                 // 配列
+
+fn helper(a: i32, b: i32) -> i32 {  // 内部の関数
+    return a * b + limit
+}
+
+export fn on_tick() {               // ホストから呼べる関数
+    count += 1
+    temps[count % N] = helper(count, 2) as i16
+}
+```
+
+- トップレベルの名前はモジュールの中で一意で、宣言の順序は自由です（後ろで宣言したものも使えます）。
+- ローカル変数は `var x: T`、`var x = 式`、`var x: T = 式` のどれかです（初期値を書かなければ 0）。
+- 同じ名前の再宣言（シャドーイング）はできません。ローカル変数はトップレベルの名前とも別の名前にします。
+- 再帰呼び出しはできます。深さは VM の呼び出しスタックの大きさで決まり、あふれると `PPS_E_STACK` で止まります。
+
+## 5. 文と制御
+
+```pico
+var state: i32
+
+export fn step(cmd: i32) -> i32 {
+    if cmd < 0 {
+        return -1
+    } else if cmd == 0 {
+        state = 0
+    } else {
+        state += cmd
+    }
+    var i = 0
+    while i < 3 {
+        i += 1
+        if i == 2 { continue }
+        state *= 2
+    }
+    loop {                    // 無限ループ
+        if state < 100 { break }
+        state -= 100
+    }
+    for k in 0..4 { state += k }      // 0, 1, 2, 3（for の変数は代入できない）
+    return state
+}
+```
+
+- 条件は `bool` でなければなりません（`if n { }` はエラー。`if n != 0 { }` と書く）。
+- 値を返す関数は、どの経路も `return` で終わらなければなりません。
+- `for i in a..b` は a から b-1、`a..=b` は b まで。終わりの値は最初に 1 回だけ計算します。
+
+### `match`
+
+```pico
+var speed: i32
+
+fn start() { speed = 1 }
+fn stop() { speed = 0 }
+
+export fn command(cmd: u8) {
+    match cmd {
+        0 => stop()
+        1, 2 => { speed = 10; start() }
+        3..=9 => speed = cmd as i32
+        else => trap(1)
+    }
+}
+```
+
+- 対象は整数・`bool`・`enum`。パターンは定数・`,` で並べた定数・`a..=b` の範囲です。
+- 次の腕へは流れ落ちません。`else` を省略してどれにも当たらなければ何もしません。
+
+## 6. 配列と構造体
+
+```pico
+struct Sensor {
+    pin: u8,
+    last: i16,
+}
+
+var sensors: [Sensor; 4]
+var history: [i16; 16]
+
+export fn sample(i: i32, v: i16) {
+    sensors[i].last = v               // 添字は実行時に検査する（範囲外は PPS_E_BOUNDS）
+    sensors[i].pin = i as u8
+    history[0] = sensors[i].last
+    sensors[3] = sensors[i]           // 同じ型どうしは丸ごと代入できる
+    print_i32(sensors.len)            // 4
+}
+```
+
+- 配列と構造体は**グローバル変数**（と ROM の表）に置きます。ローカル変数・引数・戻り値にはできません。
+  関数に渡すときは参照（§9）を使います。
+
+### リテラルと ROM の表
+
+```pico
+struct P { x: i16, y: i16 }
+
+const SIN: [i16; 4] = [0, 70, 100, 70]                 // ROM（Flash）に置く表
+const ORIGIN: P = P { x: 0, y: 0 }
+var ps: [P; 2] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }]  // 初期値
+var zeros: [u8; 8] = [0; 8]
+
+export fn main() {
+    ps[1] = P { x: SIN[2], y: -1 }   // 構造体リテラルはフィールドをすべて書く
+    ps[0] = ORIGIN                   // ROM の表を RAM にコピーする
+    print_i32(ps[1].x as i32)        // 100
+}
+```
+
+- 集約型の `const` は ROM に置かれ、読み出し専用です（代入はコンパイルエラー）。RAM を使いません。
+
+## 7. `enum`
+
+```pico
+enum State: u8 { Idle, Run, Stop = 10, Error }   // Idle=0, Run=1, Stop=10, Error=11
+
+var st: State = State.Idle
+
+export fn tick() {
+    match st {
+        State.Idle => st = State.Run
+        State.Run => st = State.Stop
+        State.Stop, State.Error => st = State.Idle
+    }
+    print_i32(st as i32)
+}
+```
+
+- 中身の型を省略すると `u8` です。`==`・`!=`・`match`・`as` での整数との変換ができます。
+- `else` のない `match` で値を書き漏らすとエラーです。
+
+## 8. 組み込みの関数
+
+```pico
+export fn main() {
+    var a = -7
+    print_i32(abs(a))                 // 7
+    print_i32(min(a, 3))              // -7
+    print_i32(max(a, 3))              // 3
+    assert(a < 0)                     // 偽なら TRAP 0 で止まる
+    if a > 100 {
+        trap(5)                       // TRAP 5（ホストは pps_trap_arg で 5 を読める）
+    }
+}
+```
+
+## 9. 参照とスライス
+
+配列・構造体を関数に渡したり返したりするには参照を使います。参照はグローバル変数か ROM の表しか指さないので、
+無効になることはありません。
+
+| 型 | 中身 | 書き込み |
+| --- | --- | --- |
+| `&[T; N]`、`&S` | 配列・構造体の参照 | できない |
+| `&mut [T; N]`、`&mut S` | 同上 | できる |
+| `&[T]` | スライス（参照と要素数） | できない |
+| `&mut [T]` | 同上 | できる |
+
+```pico
+struct P { x: i16, vx: i16 }
+
+var ps: [P; 4]
+var buf: [i32; 8]
+const TBL: [i32; 3] = [10, 20, 30]
+
+fn sum(a: &[i32]) -> i32 {             // 長さの違う配列も ROM の表も受け取れる
+    var s = 0
+    for i in 0..a.len { s += a[i] }    // スライスの添字も実行時に検査する
+    return s
+}
+
+fn step(p: &mut P) {
+    p.x += p.vx
+}
+
+fn at(i: i32) -> &mut P {
+    return &mut ps[i]
+}
+
+export fn main() {
+    print_i32(sum(&buf) + sum(&TBL))  // &[i32; 8] → &[i32] は自動で変換する
+    print_i32(sum(&[1, 2, 3]))         // 定数のリテラルは ROM に置かれる
+    step(&mut ps[2])
+    var q = at(1)
+    q.vx = 5
+    ps[0] = *q                         // * で参照の先を丸ごとコピーする
+}
+```
+
+- `&mut` は RAM のグローバルからだけ作れます（ROM の表からは作れません）。
+- 参照は引数・ローカル変数・戻り値（スライスを除く）・スカラーのグローバル変数に置けます。構造体のフィールドや配列の要素には置けません。
+
+## 10. 関数の値
+
+```pico
+fn idle(ev: u8) { }
+fn run(ev: u8) { st = st + ev as i32 }
+
+const HANDLERS: [fn(u8); 2] = [idle, run]   // ROM の表
+var st: i32
+var on_tick: fn(u8) = idle
+
+fn add(a: i32, b: i32) -> i32 { return a + b }
+fn apply(f: fn(i32, i32) -> i32, x: i32) -> i32 { return f(x, x) }
+
+export fn step(ev: u8) {
+    HANDLERS[st % 2](ev)                     // 式の値を呼ぶ
+    on_tick(ev)
+    if on_tick == idle { on_tick = run }
+    print_i32(apply(add, 21))                // 42
+}
+```
+
+- 関数の名前を呼ばずに書くと、その関数の値になります（`const` や ROM の表にも書けます）。
+- できることは代入・`==`・`!=`・呼び出しだけです。`extern fn` は値にできません。
+- 0 は「何も指さない」値で、初期値を書かない変数は 0 です。0 を呼ぶと `PPS_E_BOUNDS` で止まります。
+
+## 11. ネイティブ関数
+
+ホストの関数は `extern fn` で宣言して呼びます。宣言はファイルにまとめ、スクリプトと一緒にコンパイラに渡します。
+
+```pico
+extern fn gpio_write(pin: u8, on: bool)
+extern fn i2c_write(addr: u8, data: &[u8]) -> bool
+extern fn uart_read(buf: &mut [u8]) -> i32
+
+var rx: [u8; 16]
+
+export fn main() {
+    gpio_write(25, true)
+    if !i2c_write(0x3C, &[0x00, 0xAF]) {
+        print_str("i2c error")
+    }
+    var n = uart_read(&mut rx)
+    print_i32(n)
+}
+```
+
+- 引数は `bool`・整数・`f32`・`enum`・`str`・スカラーの要素のスライスで、最大 8 セル（スライスは 2 セル）です。
+  戻り値は 0 か 1 個（`str` と参照を除く）です。
+- ホスト側の実装は、C・C++・Rust の関数からサンクを自動で作れます（[`bind/README.md`](../bind/README.md)）。
+- スクリプトの宣言とホストの関数の型が違うと、モジュールのロード時に `PPS_E_BADMOD` で断られます。
+
+## 12. ホストとのやりとり
+
+```pico
+export var speed: i32 = 100          // ホストが名前で読み書きできるグローバル
+export var samples: [i16; 32]
+
+export fn on_timer() {               // ホストが pps_find_export("on_timer") で呼ぶ
+    samples[0] = speed as i16
+}
+```
+
+- `export var` の型は `i32`・`u32`・`f32`・`bool`・中身が `i32`/`u32` の `enum`、配列、構造体です。
+- ホストからの使い方は [`porting.md`](porting.md) §5 にあります。
+
+## 13. トラップとデバッグ
+
+| トラップ | 原因 |
+| --- | --- |
+| `PPS_E_BOUNDS` | 範囲外の添字、0 や型の合わない関数の値の呼び出し |
+| `PPS_E_DIV0` | 整数の 0 での割り算・剰余 |
+| `PPS_E_MEM` | 不正な参照（ホストが渡した値など）・ROM への書き込み |
+| `PPS_E_STACK` | 値スタック・呼び出しスタックが足りない（深い再帰など） |
+| `PPS_E_TRAP` | `trap(n)`・`assert` |
+
+`-g` を付けてコンパイルすると、デバッグ情報 `.ppd` ができます。`pps_run` はトラップした場所と呼び出し元をソースの位置で表示します：
+
+```sh
+cargo run -q -p ppsc -- prog.pico std/std.pico -o prog.ppb -g
+build/vm/pps_run prog.ppb
+# trap: BOUNDS at pc=16
+#   at get (prog.pico:5:5)
+#   called from main (prog.pico:12:9)
+```
+
+マイコンが表示した pc は、`ppsdis prog.ppb --pc 16` でソースの位置にできます（[`spec/debug.md`](../spec/debug.md)）。
+
+## 14. ないもの
+
+文字列の加工、ヒープ（`new`）、クロージャ、例外、64bit 整数、`if` 式、ローカル変数の配列・構造体はありません（DESIGN.md §1・§9）。

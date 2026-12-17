@@ -1,0 +1,178 @@
+# VM の移植ガイド
+
+pico-pico-script の VM を、新しいマイコンや RTOS のファームウェアに組み込む手順です。
+API の定義は [`DESIGN.md`](DESIGN.md) §6、バイトコードは [`spec/bytecode.md`](../spec/bytecode.md) が正です。
+
+最小のポートの例が [`vm/port/template/`](../vm/port/template/) にあります（約 150 行。ctest の `port.template` がビルドして動かします）。
+実機向けの完全な例は NuttX のポート [`vm/port/nuttx/`](../vm/port/nuttx/) です。
+
+## 1. ポートが用意するもの
+
+| もの | 内容 |
+| --- | --- |
+| VM のソース | `vm/src/*.c` と `vm/include/`（C99、OS に依存しない） |
+| バッファ | 値スタック・呼び出しスタック・RAM 領域・ネイティブのスロット・検証の作業領域（§3） |
+| ネイティブ関数 | 少なくとも標準の 4 つ（`print_i32`・`print_u32`・`print_str`・`millis`）。ボードの機能（GPIO など）も（§4） |
+| モジュールの置き場所 | Flash 上の `.ppb`（コピーせずにそのまま実行できる）か、RAM に読み込んだもの |
+| 呼び出しとエラーの表示 | `pps_load`・`pps_call` を呼び、トラップを表示する（§5・§6） |
+
+## 2. ビルド
+
+```sh
+# 例：arm-none-eabi-gcc
+arm-none-eabi-gcc -std=c99 -Os -Ivm/include -DPPS_ENABLE_F32 -c vm/src/interp.c vm/src/loader.c vm/src/verify.c vm/src/mem.c
+```
+
+- VM が使う標準ヘッダは `<stdint.h>` `<stddef.h>` `<string.h>` だけで、`malloc`・`printf`・libm は使いません。静的変数もありません
+  （`data`・`bss` は 0）ので、`pps_vm` を複数作って別々のモジュールを動かせます。
+- 大きさは Cortex-M33・`-Os`・f32 なしで約 4.7KB、RAM は `pps_vm` の 108 B とバッファだけです（[`bench/README.md`](../bench/README.md)）。
+
+| マクロ | 既定 | 意味 |
+| --- | --- | --- |
+| `PPS_ENABLE_F32` | なし | `f32` の命令を入れる。ないとき、f32 を使うモジュールはロードで `PPS_E_BADMOD` |
+| `PPS_USE_COMPUTED_GOTO` | なし | GCC・Clang の computed goto で振り分ける（速いが約 2KB 増える） |
+| `PPS_TRUSTED_BYTECODE` | なし | ロード時の検証を省く（約 1.1KB 減る）。**自分でコンパイルしたモジュールだけ**を動かす場合に限る（§7） |
+
+`interp.c` だけを `-O2` にすると、振り分けが各命令の末尾に複製されて速くなります（M33 で約 +170 B。NuttX ポートの `CONFIG_PPS_INTERP_O2`）。
+
+## 3. バッファの大きさ
+
+`pps_config` で渡すバッファは、すべてホストが静的に確保します。VM は中にポインタを持つだけです。
+
+| フィールド | 1 つの大きさ | 決め方 |
+| --- | --- | --- |
+| `stack` / `stack_cells` | 4 B | 呼び出しの連なりで、各関数の「ローカルの数＋作業の深さ（max_stack）」の和。足りなければ `PPS_E_STACK` |
+| `frames` / `max_frames` | 8 B（`PPS_FRAME_SIZE`） | 呼び出しの深さ（ホストから呼んだ関数を 1 と数える）。足りなければ `PPS_E_STACK` |
+| `ram` / `ram_size` | 1 B | モジュールのグローバル変数の大きさ（`globals_size`）以上。足りなければロードで `PPS_E_BADMOD`。**4 バイト境界**に置く |
+| `native_slots` / `max_slots` | 4 B | モジュールが使うネイティブ関数の数以上（最大 256）。足りなければロードで `PPS_E_BADMOD` |
+| `verify_buf` / `verify_buf_size` | 1 B | いちばん長い関数のコードのバイト数以上（ロード時だけ使う。`PPS_TRUSTED_BYTECODE` なら NULL でよい） |
+
+- 目安：小さなスクリプトなら `stack` 256 セル（1KB）、`frames` 32、`ram` 数 KB、`native_slots` 16、`verify_buf` 2KB で足ります
+  （NuttX ポートの既定値。`vm/port/nuttx/Kconfig`）。
+- 必要な大きさは `ppsdis prog.ppb` で分かります：ヘッダの `globals=`、関数ごとの `locals=`・`max_stack=`、関数のコードの長さ。
+- モジュールのバイト列も 4 バイト境界に置きます（spec/bytecode.md §6。ROM の表のスライスを Rust のバインドに渡すときの整列もこれに頼る）。
+  VM が使っている間は、モジュールのメモリを書き換えたり解放したりしないでください。
+
+## 4. ネイティブ関数
+
+スクリプトの `extern fn` は、ホストの登録表（`pps_native_def` の配列）の関数を名前（FNV-1a のハッシュ）で引いて呼びます。
+登録表は手で書かず、言語ごとの道具で作ります（[`bind/README.md`](../bind/README.md)）：
+
+- **C**：宣言のファイルから `ppsbind` がサンクと表を生成します。テンプレートでは次のファイルです：
+
+  ```
+  // vm/port/template/natives.pico
+  // ppsbind-include: "port.h"
+  extern fn print_i32(v: i32)          // ppsbind: port_print_i32
+  extern fn print_u32(v: u32)          // ppsbind: port_print_u32
+  extern fn print_str(s: str)          // ppsbind: port_print_str
+  extern fn millis() -> u32            // ppsbind: port_millis
+  ```
+
+  ```sh
+  cargo run -q -p ppsc --bin ppsbind -- vm/port/template/natives.pico -o natives_bind.c --header natives_bind.h --table port_natives
+  ```
+
+  `port.h` に `void port_print_i32(int32_t v);` などを宣言し、実装を書きます。生成した `port_natives[]` は Flash 上の定数で、
+  name_hash の順に並んでいます（`cfg.natives_sorted = 1`）。
+- **C++**：`vm/include/pps_bind.hpp` の `PPS_BIND(関数)` で、ヘッダだけで表を作れます。
+- **Rust**：クレート `pps-native`（`bind/rust/`）の `natives!` マクロで作れます。
+
+決まりごと：
+
+- 標準の 4 つ（`std/std.pico` の宣言）はどのポートでも用意します。出力先（UART・USB・ログ）はポートが決めます。
+  `millis()` は起動からのミリ秒で、u32 でラップしてかまいません。
+- ボードの機能は、ポートごとの宣言ファイル（例：`gpio.pico`）にまとめ、スクリプトと一緒にコンパイラに渡します。
+- ネイティブ関数が `PPS_OK` 以外を返すと、スクリプトはそこでトラップします（エラーを伝える手段）。
+- ネイティブ関数の中から `pps_call` を呼んではいけません（再入は `PPS_E_BADMOD`）。
+- スクリプトの宣言とホストの関数の型が違うと、ロード時に sig の照合で `PPS_E_BADMOD` になります。
+
+## 5. 初期化・ロード・呼び出し
+
+```c
+pps_config cfg;
+memset(&cfg, 0, sizeof(cfg));
+cfg.stack = g_stack;          cfg.stack_cells = STACK_CELLS;
+cfg.frames = g_frames;        cfg.max_frames = MAX_FRAMES;
+cfg.ram = (uint8_t *)g_ram;   cfg.ram_size = RAM_SIZE;
+cfg.natives = port_natives;   cfg.n_natives = port_natives_count;
+cfg.natives_sorted = 1;
+cfg.native_slots = g_slots;   cfg.max_slots = MAX_SLOTS;
+cfg.verify_buf = g_verify;    cfg.verify_buf_size = VERIFY_BUF;
+
+pps_vm_init(&g_vm, &cfg);                    /* 起動時に 1 回 */
+st = pps_load(&g_vm, module, module_size);   /* 検証 → ネイティブの解決 → RAM を 0 に → __init */
+int32_t on_tick = pps_find_export(&g_vm, "on_tick");
+
+for (;;) {                                   /* 例：周期的に呼ぶ */
+    st = pps_call(&g_vm, (uint16_t)on_tick, NULL, 0, NULL);
+    if (st != PPS_OK) { /* §6 */ }
+    wait_for_tick();
+}
+```
+
+- `pps_call(vm, func, args, n_args, &ret)` の引数・戻り値は 32bit のセルです。符号付きの値は `pps_bind.h` の
+  `pps_ret_i32()`（int32_t → セル）・`pps_arg_i32()`（セル → int32_t）で変換します。`n_args` が関数と合わなければ `PPS_E_BADMOD` です。
+- 1 回の `pps_call` は最後まで走ります（途中で止めて再開する仕組みはない）。長い処理はスクリプト側で分けて、何回かに分けて呼びます。
+- 割り込みの中から `pps_call` を呼ばないでください。割り込みではフラグを立て、メインループやタスクから呼びます。
+- 別のモジュールに入れ替えるときは `pps_load` をもう一度呼びます（RAM 領域は 0 に戻り、`__init` が走る）。
+
+### `export var`：ホストからスクリプトの変数を読み書きする
+
+```c
+uint16_t size;
+int32_t off = pps_find_global(&g_vm, "speed", &size);    /* export var speed: i32 */
+uint8_t *p = (off >= 0) ? pps_global_ptr(&g_vm, off, 4) : NULL;
+if (p != NULL) {
+    p[0] = 100; p[1] = 0; p[2] = 0; p[3] = 0;              /* リトルエンディアン。整列していないので 1 バイトずつか memcpy */
+}
+```
+
+- `pps_call` の実行中は、ネイティブ関数の中からだけ触ってよいものとします。
+- `bool` には 0 か 1 だけを書いてください。
+
+## 6. トラップの扱い
+
+`pps_load`・`pps_call` が `PPS_OK` 以外を返したら、スクリプトはそこで止まっています。VM とホストのメモリは壊れていないので、
+もう一度 `pps_call` を呼んでかまいません（グローバル変数はトラップした時点の値のまま）。
+
+| 状態 | 意味 |
+| --- | --- |
+| `PPS_E_BADMOD` | モジュールの検証に失敗した・ネイティブ関数がない／型が違う・バッファが足りない・`pps_call` の使い方の誤り |
+| `PPS_E_BOUNDS` `PPS_E_DIV0` `PPS_E_MEM` `PPS_E_STACK` `PPS_E_OOM` | 実行中のトラップ（[言語ガイド](language.md) §13） |
+| `PPS_E_TRAP` | スクリプトの `trap(n)`・`assert`、またはネイティブ関数が返したエラー。`pps_trap_arg()` で n |
+
+表示の例（テンプレートの `report()`）：
+
+```c
+printf("trap: %s at pc=%" PRIu32 "\n", status_name(st), pps_trap_pc(&g_vm));
+for (uint16_t lv = 1; lv < pps_trap_depth(&g_vm); lv++) {
+    printf("  called from pc=%" PRIu32 "\n", pps_trap_caller_pc(&g_vm, lv));
+}
+```
+
+pc は PC 側で `ppsc -g` のデバッグ情報を使ってソースの位置にできます：`ppsdis prog.ppb --pc 16 --pc 39`（[`spec/debug.md`](../spec/debug.md)）。
+
+## 7. 安全性
+
+- 検証（`PPS_TRUSTED_BYTECODE` なし）を通ったモジュールは、どう動いてもホストのメモリを壊しません。
+  読み書きはすべて範囲を検査し、スタックの深さはロード時に確かめます。検証器とローダは libFuzzer で確かめています（`tests/fuzz/`）。
+- 外から受け取るモジュール（無線での更新など）は、検証を入れたまま動かしてください。署名による検証は v1 にはありません。
+- `PPS_TRUSTED_BYTECODE` は検証を省くので、壊れたモジュールでホストのメモリを壊すことがあります。
+  なお、関数の値の呼び出し（`CALLI`）の検査は、ホストが `export var` に任意の値を書けるため TRUSTED でも行います。
+- 1 回の呼び出しで命令を何個まで実行するかの上限はありません。無限ループするスクリプトから戻すには、
+  ウォッチドッグか別のタスクからのリセットが要ります。
+
+## 8. 移植を確かめる
+
+1. PC で、テンプレートの動きを確かめます：`ctest --test-dir build -R port.template`。
+2. ボードで、標準のネイティブ関数を使うスクリプトを動かします：
+
+   ```sh
+   cargo run -q -p ppsc -- tests/e2e/std.pico std/std.pico -o std.ppb   # -5、4000000000、hello、1 と出れば正しい
+   ```
+
+3. e2e テスト一式をファームウェアに埋め込んで、ボードの上で合否を出せます。
+   `ppsctest embed -o pps_tests.c tests/e2e/*.pico` がモジュールと期待出力を C の配列にします（NuttX ポートの `pps selftest`。
+   使い方は `vm/port/nuttx/pps_main.c` の `selftest`）。e2e テストはテスト用のネイティブ関数 `test_add` も使います。
+4. 大きさと速さを測ります：`sh bench/measure_vm.sh`（Flash・RAM）、Lua 5.4 との比較は `bench/README.md`。

@@ -50,9 +50,12 @@
 
 ```
 pico-pico-script/
+├── README.md                 # 入口（特徴・はじめかた・資料の一覧）
 ├── CLAUDE.md                 # Claude Code 向けの作業ルール
 ├── docs/
-│   └── DESIGN.md             # この文書
+│   ├── DESIGN.md             # この文書
+│   ├── language.md           # 言語ガイド（例はテストでコンパイルする）
+│   └── porting.md            # ポートの作り方
 ├── spec/
 │   ├── bytecode.md           # バイトコード仕様（唯一の正）
 │   ├── debug.md              # デバッグ情報 .ppd とバックトレース（P9）
@@ -70,7 +73,8 @@ pico-pico-script/
 │   │   └── mem.c             # ref の範囲検査・アリーナ
 │   ├── port/
 │   │   ├── posix/            # PC 上のテスト用ホスト（pps_run コマンド）
-│   │   └── nuttx/            # NuttX アプリとしてのポート（NSH のコマンド pps、README.md）
+│   │   ├── nuttx/            # NuttX アプリとしてのポート（NSH のコマンド pps、README.md）
+│   │   └── template/         # 新しいポートの雛形（docs/porting.md）
 │   └── CMakeLists.txt
 ├── Cargo.toml                # Rust の workspace（tools と compiler）
 ├── compiler/                 # PC 側。Rust（Cargo クレート ppsc、§9。詳細は compiler/README.md）

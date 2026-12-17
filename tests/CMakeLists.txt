@@ -86,6 +86,27 @@ if(PPS_BUILD_TOOLS)
         set_tests_properties(e2e.${name} PROPERTIES SKIP_RETURN_CODE 77)
     endforeach()
 
+    # 移植のテンプレート（vm/port/template、docs/porting.md）：ppsbind で表を作ってビルドし、std を使うスクリプトを動かす
+    set(PPS_TPL ${PROJECT_SOURCE_DIR}/vm/port/template)
+    set(PPS_TPL_GEN ${CMAKE_BINARY_DIR}/template)
+    add_custom_command(
+        OUTPUT ${PPS_TPL_GEN}/natives_bind.c ${PPS_TPL_GEN}/natives_bind.h
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${PPS_TPL_GEN}
+        COMMAND ${PPSBIND} ${PPS_TPL}/natives.pico -o ${PPS_TPL_GEN}/natives_bind.c
+                --header ${PPS_TPL_GEN}/natives_bind.h --table port_natives
+        DEPENDS ppstools ${PPS_TPL}/natives.pico
+        COMMENT "ppsbind vm/port/template/natives.pico")
+    add_executable(pps_template ${PPS_TPL}/main.c ${PPS_TPL_GEN}/natives_bind.c)
+    target_include_directories(pps_template PRIVATE ${PPS_TPL} ${PPS_TPL_GEN})
+    target_link_libraries(pps_template PRIVATE ppsvm)
+    add_test(NAME port.template
+             COMMAND sh -c "mkdir -p '${PPS_TPL_GEN}' && \
+                 '${PPS_CARGO_DIR}/debug/ppsc' '${CMAKE_CURRENT_SOURCE_DIR}/e2e/std.pico' '${PROJECT_SOURCE_DIR}/std/std.pico' -o '${PPS_TPL_GEN}/std.ppb' && \
+                 '$<TARGET_FILE:pps_template>' '${PPS_TPL_GEN}/std.ppb' | tr '\\n' ' ' | grep -qx -- '-5 4000000000 hello 1 ' && \
+                 '${PPS_CARGO_DIR}/debug/ppsc' '${CMAKE_CURRENT_SOURCE_DIR}/e2e/trap_backtrace.pico' '${CMAKE_CURRENT_SOURCE_DIR}/e2e/inc/backtrace_lib.pico' -o '${PPS_TPL_GEN}/bt.ppb' && \
+                 ! '$<TARGET_FILE:pps_template>' '${PPS_TPL_GEN}/bt.ppb' > '${PPS_TPL_GEN}/bt.txt' && \
+                 grep -q '^trap: BOUNDS at pc=' '${PPS_TPL_GEN}/bt.txt' && test $(grep -c '^  called from pc=' '${PPS_TPL_GEN}/bt.txt') -eq 3")
+
     # デバッグ情報（spec/debug.md、DESIGN.md §8 P9）：ppsc -g・ppsdis --pc/--ppd・pps_run --ppd
     add_test(NAME debug.cli
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/debug/cli.sh ${PPS_CARGO_DIR}/debug/ppsc ${PPS_CARGO_DIR}/debug/ppsdis

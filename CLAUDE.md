@@ -8,6 +8,8 @@
 2. `spec/bytecode.md` — バイトコードとモジュール形式の仕様（デバッグ情報 `.ppd` とバックトレースは `spec/debug.md`）
 3. `vm/include/pps_opcodes.h` — opcode 定義（X-macro）
 
+利用者向けの資料は `README.md`（入口）、`docs/language.md`（言語ガイド）、`docs/porting.md`（ポートの作り方、雛形は `vm/port/template/`）です。言語やAPIを変えたら、これらも直してください（`cargo test -p ppsc --test docs` がガイドの例をコンパイルします）。
+
 ## 守ること
 
 - **仕様が正です。** 実装の都合で仕様と違う動作にしたくなったら、先に `spec/bytecode.md` か `docs/DESIGN.md` を直す変更を提案し、ユーザーの了承を得てからコードを書いてください。
