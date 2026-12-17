@@ -4,6 +4,8 @@
  *   pps_run [options] <module.ppb> [export]     export を省略すると "main" を呼ぶ
  *     --ram N          RAM 領域を N バイトにする（既定 64KB、最大も 64KB）
  *     --verify-buf N   検証用の作業領域を N バイトにする（既定 64KB、最大も 64KB）
+ *     --set NAME=V     ロードの後（__init の後）、呼ぶ前に export var NAME の先頭 4 バイトに V（i32・u32）を書く
+ *     --get NAME       呼んだ後に export var NAME のバイトを 16 進で表示する（"NAME: 01 02 ..."）
  *   pps_run --features                VM のビルド構成を表示する（例："f32 vm"）
  *
  * 終了コード：0 = 正常終了、1 = ロード失敗またはトラップ、2 = 使い方の誤り・入出力エラー
@@ -24,7 +26,7 @@
 
 static uint32_t     stack[STACK_CELLS];
 static uint8_t      frames[MAX_FRAMES * PPS_FRAME_SIZE];
-static uint8_t      ram[RAM_SIZE];
+static uint32_t     ram[RAM_SIZE / 4u]; /* 4 バイト境界（Rust のバインドの整列したスライス） */
 static pps_native_fn slots[MAX_SLOTS];
 static uint8_t      verify_buf[VERIFY_BUF];
 static pps_vm        vm;
@@ -86,8 +88,66 @@ static int parse_size(const char *s, uint32_t max, uint32_t *out)
     return 1;
 }
 
+#define MAX_GVARS 8u
+
+/* --set NAME=V：export var（§6.2 の pps_find_global）の先頭 4 バイトにリトルエンディアンで書く */
+static int set_global(pps_vm *v, const char *arg)
+{
+    char name[64];
+    const char *eq = strchr(arg, '=');
+    long long x;
+    char *end;
+    uint16_t gsize = 0;
+    int32_t off;
+    uint8_t *p;
+    uint32_t u;
+
+    if (eq == NULL || eq == arg || (size_t)(eq - arg) >= sizeof(name)) {
+        return 0;
+    }
+    memcpy(name, arg, (size_t)(eq - arg));
+    name[eq - arg] = '\0';
+    x = strtoll(eq + 1, &end, 0);
+    if (eq[1] == '\0' || *end != '\0' || x < -2147483648LL || x > 4294967295LL) {
+        return 0;
+    }
+    off = pps_find_global(v, name, &gsize);
+    p = (gsize >= 4u) ? pps_global_ptr(v, off, 4u) : NULL;
+    if (p == NULL) {
+        fprintf(stderr, "export var not found or smaller than 4 bytes: %s\n", name);
+        return 0;
+    }
+    u = (uint32_t)x; /* 負数は 2^32 を足した値（定義された変換） */
+    p[0] = (uint8_t)(u & 0xFFu);
+    p[1] = (uint8_t)((u >> 8) & 0xFFu);
+    p[2] = (uint8_t)((u >> 16) & 0xFFu);
+    p[3] = (uint8_t)(u >> 24);
+    return 1;
+}
+
+/* --get NAME：呼び出しの後に export var のバイトを 16 進で表示する（"NAME: 01 02 ..."） */
+static int get_global(pps_vm *v, const char *name)
+{
+    uint16_t gsize = 0, k;
+    int32_t off = pps_find_global(v, name, &gsize);
+    const uint8_t *p = pps_global_ptr(v, off, gsize);
+    if (off < 0 || p == NULL) {
+        fprintf(stderr, "export var not found: %s\n", name);
+        return 0;
+    }
+    printf("%s:", name);
+    for (k = 0; k < gsize; k++) {
+        printf(" %02x", (unsigned)p[k]);
+    }
+    putchar('\n');
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
+    const char *sets[MAX_GVARS];
+    const char *gets[MAX_GVARS];
+    unsigned n_sets = 0, n_gets = 0, k;
     pps_config cfg;
     pps_status st;
     uint8_t *mod;
@@ -118,6 +178,12 @@ int main(int argc, char **argv)
             ok = parse_size(argv[i + 1], RAM_SIZE, &ram_size);
         } else if (strcmp(argv[i], "--verify-buf") == 0) {
             ok = parse_size(argv[i + 1], VERIFY_BUF, &verify_size);
+        } else if (strcmp(argv[i], "--set") == 0 && n_sets < MAX_GVARS) {
+            sets[n_sets++] = argv[i + 1];
+            ok = 1;
+        } else if (strcmp(argv[i], "--get") == 0 && n_gets < MAX_GVARS) {
+            gets[n_gets++] = argv[i + 1];
+            ok = 1;
         } else {
             ok = 0;
         }
@@ -127,7 +193,7 @@ int main(int argc, char **argv)
         }
     }
     if (argc - i < 1 || argc - i > 2) {
-        fprintf(stderr, "usage: %s [--ram N] [--verify-buf N] <module.ppb> [export]\n", argv[0]);
+        fprintf(stderr, "usage: %s [--ram N] [--verify-buf N] [--set NAME=V]... [--get NAME]... <module.ppb> [export]\n", argv[0]);
         return 2;
     }
     if (argc - i == 2) {
@@ -143,7 +209,7 @@ int main(int argc, char **argv)
     memset(&cfg, 0, sizeof(cfg));
     cfg.stack = stack;               cfg.stack_cells = STACK_CELLS;
     cfg.frames = frames;             cfg.max_frames = MAX_FRAMES;
-    cfg.ram = ram;                   cfg.ram_size = ram_size;
+    cfg.ram = (uint8_t *)ram;                 cfg.ram_size = ram_size;
     cfg.natives = pps_posix_natives(&cfg.n_natives);
     cfg.natives_sorted = 1;
     if (cfg.natives == NULL) {
@@ -164,6 +230,13 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    for (k = 0; k < n_sets; k++) {
+        if (!set_global(&vm, sets[k])) {
+            fprintf(stderr, "bad --set: %s\n", sets[k]);
+            free(mod);
+            return 2;
+        }
+    }
     func = pps_find_export(&vm, entry);
     if (func < 0) {
         fprintf(stderr, "export not found: %s\n", entry);
@@ -180,6 +253,12 @@ int main(int argc, char **argv)
         fputc('\n', stderr);
         free(mod);
         return 1;
+    }
+    for (k = 0; k < n_gets; k++) {
+        if (!get_global(&vm, gets[k])) {
+            free(mod);
+            return 1;
+        }
     }
     free(mod);
     return 0;

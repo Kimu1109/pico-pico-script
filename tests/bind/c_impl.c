@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "c_impl.h"
+#include "pps_bind.h"
 
 static int32_t stored;
 
@@ -23,3 +24,37 @@ int32_t c_mix(int8_t a, uint8_t b, int16_t c, uint16_t d, int32_t e, uint32_t f,
 void c_store_impl(int32_t v) { stored = v; }
 int32_t c_load(void) { return stored; }
 pps_status c_check(int32_t v) { return v < 0 ? PPS_E_BOUNDS : PPS_OK; }
+
+/* スライス：ポインタと要素数。u8 以外は pps_get_*・pps_set_* で読み書きする（整列していない） */
+uint32_t c_sum(const uint8_t *a, uint32_t n)
+{
+    uint32_t s = 0, i;
+    for (i = 0; i < n; i++) {
+        s += a[i];
+    }
+    return s;
+}
+int32_t c_sum16(const uint8_t *a, uint32_t n)
+{
+    int32_t s = 0;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        s += pps_get_i16(a, i);
+    }
+    return s;
+}
+void c_fill(uint8_t *a, uint32_t n, int32_t v)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        pps_set_i32(a, i, v + (int32_t)i);
+    }
+}
+uint32_t c_count(const uint8_t *a, uint32_t n)
+{
+    uint32_t s = 0, i;
+    for (i = 0; i < n; i++) {
+        s += pps_get_bool(a, i) ? 1u : 0u;
+    }
+    return s;
+}

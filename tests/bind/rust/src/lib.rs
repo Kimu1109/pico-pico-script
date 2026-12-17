@@ -52,6 +52,21 @@ fn check(v: i32) -> Result<(), Status> {
     }
 }
 
+fn sum(a: &[u8]) -> u32 {
+    a.iter().map(|&x| x as u32).sum()
+}
+fn sum16(a: &[i16]) -> i32 {
+    a.iter().map(|&x| x as i32).sum()
+}
+fn fill(a: &mut [i32], v: i32) {
+    for (i, x) in a.iter_mut().enumerate() {
+        *x = v + i as i32;
+    }
+}
+fn count(a: &[bool]) -> u32 {
+    a.iter().filter(|&&b| b).count() as u32
+}
+
 natives! {
     #[no_mangle]
     #[allow(non_upper_case_globals)]
@@ -69,6 +84,10 @@ natives! {
         rs_store(v: i32) => store,
         rs_load() -> i32 => load,
         rs_check(v: i32) -> Result<(), Status> => check,
+        rs_sum(a: &[u8]) -> u32 => sum,
+        rs_sum16(a: &[i16]) -> i32 => sum16,
+        rs_fill(a: &mut [i32], v: i32) => fill,
+        rs_count(a: &[bool]) -> u32 => count,
     ];
 }
 
@@ -78,4 +97,4 @@ pub static pps_test_rust_natives_count: u16 = pps_test_rust_natives.len() as u16
 
 // sig は言語をまたいで同じ
 const _: () = assert!(pps_native::sig(&[6, 6, 6]) == 0xc283);
-const _: [NativeDef; 13] = pps_test_rust_natives;
+const _: [NativeDef; 17] = pps_test_rust_natives;

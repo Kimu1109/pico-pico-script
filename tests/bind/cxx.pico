@@ -5,6 +5,7 @@
 //   not: !b   i8 / i16 / u32 の inv: ~x   u8 / u16: x + 1（ラップ）   sub: a - b   mul: a * b
 //   len: 文字列のバイト数   mix: a + b + c + d + e + (f >> 16) + (g ? 7 : 0) + len(s)
 //   store / load: 値を1つ覚える   check: v < 0 なら PPS_E_BOUNDS を返してスクリプトを止める
+//   sum: バイトの合計   sum16: i16 の合計   fill: a[i] = v + i   count: true の数
 extern fn cxx_not(b: bool) -> bool
 extern fn cxx_i8(x: i8) -> i8
 extern fn cxx_u8(x: u8) -> u8
@@ -18,3 +19,7 @@ extern fn cxx_mix(a: i8, b: u8, c: i16, d: u16, e: i32, f: u32, g: bool, s: str)
 extern fn cxx_store(v: i32)
 extern fn cxx_load() -> i32
 extern fn cxx_check(v: i32)
+extern fn cxx_sum(a: &[u8]) -> u32
+extern fn cxx_sum16(a: &[i16]) -> i32
+extern fn cxx_fill(a: &mut [i32], v: i32)
+extern fn cxx_count(a: &[bool]) -> u32

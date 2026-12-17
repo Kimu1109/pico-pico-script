@@ -28,6 +28,36 @@ struct Store {
 
 pps_status cxx_check(int32_t v) noexcept { return v < 0 ? PPS_E_BOUNDS : PPS_OK; }
 
+uint32_t cxx_sum(pps::slice<uint8_t> a)
+{
+    uint32_t s = 0;
+    for (uint8_t x : a) {
+        s += x;
+    }
+    return s;
+}
+int32_t cxx_sum16(pps::slice<int16_t> a)
+{
+    int32_t s = 0;
+    for (uint32_t i = 0; i < a.size(); i++) {
+        s += a[i];
+    }
+    return s;
+}
+void cxx_fill(pps::slice_mut<int32_t> a, int32_t v)
+{
+    for (uint32_t i = 0; i < a.size(); i++) {
+        a.set(i, v + static_cast<int32_t>(i));
+    }
+}
+uint32_t cxx_count(pps::slice<bool> a)
+{
+    uint32_t s = 0;
+    for (bool b : a) {
+        s += b ? 1u : 0u;
+    }
+    return s;
+}
 constexpr auto inv = [](uint32_t x) -> uint32_t { return ~x; };
 
 constexpr auto table = pps::sorted({
@@ -44,11 +74,17 @@ constexpr auto table = pps::sorted({
     PPS_BIND_AS("cxx_store", Store::set), // 静的メンバ関数
     PPS_BIND_AS("cxx_load", Store::get),
     PPS_BIND(cxx_check),
+    PPS_BIND(cxx_sum),
+    PPS_BIND(cxx_sum16),
+    PPS_BIND(cxx_fill),
+    PPS_BIND(cxx_count),
 });
 
 // sig は言語をまたいで同じ（i32(i32, i32) は tools・C の pps_sig と同じ 0xc283）
 static_assert(pps::def<&cxx_sub>("cxx_sub").sig == 0xc283u, "");
-static_assert(table.size() == 13, "");
+static_assert(table.size() == 17, "");
+// スライスは 2 セル、型コードは 0x40 + T
+static_assert(pps::def<&cxx_fill>("cxx_fill").n_args == 3u, "");
 
 } // namespace
 

@@ -60,7 +60,9 @@ cargo run -q -p ppsc --bin ppsbind -- gpio.pico -o gpio_bind.c --table gpio_nati
 
 e2e の指示：`// expect: TEXT`（標準出力の1行）、`// trap: NAME`（そのトラップで止まること。`BOUNDS` `DIV0` など）、
 `// load: NAME`（ロードでそのエラーになること。sig の不一致の `BADMOD` など）、
-`// entry: NAME`（呼ぶエクスポート。省略時は `main`）、`// requires: f32` / `!f32` / `bind`。
+`// entry: NAME`（呼ぶエクスポート。省略時は `main`）、`// requires: f32` / `!f32` / `bind`、
+`// args: ...`（pps_run に渡すオプション。`--set NAME=V` は __init の後・呼ぶ前に export var の先頭 4 バイトに書き、
+`--get NAME` は呼んだ後に export var のバイトを `NAME: 01 02 ...` と表示する）。
 `bind` は C・C++・Rust でバインドしたテスト用のネイティブ（`tests/bind/`）が pps_run に入っていること
 （CMake の `PPS_BIND_TESTS`、既定 ON）。
 

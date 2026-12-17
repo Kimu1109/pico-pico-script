@@ -190,8 +190,8 @@ pub fn generate(inputs: &[Input], opt: &Options) -> Result<Generated, String> {
     for b in &binds {
         let e = &b.ext;
         let _ = write!(c, "\n/* {} */\nstatic pps_status ppsb_{t}_{}(pps_vm *vm, const uint32_t *args, uint32_t *ret)\n{{\n", sig_text(e), e.name);
-        let uses_str = e.params.contains(&Ty::Str);
-        if !uses_str {
+        let uses_vm = e.params.iter().any(|p| matches!(p, Ty::Str | Ty::Slice(..)));
+        if !uses_vm {
             c += "    (void)vm;\n";
         }
         if e.params.is_empty() {
@@ -201,14 +201,25 @@ pub fn generate(inputs: &[Input], opt: &Options) -> Result<Generated, String> {
             c += "    (void)ret;\n";
         }
         let mut args = Vec::new();
+        let mut k = 0; // セルの位置（スライスは ref と要素数の 2 セル）
         for (i, p) in e.params.iter().enumerate() {
-            if *p == Ty::Str {
-                let _ = writeln!(c, "    const char *s{i} = pps_arg_str(vm, args[{i}]);");
-                let _ = writeln!(c, "    if (s{i} == NULL) {{\n        return PPS_E_MEM;\n    }}");
-                args.push(format!("s{i}"));
-            } else {
-                args.push(format!("pps_arg_{}(args[{i}])", suffix(p)));
+            match p {
+                Ty::Str => {
+                    let _ = writeln!(c, "    const char *s{i} = pps_arg_str(vm, args[{k}]);");
+                    let _ = writeln!(c, "    if (s{i} == NULL) {{\n        return PPS_E_MEM;\n    }}");
+                    args.push(format!("s{i}"));
+                }
+                Ty::Slice(el, m) => {
+                    let size = el.repr().scalar_size();
+                    let (cty, f) = if *m { ("uint8_t", "pps_arg_slice_mut") } else { ("const uint8_t", "pps_arg_slice") };
+                    let _ = writeln!(c, "    {cty} *p{i} = {f}(vm, args[{k}], args[{}], {size}u);", k + 1);
+                    let _ = writeln!(c, "    if (p{i} == NULL) {{\n        return PPS_E_MEM;\n    }}");
+                    args.push(format!("p{i}"));
+                    args.push(format!("args[{}]", k + 1));
+                }
+                p => args.push(format!("pps_arg_{}(args[{k}])", suffix(p))),
             }
+            k += p.cells() as usize;
         }
         let call = format!("{}({})", b.cname, args.join(", "));
         match (&e.ret, b.status) {
@@ -234,7 +245,7 @@ pub fn generate(inputs: &[Input], opt: &Options) -> Result<Generated, String> {
             c,
             "    {{ NULL, 0x{:08X}u, {}u, {}u, 0x{:04X}u, ppsb_{t}_{} }}, /* {} */",
             b.hash,
-            b.ext.params.len(),
+            b.ext.params.iter().map(Ty::cells).sum::<u32>(),
             u8::from(b.ext.ret.is_some()),
             b.sig,
             b.ext.name,
@@ -264,7 +275,14 @@ pub fn generate(inputs: &[Input], opt: &Options) -> Result<Generated, String> {
 
 /// コメント用の宣言の表記 `name(u8, bool) -> i32`
 fn sig_text(e: &ExternDecl) -> String {
-    let ps: Vec<&str> = e.params.iter().map(suffix).collect();
+    let ps: Vec<String> = e
+        .params
+        .iter()
+        .map(|p| match p {
+            Ty::Slice(el, m) => format!("&{}[{}]", if *m { "mut " } else { "" }, suffix(el)),
+            p => suffix(p).to_string(),
+        })
+        .collect();
     match &e.ret {
         Some(r) => format!("{}({}) -> {}", e.name, ps.join(", "), suffix(r)),
         None => format!("{}({})", e.name, ps.join(", ")),
@@ -306,6 +324,16 @@ mod tests {
         assert!(e("// ppsbind: x\nextern fn a()\n").contains("first line"));
         assert!(e("// ppsbind-include: x.h\n").contains("ppsbind-include"));
         assert!(e("extern fn a(x: i64)\n").contains("t.pico:1:"));
+    }
+
+    #[test]
+    fn slices() {
+        let g = gen("extern fn w(a: u8, d: &[u8], n: &mut [i16]) -> i32\n").unwrap();
+        assert!(g.c.contains("/* w(u8, &[u8], &mut [i16]) -> i32 */"), "{}", g.c);
+        assert!(g.c.contains("    const uint8_t *p1 = pps_arg_slice(vm, args[1], args[2], 1u);\n"));
+        assert!(g.c.contains("    uint8_t *p2 = pps_arg_slice_mut(vm, args[3], args[4], 2u);\n"));
+        assert!(g.c.contains("w(pps_arg_u8(args[0]), p1, args[2], p2, args[4])"));
+        assert!(g.c.contains(", 5u, 1u, 0x"));
     }
 
     #[test]

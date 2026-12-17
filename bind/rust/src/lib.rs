@@ -13,13 +13,17 @@
 //! - 左の名前がスクリプトの `extern fn` の名前、`=>` の右が呼ぶ Rust の関数（パス）です。
 //! - `extern "C"` のサンクと、name_hash の昇順に並べた `static` の登録表をコンパイル時に作ります。
 //!   name_hash と sig は `const fn` で計算し、`name` は NULL です。名前のハッシュが重なるとコンパイルエラーです。
-//! - 引数の型：`bool` `i8` `u8` `i16` `u16` `i32` `u32` `f32` と [`PpsStr`]（str）。
+//! - 引数の型：`bool` `i8` `u8` `i16` `u16` `i32` `u32` `f32` と [`PpsStr`]（str）、
+//!   スライスの `&[T]`・`&mut [T]`（T は上の数値型と `bool`。ref と要素数の 2 セル）。
+//!   2・4 バイトの要素のスライスはリトルエンディアンのターゲットだけで使え、要素が整列していなければ
+//!   （VM の RAM やモジュールを整列していない場所に置いたとき）サンクは `Status::Mem` を返します。
+//!   `bool` のスライスは中身が 0 か 1 でなければ `Status::Mem` です。引数の上限 8 はセルで数えます。
 //! - 戻り値の型：省略（なし）、上の型（`PpsStr` を除く）、`Result<T, Status>`（`Err` でスクリプトを止める）。
 //! - C から表を名前で参照するときは、属性を付けられます（`#[no_mangle] pub static NAME = [...]`）。
 //!   個数は `NAME.len()` です。
 //!
 //! VM の型（`pps_vm`・`pps_native_def`・`pps_status`）は `#[repr(C)]` で写したものを持ちます。
-//! リンクには VM（`ppsvm`）の `pps_rom_str` が要ります（`PpsStr` を使うとき）。
+//! リンクには VM（`ppsvm`）の `pps_rom_str`（`PpsStr`）・`pps_mem_ro`・`pps_mem_rw`（スライス）が要ります。
 
 #![no_std]
 
@@ -67,6 +71,8 @@ unsafe impl Sync for NativeDef {}
 
 extern "C" {
     fn pps_rom_str(vm: *const Vm, r: u32, len: *mut u16) -> *const u8;
+    fn pps_mem_ro(vm: *const Vm, r: u32, len: u32) -> *const u8;
+    fn pps_mem_rw(vm: *mut Vm, r: u32, len: u32) -> *mut u8;
 }
 
 /// 型コード（spec/bytecode.md §6 の sig）
@@ -81,6 +87,10 @@ pub mod tcode {
     pub const U32: u8 = 7;
     pub const F32: u8 = 8;
     pub const STR: u8 = 9;
+    /// `&[T]` は `SLICE + T`
+    pub const SLICE: u8 = 0x40;
+    /// `&mut [T]` は `SLICE_MUT + T`
+    pub const SLICE_MUT: u8 = 0x80;
 }
 
 /// FNV-1a 32bit
@@ -133,9 +143,89 @@ impl<'a> PpsStr<'a> {
 /// 引数の型（セル → Rust の値）。`None` ならサンクは `Status::Mem` を返す
 pub trait Arg: Sized {
     const CODE: u8;
+    /// 使うセルの数（スライスは ref と要素数の 2）
+    const CELLS: u8 = 1;
     /// # Safety
-    /// `vm` はネイティブ関数に渡された VM であること
-    unsafe fn from_cell(vm: *mut Vm, v: u32) -> Option<Self>;
+    /// `vm` はネイティブ関数に渡された VM で、`a` から `CELLS` 個のセルが読めること
+    unsafe fn from_cells(vm: *mut Vm, a: *const u32) -> Option<Self>;
+}
+
+/// スライスの要素にできる型（`bool`・整数・`f32`）
+///
+/// # Safety
+/// `SIZE` は型の大きさで、どのバイト列も（`bool` は `check` を通ったものが）正しい値であること
+pub unsafe trait Elem: Sized {
+    const CODE: u8;
+    /// VM の中の要素のバイト数
+    const SIZE: u32;
+    /// 中身がこの型として正しいか（`bool` は 0 か 1）
+    fn check(_bytes: &[u8]) -> bool {
+        true
+    }
+}
+
+macro_rules! elem {
+    ($($t:ty => $code:ident),*) => {
+        $(unsafe impl Elem for $t {
+            const CODE: u8 = tcode::$code;
+            const SIZE: u32 = core::mem::size_of::<$t>() as u32;
+        })*
+    };
+}
+elem!(u8 => U8, i8 => I8);
+// 2・4 バイトの要素は、VM の中のリトルエンディアンをそのまま Rust の値として読むので、リトルエンディアンの
+// ターゲットだけで使える。整列していなければ（RAM・モジュールの置き場所が整列していないとき）サンクは Status::Mem
+#[cfg(target_endian = "little")]
+elem!(i16 => I16, u16 => U16, i32 => I32, u32 => U32, f32 => F32);
+unsafe impl Elem for bool {
+    const CODE: u8 = tcode::BOOL;
+    const SIZE: u32 = 1;
+    fn check(bytes: &[u8]) -> bool {
+        bytes.iter().all(|&b| b <= 1)
+    }
+}
+
+/// 要素数 n のスライスのバイト数（あふれたら None）
+fn slice_bytes<T: Elem>(n: u32) -> Option<u32> {
+    n.checked_mul(T::SIZE)
+}
+
+impl<T: Elem> Arg for &[T] {
+    const CODE: u8 = tcode::SLICE + T::CODE;
+    const CELLS: u8 = 2;
+    #[inline(always)]
+    unsafe fn from_cells(vm: *mut Vm, a: *const u32) -> Option<Self> {
+        let (r, n) = (*a, *a.add(1));
+        let p = pps_mem_ro(vm, r, slice_bytes::<T>(n)?);
+        if p.is_null() || (p as usize) % core::mem::align_of::<T>() != 0 {
+            return None;
+        }
+        // SAFETY: n * SIZE バイトが読める範囲（VM が検査済み）で、整列している
+        let bytes = core::slice::from_raw_parts(p, (n * T::SIZE) as usize);
+        if !T::check(bytes) {
+            return None;
+        }
+        Some(core::slice::from_raw_parts(p.cast::<T>(), n as usize))
+    }
+}
+
+impl<T: Elem> Arg for &mut [T] {
+    const CODE: u8 = tcode::SLICE_MUT + T::CODE;
+    const CELLS: u8 = 2;
+    #[inline(always)]
+    unsafe fn from_cells(vm: *mut Vm, a: *const u32) -> Option<Self> {
+        let (r, n) = (*a, *a.add(1));
+        let p = pps_mem_rw(vm, r, slice_bytes::<T>(n)?);
+        if p.is_null() || (p as usize) % core::mem::align_of::<T>() != 0 {
+            return None;
+        }
+        let bytes = core::slice::from_raw_parts(p, (n * T::SIZE) as usize);
+        if !T::check(bytes) {
+            return None;
+        }
+        // SAFETY: n * SIZE バイトが書ける RAM の範囲で、整列している。ネイティブ関数の実行中は VM が触らない
+        Some(core::slice::from_raw_parts_mut(p.cast::<T>(), n as usize))
+    }
 }
 
 /// 戻り値の型（Rust の値 → セル）
@@ -152,7 +242,8 @@ macro_rules! scalar {
         impl Arg for $t {
             const CODE: u8 = tcode::$code;
             #[inline(always)]
-            unsafe fn from_cell(_vm: *mut Vm, $v: u32) -> Option<Self> {
+            unsafe fn from_cells(_vm: *mut Vm, a: *const u32) -> Option<Self> {
+                let $v = *a;
                 Some($from)
             }
         }
@@ -182,9 +273,9 @@ scalar!(f32, F32, |v| f32::from_bits(v), |x| x.to_bits());
 impl Arg for PpsStr<'_> {
     const CODE: u8 = tcode::STR;
     #[inline(always)]
-    unsafe fn from_cell(vm: *mut Vm, v: u32) -> Option<Self> {
+    unsafe fn from_cells(vm: *mut Vm, a: *const u32) -> Option<Self> {
         let mut len = 0u16;
-        let p = pps_rom_str(vm, v, &mut len);
+        let p = pps_rom_str(vm, *a, &mut len);
         if p.is_null() {
             None
         } else {
@@ -216,12 +307,19 @@ impl<T: Ret> Ret for Result<T, Status> {
 
 impl NativeDef {
     /// 登録表の1エントリ（`codes[0]` は戻り値の型コード）
-    pub const fn new(name: &str, codes: &[u8], n_ret: u8, f: NativeFn) -> NativeDef {
-        assert!(codes.len() <= 9, "a native function takes at most 8 arguments");
+    /// `cells` は引数のセルの数（スライスは 2 と数える）
+    pub const fn new(name: &str, codes: &[u8], cells: &[u8], n_ret: u8, f: NativeFn) -> NativeDef {
+        let mut n = 0u32;
+        let mut i = 0;
+        while i < cells.len() {
+            n += cells[i] as u32;
+            i += 1;
+        }
+        assert!(n <= 8, "a native function takes at most 8 argument cells (a slice is 2)");
         NativeDef {
             name: core::ptr::null(),
             name_hash: fnv1a(name.as_bytes()),
-            n_args: (codes.len() - 1) as u8,
+            n_args: n as u8,
             n_ret,
             sig: sig(codes),
             fn_: f,
@@ -267,11 +365,11 @@ macro_rules! natives {
                 unsafe extern "C" fn thunk(vm: *mut $crate::Vm, args: *const u32, ret: *mut u32) -> $crate::Status {
                     let mut i = 0usize;
                     $(
-                        let $arg: $t = match unsafe { <$t as $crate::Arg>::from_cell(vm, *args.add(i)) } {
+                        let $arg: $t = match unsafe { <$t as $crate::Arg>::from_cells(vm, args.add(i)) } {
                             Some(v) => v,
                             None => return $crate::Status::Mem,
                         };
-                        i += 1;
+                        i += <$t as $crate::Arg>::CELLS as usize;
                     )*
                     let r: $crate::__ret_ty!($($r)?) = $f($($arg),*);
                     unsafe { $crate::Ret::write(r, ret) }
@@ -279,6 +377,7 @@ macro_rules! natives {
                 $crate::NativeDef::new(
                     stringify!($name),
                     &[<$crate::__ret_ty!($($r)?) as $crate::Ret>::CODE, $(<$t as $crate::Arg>::CODE),*],
+                    &[$(<$t as $crate::Arg>::CELLS),*],
                     <$crate::__ret_ty!($($r)?) as $crate::Ret>::N_RET,
                     thunk,
                 )

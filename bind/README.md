@@ -22,9 +22,30 @@ VM の呼び出し規約（`pps_native_fn`）はそのままで、その形の�
 | `i8` `u8` `i16` `u16` `i32` `u32` | `int8_t` … `uint32_t`（C++ は `int` `short` なども幅と符号で決まる） | `i8` … `u32` |
 | `f32` | `float` | `f32` |
 | `str`（引数のみ） | `const char *`（NUL 終端） | `PpsStr`（`as_bytes()` / `as_ptr()` / `to_str()`） |
+| `&[T]`（引数のみ） | C：`const uint8_t *p, uint32_t n` の 2 引数／C++：`pps::slice<T>` | `&[T]` |
+| `&mut [T]`（引数のみ） | C：`uint8_t *p, uint32_t n` の 2 引数／C++：`pps::slice_mut<T>` | `&mut [T]` |
 | 戻り値なし | `void`、または `pps_status`（`PPS_OK` 以外でスクリプトを止める） | `()`、または `Result<(), Status>` |
 
-`str` の ref が不正なら、サンクは関数を呼ばずに `PPS_E_MEM` を返します。
+`str` やスライスの ref が不正なら、サンクは関数を呼ばずに `PPS_E_MEM` を返します。
+
+### スライス（DESIGN.md §4.7）
+
+スライスの要素 `T` は `bool`・整数・`f32`・`enum`（中身の型）です。VM からは ref と要素数の 2 セルで届き、
+ネイティブ関数の引数の上限 8 はこのセルで数えます。中身は VM の RAM（または ROM）そのもので、コピーしません。
+
+- **C**：`p` は先頭のバイト、`n` は要素数です。RAM の中身はリトルエンディアンで整列していないので、`u8` 以外の要素は
+  `pps_get_i16(p, i)`・`pps_set_i32(p, i, v)` などで読み書きします（`pps_bind.h`。どのホストでも同じ結果）。
+- **C++**：`s.size()`、`s[i]`（値で返す）、範囲 for、`slice_mut` の `s.set(i, v)`。`uint8_t` の要素なら `s.data()` を
+  そのまま配列として使えます。
+- **Rust**：本物の `&[T]`・`&mut [T]` を作ります。そのため、2・4 バイトの要素はリトルエンディアンのターゲットだけで使え、
+  要素が整列していなければサンクは `Status::Mem` を返します。コンパイラは要素をその型の境界に置くので、**VM の RAM
+  （`cfg.ram`）とモジュールを 4 バイト境界に置けば**整列します。`bool` の要素は中身が 0・1 であることを確かめます。
+
+```
+extern fn i2c_write(addr: u8, data: &[u8]) -> bool    // C：bool i2c_write(uint8_t addr, const uint8_t *data, uint32_t n)
+extern fn adc_read(buf: &mut [u16])                    // C++：void adc_read(pps::slice_mut<uint16_t> buf)
+                                                       // Rust：fn adc_read(buf: &mut [u16])
+```
 
 ## C：ppsbind
 
@@ -106,17 +127,18 @@ pps_native::natives! {
 
 左の名前がスクリプトの `extern fn` の名前、`=>` の右が呼ぶ Rust の関数です。宣言の型と関数の型が違えば
 Rust のコンパイルエラーになります。名前のハッシュが重なると、`static` の初期化（const 評価）でコンパイルエラーになります。
-`PpsStr` を使うときは VM（`ppsvm`）の `pps_rom_str` をリンクします。
+`PpsStr` を使うときは VM（`ppsvm`）の `pps_rom_str` を、スライスを使うときは `pps_mem_ro`・`pps_mem_rw` をリンクします。
 
 ## テスト
 
-`tests/bind/` に、3つの言語で同じ動作の関数（全型の引数・戻り値、8 引数、str、戻り値なし、`pps_status`）を
+`tests/bind/` に、3つの言語で同じ動作の関数（全型の引数・戻り値、8 引数、str、スライス、戻り値なし、`pps_status`）を
 バインドしたものがあります。CMake（`PPS_BIND_TESTS`、既定 ON）はこれらを pps_run に入れ、`tests/e2e/bind_*.pico` が呼びます。
 
 | テスト | 内容 |
 | --- | --- |
 | `e2e.bind_c` / `bind_cxx` / `bind_rs` | 全型の引数・戻り値、狭い整数型の戻り値の拡張 |
 | `e2e.bind_f32` | 3つの言語の f32 |
+| `e2e.bind_slice_*` | スライスの引数（RAM・ROM の表・名前のないリテラル、構造体の中の配列、`&mut` の書き込み、`bool`） |
 | `e2e.bind_trap_*` | `pps_status` / `Result` のエラーでスクリプトが止まる |
 | `e2e.bind_mismatch_*` | 宣言の型の取り違えがロード時に `BADMOD` になる |
 | `vm.native_sig` | sig の照合（アセンブリで、一致・不一致・0） |

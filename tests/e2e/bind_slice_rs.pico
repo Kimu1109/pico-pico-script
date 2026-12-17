@@ -1,0 +1,41 @@
+// スライスの引数を rs のバインドで受け取る（DESIGN.md §4.7・§6.1）：RAM・ROM の表・名前のないリテラル、
+// 構造体の中の配列、&mut の書き込み、bool の要素、スライスの変数
+// requires: bind
+// with: ../bind/rs.pico
+// expect: 256
+// expect: 60
+// expect: 15
+// expect: -32673
+// expect: 10
+// expect: 3
+// expect: 256
+// expect: 300
+// expect: 0
+
+extern fn print_i32(v: i32)
+extern fn print_u32(v: u32)
+
+struct R { tag: u8, v: [i16; 2] }
+
+var buf: [u8; 4] = [1, 2, 3, 250]
+var w: [i16; 3] = [-5, 100, -32768]
+var out: [i32; 5]
+var flags: [bool; 4] = [true, false, true, true]
+var rs: [R; 2] = [R { tag: 1, v: [10, 20] }, R { tag: 2, v: [100, 200] }]
+const TBL: [u8; 3] = [10, 20, 30]
+
+export fn main() {
+    print_u32(rs_sum(&buf))
+    print_u32(rs_sum(&TBL))                   // ROM の表
+    print_u32(rs_sum(&[7, 8]))                // ROM に置く名前のないリテラル
+    print_i32(rs_sum16(&w))
+    rs_fill(&mut out, 3)                      // out[i] = 3 + i
+    print_i32(out[0] + out[4])
+    print_u32(rs_count(&flags))
+    var s: &[u8] = &buf
+    print_u32(rs_sum(s))
+    print_i32(rs_sum16(&rs[1].v))             // 構造体の中の配列（オフセット 2）
+    var e: &mut [i32] = &mut out
+    rs_fill(e, -4)
+    print_i32(out[4])
+}

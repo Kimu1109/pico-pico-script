@@ -1,0 +1,34 @@
+// export var をホストから読み書きする（DESIGN.md §4.7・§6.2 の pps_find_global・pps_global_ptr）：
+// pps_run が __init の後に speed と gain・table[0] を書き換え、呼んだ後に samples・flag・mode を読む
+// args: --set speed=7 --set gain=-3 --set table=1000
+// args: --get samples --get flag --get mode --get speed
+// expect: 7
+// expect: -3
+// expect: 1030
+// expect: samples: 07 00 fd ff e6 03 00 00
+// expect: flag: 01 00 00 00
+// expect: mode: 02 00 00 00
+// expect: speed: 08 00 00 00
+
+extern fn print_i32(v: i32)
+
+enum Mode: u32 { Off, On, Auto }
+
+export var speed: i32 = 100
+export var gain: i32
+export var samples: [i16; 4]
+export var table: [i32; 2] = [10, 20]
+export var flag: bool
+export var mode: Mode = Mode.On
+
+export fn main() {
+    print_i32(speed)
+    print_i32(gain)
+    print_i32(table[0] + table[1] + 10)
+    samples[0] = speed as i16
+    samples[1] = gain as i16
+    samples[2] = table[0] as i16 - 2   // 998 = 0x03e6
+    flag = true
+    mode = Mode.Auto
+    speed += 1
+}

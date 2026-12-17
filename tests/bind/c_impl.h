@@ -20,5 +20,9 @@ int32_t c_mix(int8_t a, uint8_t b, int16_t c, uint16_t d, int32_t e, uint32_t f,
 void c_store_impl(int32_t v);
 int32_t c_load(void);
 pps_status c_check(int32_t v);
+uint32_t c_sum(const uint8_t *a, uint32_t n);
+int32_t c_sum16(const uint8_t *a, uint32_t n);
+void c_fill(uint8_t *a, uint32_t n, int32_t v);
+uint32_t c_count(const uint8_t *a, uint32_t n);
 
 #endif

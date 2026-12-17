@@ -42,7 +42,7 @@
 
 static uint32_t      g_stack[STACK_CELLS];
 static uint8_t       g_frames[MAX_FRAMES * PPS_FRAME_SIZE];
-static uint8_t       g_ram[RAM_SIZE];
+static uint32_t      g_ram[(RAM_SIZE + 3) / 4]; /* 4 バイト境界 */
 static pps_native_fn g_slots[MAX_SLOTS];
 static uint8_t       g_verify[VERIFY_BUF];
 static uint32_t      g_module[(MODULE_MAX + 3) / 4]; /* ファイルから読むモジュール（4 バイト境界） */
@@ -167,7 +167,7 @@ static struct run_result run(const uint8_t *module, uint32_t size, const char *e
     memset(&cfg, 0, sizeof(cfg));
     cfg.stack = g_stack;           cfg.stack_cells = STACK_CELLS;
     cfg.frames = g_frames;         cfg.max_frames = MAX_FRAMES;
-    cfg.ram = g_ram;               cfg.ram_size = RAM_SIZE;
+    cfg.ram = (uint8_t *)g_ram;               cfg.ram_size = RAM_SIZE;
     cfg.natives = pps_nuttx_natives;
     cfg.n_natives = pps_nuttx_natives_count;
     cfg.natives_sorted = 1;
