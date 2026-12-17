@@ -1,0 +1,4 @@
+// enum にない値の名前
+// error: 4:10: enum E has no value 'C'
+enum E { A, B }
+var x = E.C

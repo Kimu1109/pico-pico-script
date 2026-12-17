@@ -1,0 +1,9 @@
+// 腕の本体は同じ行に書く（ブロックでなければ）
+// error: 6:13: expected a statement or '{' on the same line, found end of line
+extern fn g()
+fn f(x: i32) {
+    match x {
+        1 =>
+            g()
+    }
+}

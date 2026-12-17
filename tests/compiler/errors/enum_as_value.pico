@@ -1,0 +1,4 @@
+// enum の名前は値ではない
+// error: 4:9: 'E' is a type, not a value
+enum E { A, B }
+var x = E

@@ -1,0 +1,8 @@
+// パターンの重なり
+// error: 6:9: this pattern overlaps an earlier pattern
+fn f(x: i32) {
+    match x {
+        1..=5 => {}
+        5 => {}
+    }
+}

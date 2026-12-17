@@ -38,6 +38,7 @@ enum Sym {
     Const(usize),
     Global(usize),
     Struct(usize),
+    Enum(usize),
     Extern(usize),
     Func(usize),
 }
@@ -67,6 +68,14 @@ struct StructInfo {
     fields: Vec<(String, Ty, u32)>,
     size: u32,
     align: u32,
+}
+
+struct EnumInfo {
+    decl: usize,
+    repr: Ty,
+    /// 0 = 未計算、1 = 計算中、2 = 済み
+    state: u8,
+    vals: Vec<(String, u32)>,
 }
 
 enum GLoc {
@@ -205,6 +214,7 @@ pub struct Compiler<'a> {
     syms: HashMap<String, Sym>,
     consts: Vec<ConstInfo>,
     structs: Vec<StructInfo>,
+    enums: Vec<EnumInfo>,
     globals: Vec<GlobalInfo>,
     externs: Vec<ExternInfo>,
     funcs: Vec<FuncInfo>,
@@ -234,6 +244,7 @@ pub fn compile(decls: &[Decl]) -> Res<Output> {
         syms: HashMap::new(),
         consts: Vec::new(),
         structs: Vec::new(),
+        enums: Vec::new(),
         globals: Vec::new(),
         externs: Vec::new(),
         funcs: Vec::new(),
@@ -274,6 +285,18 @@ impl<'a> Compiler<'a> {
                     self.structs.push(StructInfo { decl: i, state: 0, fields: Vec::new(), size: 0, align: 1 });
                     Sym::Struct(self.structs.len() - 1)
                 }
+                DeclKind::Enum { repr, .. } => {
+                    let r = match repr {
+                        None => Ty::U8,
+                        Some(TypeExpr::Named(n, p)) => match Ty::from_name(n) {
+                            Some(t) if t.is_int() => t,
+                            _ => return err(*p, format!("the type of an enum must be an integer type, found '{n}'")),
+                        },
+                        Some(t) => return err(t.pos(), "the type of an enum must be an integer type"),
+                    };
+                    self.enums.push(EnumInfo { decl: i, repr: r, state: 0, vals: Vec::new() });
+                    Sym::Enum(self.enums.len() - 1)
+                }
                 DeclKind::Extern { .. } => {
                     self.externs.push(ExternInfo { decl: i, params: Vec::new(), ret: None, id: None });
                     Sym::Extern(self.externs.len() - 1)
@@ -292,6 +315,9 @@ impl<'a> Compiler<'a> {
         // 2. 構造体レイアウトと定数
         for i in 0..self.structs.len() {
             self.layout(i)?;
+        }
+        for i in 0..self.enums.len() {
+            self.enum_vals(i)?;
         }
         for i in 0..self.consts.len() {
             self.const_val(i)?;
@@ -502,6 +528,7 @@ impl<'a> Compiler<'a> {
             Ty::Str => "str".into(),
             Ty::Arr(e, n) => format!("[{}; {n}]", self.tn(e)),
             Ty::Struct(i) => self.decls[self.structs[*i].decl].name.clone(),
+            Ty::Enum(i, _) => self.decls[self.enums[*i].decl].name.clone(),
         }
     }
 
@@ -541,6 +568,7 @@ impl<'a> Compiler<'a> {
                         self.layout(i)?;
                         Ok(Ty::Struct(i))
                     }
+                    Some(Sym::Enum(i)) => Ok(Ty::Enum(*i, Box::new(self.enums[*i].repr.clone()))),
                     Some(_) => err(*pos, format!("'{n}' is not a type")),
                     None => err(*pos, format!("unknown type '{n}'")),
                 }
@@ -616,6 +644,47 @@ impl<'a> Compiler<'a> {
         s.size = off.div_ceil(align) * align;
         s.align = align;
         s.state = 2;
+        Ok(())
+    }
+
+    fn enum_ty(&self, i: usize) -> Ty {
+        Ty::Enum(i, Box::new(self.enums[i].repr.clone()))
+    }
+
+    /// enum の値（DESIGN.md §4.7）：省略すると直前 + 1（最初は 0）、明示するなら定数式
+    fn enum_vals(&mut self, i: usize) -> Res<()> {
+        let d = &self.decls[self.enums[i].decl];
+        match self.enums[i].state {
+            2 => return Ok(()),
+            1 => return err(d.pos, format!("the values of enum '{}' depend on themselves", d.name)),
+            _ => {}
+        }
+        self.enums[i].state = 1;
+        let DeclKind::Enum { variants, .. } = &d.kind else { unreachable!() };
+        if variants.is_empty() {
+            return err(d.pos, format!("enum '{}' has no values", d.name));
+        }
+        let repr = self.enums[i].repr.clone();
+        let (lo, hi) = repr.range();
+        let mut out: Vec<(String, u32)> = Vec::new();
+        let mut next = 0i64;
+        for (name, pos, v) in variants {
+            if out.iter().any(|(n, _)| n == name) {
+                return err(*pos, format!("duplicate value name '{name}'"));
+            }
+            let (v, vpos) = match v {
+                Some(e) => (self.const_int(e)?, e.pos),
+                None => (next, *pos),
+            };
+            if v < lo || v > hi {
+                return err(vpos, format!("value {v} of '{name}' does not fit in {}", self.tn(&repr)));
+            }
+            out.push((name.clone(), normalize(&repr, v as u32)));
+            next = v + 1;
+        }
+        let e = &mut self.enums[i];
+        e.vals = out;
+        e.state = 2;
         Ok(())
     }
 
@@ -849,7 +918,7 @@ impl<'a> Compiler<'a> {
                         Some(t) if t.is_aggregate() => err(e.pos, self.agg_value_msg(t)),
                         Some(t) => Ok((TE::Global(i), t.clone())),
                     },
-                    Sym::Struct(_) => err(e.pos, format!("'{n}' is a type, not a value")),
+                    Sym::Struct(_) | Sym::Enum(_) => err(e.pos, format!("'{n}' is a type, not a value")),
                     Sym::Extern(_) | Sym::Func(_) => err(e.pos, format!("'{n}' is a function; call it with ()")),
                 },
             },
@@ -927,16 +996,30 @@ impl<'a> Compiler<'a> {
                 if !to.is_scalar() {
                     return err(t.pos(), format!("cannot cast to type {}", self.tn(&to)));
                 }
-                if to.is_int() && self.is_untyped(x)? {
+                if to.repr().is_int() && self.is_untyped(x)? {
                     let v = self.eval_untyped(x)?;
-                    let (lo, hi) = to.range();
+                    let (lo, hi) = to.repr().range();
                     if lo <= v && v <= hi {
-                        return Ok((TE::Const(v as u32), to));
+                        return Ok((TE::Const(normalize(&to, v as u32)), to));
                     }
                 }
                 let (tx, from) = self.check(x, None)?;
                 if from == to {
                     return Ok((tx, to));
+                }
+                // enum は整数とだけ相互に変換できる（中身の整数型どうしの変換になる）
+                if matches!(from, Ty::Enum(..)) || matches!(to, Ty::Enum(..)) {
+                    if !(from.repr().is_int() && to.repr().is_int())
+                        || matches!((&from, &to), (Ty::Enum(..), Ty::Enum(..)))
+                    {
+                        return err(e.pos, format!("cannot cast {} to {}", self.tn(&from), self.tn(&to)));
+                    }
+                    let (fr, tr) = (from.repr().clone(), to.repr().clone());
+                    return Ok(match tx {
+                        TE::Const(v) => (TE::Const(fold_cast(&fr, &tr, v)), to),
+                        _ if fr == tr => (tx, to),
+                        tx => (TE::Cast(Box::new(tx), fr, tr), to),
+                    });
                 }
                 if from == Ty::Bool || to == Ty::Bool || from == Ty::Str {
                     let hint = if from == Ty::Bool || to == Ty::Bool { " (use a comparison to make a bool)" } else { "" };
@@ -954,6 +1037,14 @@ impl<'a> Compiler<'a> {
                     None => err(e.pos, format!("function '{n}' does not return a value")),
                 }
             }
+            ExprKind::Field(b, f) if self.enum_of(b).is_some() => {
+                let i = self.enum_of(b).unwrap();
+                self.enum_vals(i)?;
+                match self.enums[i].vals.iter().find(|(n, _)| n == f) {
+                    Some((_, v)) => Ok((TE::Const(*v), self.enum_ty(i))),
+                    None => err(e.pos, format!("enum {} has no value '{f}'", self.tn(&self.enum_ty(i)))),
+                }
+            }
             ExprKind::Index(..) | ExprKind::Field(..) => {
                 let (p, t) = self.place(e)?;
                 if !t.is_scalar() {
@@ -961,6 +1052,17 @@ impl<'a> Compiler<'a> {
                 }
                 Ok((TE::Load(Box::new(p), t.clone()), t))
             }
+        }
+    }
+
+    /// `E.V` の E が enum の名前なら、その番号
+    fn enum_of(&self, b: &Expr) -> Option<usize> {
+        match &b.kind {
+            ExprKind::Ident(n) => match self.lookup(n) {
+                Some(Found::Sym(Sym::Enum(i))) => Some(i),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -1284,6 +1386,26 @@ impl<'a> Compiler<'a> {
         fx.em.jump(o, l);
     }
 
+    /// TSWITCH。飛び先がすべて前方なので、今の cache をそれぞれの合流に加える
+    fn switch(&mut self, default: usize, targets: Vec<usize>) {
+        let fx = self.fx.as_mut().unwrap();
+        if fx.em.reachable {
+            let mut ls = targets.clone();
+            ls.push(default);
+            ls.sort_unstable();
+            ls.dedup();
+            for l in ls {
+                let snap = fx.cache.clone();
+                let merged = match fx.label_cache.remove(&l) {
+                    Some(prev) => cache_meet(&prev, &snap),
+                    None => snap,
+                };
+                fx.label_cache.insert(l, merged);
+            }
+        }
+        fx.em.switch(default, targets);
+    }
+
     /// 前方のジャンプの先のラベルを置く。cache は、ここに来るすべての経路で使える番地だけにする
     fn place_label(&mut self, l: usize) {
         let fx = self.fx.as_mut().unwrap();
@@ -1531,6 +1653,7 @@ impl<'a> Compiler<'a> {
                 self.jump(op::JMP, head);
                 self.place_label(end);
             }
+            StmtKind::Match { subject, arms, els } => self.match_stmt(subject, arms, els.as_ref(), s.pos)?,
             StmtKind::For { var, var_pos, start, end, inclusive, body } => {
                 self.for_stmt(var, *var_pos, start, end, *inclusive, body)?;
             }
@@ -1633,6 +1756,121 @@ impl<'a> Compiler<'a> {
         fx.scopes.pop();
         fx.next = saved;
         fx.cache.retain(|e| (e.slot as u32) < saved && (e.idx as u32) < saved);
+        Ok(())
+    }
+
+    /// match のパターンの定数（対象の型の数としての値）
+    fn pat_const(&mut self, e: &Expr, ty: &Ty) -> Res<i64> {
+        let (te, t) = self.check(e, Some(ty))?;
+        self.expect_ty(ty, &t, e.pos)?;
+        match te {
+            TE::Const(v) => Ok(cell_value(ty, v)),
+            _ => err(e.pos, "a match pattern must be a constant"),
+        }
+    }
+
+    /// match（DESIGN.md §4.7）。値が密なら TSWITCH、まばらなら比較＋分岐の連なり。
+    /// 連なり：対象（定数・ローカルでなければ一時ローカルに置く）をパターンごとに比べて腕へ飛び、
+    /// どれにも当たらなければ else（なければ終わり）へ。腕の本体はその後ろに並べる。
+    /// 範囲 a..=b は (x - a) <= (b - a) を符号なしで比べる 1 回の比較にする。
+    fn match_stmt(&mut self, subject: &Expr, arms: &[Arm], els: Option<&Block>, pos: Pos) -> Res<()> {
+        let (ts, ty) = self.check(subject, None)?;
+        if !(ty.is_int() || ty == Ty::Bool || matches!(ty, Ty::Enum(..))) {
+            return err(subject.pos, format!("match needs an integer, bool or enum value, found {}", self.tn(&ty)));
+        }
+        // パターン：(腕, 下限, 上限)
+        let mut ivs: Vec<(usize, i64, i64)> = Vec::new();
+        for (k, arm) in arms.iter().enumerate() {
+            for (p, ppos) in &arm.pats {
+                let (lo, hi) = match p {
+                    Pat::Value(e) => {
+                        let v = self.pat_const(e, &ty)?;
+                        (v, v)
+                    }
+                    Pat::Range(a, b) => {
+                        if !ty.is_int() {
+                            return err(*ppos, "ranges are only allowed when matching integers");
+                        }
+                        let (lo, hi) = (self.pat_const(a, &ty)?, self.pat_const(b, &ty)?);
+                        if lo > hi {
+                            return err(*ppos, format!("empty range {lo}..={hi}"));
+                        }
+                        (lo, hi)
+                    }
+                };
+                if ivs.iter().any(|&(_, a, b)| a <= hi && lo <= b) {
+                    return err(*ppos, "this pattern overlaps an earlier pattern");
+                }
+                ivs.push((k, lo, hi));
+            }
+        }
+        if let (None, Ty::Enum(i, _)) = (els, &ty) {
+            for (name, v) in &self.enums[*i].vals {
+                let v = cell_value(&ty, *v);
+                if !ivs.iter().any(|&(_, a, b)| a <= v && v <= b) {
+                    return err(
+                        pos,
+                        format!("match on {} does not cover '{name}' (add it or an 'else' arm)", self.tn(&ty)),
+                    );
+                }
+            }
+        }
+
+        let arm_l: Vec<usize> = arms.iter().map(|_| self.em().new_label()).collect();
+        let end = self.em().new_label();
+        let else_l = if els.is_some() { self.em().new_label() } else { end };
+        if ivs.is_empty() {
+            // パターンがない：対象は評価する（呼び出しの副作用のため）
+            if !matches!(ts, TE::Const(_) | TE::Local(_)) {
+                self.gen(&ts);
+                self.em().op(op::DROP);
+            }
+        } else {
+            let lo = ivs.iter().map(|x| x.1).min().unwrap();
+            let hi = ivs.iter().map(|x| x.2).max().unwrap();
+            let span = hi - lo + 1;
+            let chain: i64 = ivs.iter().map(|&(_, a, b)| if a == b { 5 } else { 7 }).sum::<i64>() + 3;
+            let table = 4 + 2 * span + if lo != 0 { 2 } else { 0 };
+            if ivs.len() >= 3 && span <= 255 && table <= chain {
+                let x = if lo == 0 {
+                    ts
+                } else {
+                    TE::Bin(BinOp::Sub, Box::new(ts), Box::new(TE::Const(lo as u32)), Ty::U32)
+                };
+                self.gen(&x);
+                let targets = (lo..=hi)
+                    .map(|v| ivs.iter().find(|&&(_, a, b)| a <= v && v <= b).map_or(else_l, |&(k, _, _)| arm_l[k]))
+                    .collect();
+                self.switch(else_l, targets);
+            } else {
+                let (x, tmp) = self.spill(&ts);
+                let bx = || Box::new(x.clone());
+                for &(k, a, b) in &ivs {
+                    let c = if a == b {
+                        TE::Bin(BinOp::Eq, bx(), Box::new(TE::Const(normalize(&ty, a as u32))), ty.clone())
+                    } else {
+                        let d = TE::Bin(BinOp::Sub, bx(), Box::new(TE::Const(a as u32)), Ty::U32);
+                        TE::Bin(BinOp::Le, Box::new(d), Box::new(TE::Const((b - a) as u32)), Ty::U32)
+                    };
+                    self.gen_cond(&c, arm_l[k], true);
+                }
+                self.free_temp(tmp);
+                self.jump(op::JMP, else_l);
+            }
+        }
+        let n = arms.len();
+        for (k, arm) in arms.iter().enumerate() {
+            self.place_label(arm_l[k]);
+            self.block(&arm.body)?;
+            if k + 1 < n || els.is_some() {
+                self.jump(op::JMP, end);
+            }
+        }
+        if let Some(b) = els {
+            self.place_label(else_l);
+            self.block(b)?;
+        }
+        self.place_label(end);
         Ok(())
     }
 

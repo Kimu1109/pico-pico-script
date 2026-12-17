@@ -1,0 +1,9 @@
+// enum の match で else がなければ、すべての値を書く
+// error: 5:5: match on E does not cover 'B' (add it or an 'else' arm)
+enum E { A, B, C }
+fn f(e: E) {
+    match e {
+        E.A => {}
+        E.C => {}
+    }
+}

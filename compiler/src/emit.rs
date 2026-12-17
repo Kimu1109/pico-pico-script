@@ -19,10 +19,12 @@ pub enum Opnd {
     LocalOff(u8, u8),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Item {
     Ins(u8, Opnd),
     Label(usize),
+    /// TSWITCH n, default, 表（rel は表の末尾から）
+    Switch(usize, Vec<usize>),
 }
 
 pub struct Emitter {
@@ -124,6 +126,20 @@ impl Emitter {
         self.push(o, Opnd::Label(l));
     }
 
+    /// TSWITCH：( i -- )。i < targets.len()（符号なし）なら targets[i] へ、それ以外は default へ
+    pub fn switch(&mut self, default: usize, targets: Vec<usize>) {
+        debug_assert!(!targets.is_empty() && targets.len() <= 255);
+        if !self.reachable {
+            return;
+        }
+        self.label_used[default] = true;
+        for &t in &targets {
+            self.label_used[t] = true;
+        }
+        self.items.push(Item::Switch(default, targets));
+        self.reachable = false;
+    }
+
     pub fn incl(&mut self, idx: u8, d: i8) {
         self.push(op::INCL, Opnd::IncL(idx, d));
     }
@@ -153,6 +169,7 @@ impl Emitter {
     pub fn ops_used(&self) -> impl Iterator<Item = u8> + '_ {
         self.items.iter().filter_map(|it| match it {
             Item::Ins(o, _) => Some(*o),
+            Item::Switch(..) => Some(op::TSWITCH),
             Item::Label(_) => None,
         })
     }
@@ -170,6 +187,7 @@ impl Emitter {
                 match it {
                     Item::Label(l) => label_pos[*l] = pc,
                     Item::Ins(o, opnd) => pc += ins_len(*o, opnd, long[i]) as i64,
+                    Item::Switch(_, t) => pc += 4 + 2 * t.len() as i64,
                 }
             }
             let mut changed = false;
@@ -191,6 +209,17 @@ impl Emitter {
 
         let mut out = Vec::new();
         for (i, it) in self.items.iter().enumerate() {
+            if let Item::Switch(d, t) = it {
+                let end = item_pos[i] + 4 + 2 * t.len() as i64;
+                out.push(op::TSWITCH);
+                out.push(t.len() as u8);
+                for l in std::iter::once(d).chain(t) {
+                    let r = i16::try_from(label_pos[*l] - end)
+                        .map_err(|_| "function too large (jump out of range)".to_string())?;
+                    out.extend_from_slice(&r.to_le_bytes());
+                }
+                continue;
+            }
             let Item::Ins(o, opnd) = it else { continue };
             match opnd {
                 Opnd::Label(l) => {

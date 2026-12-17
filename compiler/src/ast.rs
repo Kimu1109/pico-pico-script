@@ -115,10 +115,25 @@ pub enum StmtKind {
     /// for VAR in START..END / START..=END
     For { var: String, var_pos: Pos, start: Expr, end: Expr, inclusive: bool, body: Block },
     Loop(Block),
+    /// match SUBJECT { arms }（else の腕は最後に 1 つまで）
+    Match { subject: Expr, arms: Vec<Arm>, els: Option<Block> },
     Break,
     Continue,
     Return(Option<Expr>),
     Block(Block),
+}
+
+/// match のパターン：定数か、整数の範囲 a..=b
+#[derive(Clone, Debug)]
+pub enum Pat {
+    Value(Expr),
+    Range(Expr, Expr),
+}
+
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pats: Vec<(Pat, Pos)>,
+    pub body: Block,
 }
 
 #[derive(Clone, Debug)]
@@ -139,6 +154,8 @@ pub enum DeclKind {
     Const { ty: Option<TypeExpr>, init: Expr },
     Var { ty: Option<TypeExpr>, init: Option<Expr> },
     Struct { fields: Vec<Param> },
+    /// enum NAME[: REPR] { A, B = expr, ... }
+    Enum { repr: Option<TypeExpr>, variants: Vec<(String, Pos, Option<Expr>)> },
     Extern { params: Vec<Param>, ret: Option<TypeExpr> },
     Fn { params: Vec<Param>, ret: Option<TypeExpr>, body: Block, export: bool },
 }

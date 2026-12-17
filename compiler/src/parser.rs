@@ -153,6 +153,26 @@ impl Parser {
                 }
                 Ok(Decl { name, pos, kind: DeclKind::Struct { fields } })
             }
+            Tok::Kw(Kw::Enum) => {
+                self.next();
+                let (name, pos) = self.ident()?;
+                let repr = if self.eat_p(":") { Some(self.ty()?) } else { None };
+                self.expect_p("{")?;
+                let mut variants = Vec::new();
+                loop {
+                    self.skip_newlines();
+                    if self.eat_p("}") {
+                        break;
+                    }
+                    let (vname, vpos) = self.ident()?;
+                    let v = if self.eat_p("=") { Some(self.expr()?) } else { None };
+                    variants.push((vname, vpos, v));
+                    if !self.eat_p(",") && self.peek() != &Tok::Newline && !self.is_p("}") {
+                        return self.unexpected("',' or '}'");
+                    }
+                }
+                Ok(Decl { name, pos, kind: DeclKind::Enum { repr, variants } })
+            }
             Tok::Kw(Kw::Extern) => {
                 self.next();
                 if !self.is_kw(Kw::Fn) {
@@ -299,6 +319,57 @@ impl Parser {
                 let body = self.block()?;
                 StmtKind::For { var, var_pos, start, end, inclusive, body }
             }
+            Tok::Kw(Kw::Match) => {
+                self.next();
+                let subject = self.expr()?;
+                self.skip_newlines();
+                self.expect_p("{")?;
+                let (mut arms, mut els) = (Vec::new(), None);
+                loop {
+                    self.skip_newlines();
+                    if self.eat_p("}") {
+                        break;
+                    }
+                    if els.is_some() {
+                        return err(self.pos(), "the 'else' arm must be the last arm");
+                    }
+                    let is_else = self.is_kw(Kw::Else);
+                    let mut pats = Vec::new();
+                    if is_else {
+                        self.next();
+                    } else {
+                        loop {
+                            let ppos = self.pos();
+                            let a = self.expr()?;
+                            let p = if self.eat_p("..=") { Pat::Range(a, self.expr()?) } else { Pat::Value(a) };
+                            pats.push((p, ppos));
+                            if !self.eat_p(",") {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect_p("=>")?;
+                    let body = if self.is_p("{") {
+                        self.block()?
+                    } else {
+                        if self.peek() == &Tok::Newline {
+                            return self.unexpected("a statement or '{' on the same line");
+                        }
+                        self.enter()?;
+                        let s = self.stmt();
+                        self.depth -= 1;
+                        let s = s?;
+                        Block { end: s.pos, stmts: vec![s] }
+                    };
+                    self.end_of_item()?;
+                    if is_else {
+                        els = Some(body);
+                    } else {
+                        arms.push(Arm { pats, body });
+                    }
+                }
+                StmtKind::Match { subject, arms, els }
+            }
             Tok::Kw(Kw::Break) => {
                 self.next();
                 StmtKind::Break
@@ -316,7 +387,7 @@ impl Parser {
                 }
             }
             Tok::P("{") => StmtKind::Block(self.block()?),
-            Tok::Kw(k @ (Kw::Const | Kw::Fn | Kw::Struct | Kw::Extern | Kw::Export)) => {
+            Tok::Kw(k @ (Kw::Const | Kw::Fn | Kw::Struct | Kw::Enum | Kw::Extern | Kw::Export)) => {
                 return err(pos, format!("'{}' is only allowed at the top level", format!("{k:?}").to_lowercase()));
             }
             _ => {

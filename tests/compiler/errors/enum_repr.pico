@@ -1,0 +1,3 @@
+// enum の中身は整数型
+// error: 3:9: the type of an enum must be an integer type, found 'f32'
+enum E: f32 { A }

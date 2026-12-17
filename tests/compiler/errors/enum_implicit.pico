@@ -1,0 +1,4 @@
+// 整数から enum への暗黙の変換はない
+// error: 4:12: mismatched types: expected E, found i32
+enum E { A, B }
+var x: E = 1

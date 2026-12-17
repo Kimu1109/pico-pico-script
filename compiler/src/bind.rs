@@ -71,7 +71,7 @@ fn comment_directive<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 }
 
 fn suffix(t: &Ty) -> &'static str {
-    match t {
+    match t.repr() {
         Ty::Bool => "bool",
         Ty::I8 => "i8",
         Ty::U8 => "u8",
@@ -81,7 +81,7 @@ fn suffix(t: &Ty) -> &'static str {
         Ty::U32 => "u32",
         Ty::F32 => "f32",
         Ty::Str => "str",
-        Ty::Arr(..) | Ty::Struct(_) => unreachable!("not a native type"),
+        _ => unreachable!("not a native type"),
     }
 }
 

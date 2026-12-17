@@ -1,0 +1,41 @@
+// P7（DESIGN.md §4.7）の enum と match のコード
+enum Mode: i16 { Off = -1, Slow, Fast = 100 }
+enum Led { Red, Green }
+
+extern fn set_mode(m: Mode, l: Led) -> Led   // sig は中身の型（i16・u8）の型コード
+
+var leds: [Led; 4]
+
+fn sparse(m: Mode) -> i32 {
+    match m {
+        Mode.Off => return 0
+        Mode.Slow => return 1
+        Mode.Fast => return 2
+    }
+    return -1
+}
+
+fn dense(x: u16) -> u8 {
+    var r: u8 = 0
+    match x {
+        10 => r = 1
+        11, 12 => r = 2
+        13 => r = 3
+        15 => r = 5
+        else => r = 9
+    }
+    return r
+}
+
+fn range(x: i8) -> bool {
+    match x {
+        -10..=-1 => return true
+        100..=127 => return true
+    }
+    return false
+}
+
+fn conv(n: i32) {
+    leds[n] = set_mode(n as Mode, leds[0])
+    leds[1] = n as Led
+}

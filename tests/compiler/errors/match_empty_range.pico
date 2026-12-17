@@ -1,0 +1,7 @@
+// 空の範囲
+// error: 5:9: empty range 5..=1
+fn f(x: i32) {
+    match x {
+        5..=1 => {}
+    }
+}

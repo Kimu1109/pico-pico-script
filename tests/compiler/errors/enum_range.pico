@@ -1,0 +1,3 @@
+// enum の値が中身の型に収まらない
+// error: 3:39: value 256 of 'G' does not fit in u8
+enum E: u8 { A = 250, B, C, D, E2, F, G }

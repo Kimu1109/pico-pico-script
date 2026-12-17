@@ -1,0 +1,7 @@
+// enum どうしの変換はできない
+// error: 6:14: cannot cast E to F
+enum E { A, B }
+enum F { X, Y }
+fn f(e: E) -> F {
+    return e as F
+}

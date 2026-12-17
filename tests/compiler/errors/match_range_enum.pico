@@ -1,0 +1,9 @@
+// 範囲のパターンは整数だけ
+// error: 6:9: ranges are only allowed when matching integers
+enum E { A, B, C }
+fn f(e: E) {
+    match e {
+        E.A..=E.B => {}
+        else => {}
+    }
+}

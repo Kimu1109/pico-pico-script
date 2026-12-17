@@ -1,0 +1,6 @@
+// enum に算術はできない
+// error: 5:14: mismatched types in '+': E and i32
+enum E { A, B }
+fn f(e: E) -> E {
+    return e + 1
+}

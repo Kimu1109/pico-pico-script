@@ -20,6 +20,8 @@ pub enum Ty {
     Str,
     Arr(Box<Ty>, u32),
     Struct(usize),
+    /// enum（番号と中身の整数型。DESIGN.md §4.7）
+    Enum(usize, Box<Ty>),
 }
 
 impl Ty {
@@ -41,7 +43,7 @@ impl Ty {
     /// 型コード（spec/bytecode.md §6 の sig）。ネイティブ関数に使える型だけ。
     pub fn code(&self) -> u8 {
         use ppstools::module::tcode;
-        match self {
+        match self.repr() {
             Ty::Bool => tcode::BOOL,
             Ty::I8 => tcode::I8,
             Ty::U8 => tcode::U8,
@@ -51,7 +53,15 @@ impl Ty {
             Ty::U32 => tcode::U32,
             Ty::F32 => tcode::F32,
             Ty::Str => tcode::STR,
-            Ty::Arr(..) | Ty::Struct(_) => unreachable!("aggregate in native signature"),
+            _ => unreachable!("aggregate in native signature"),
+        }
+    }
+
+    /// 値の表現の型（enum はその中身の整数型、ほかはそのもの）
+    pub fn repr(&self) -> &Ty {
+        match self {
+            Ty::Enum(_, r) => r,
+            t => t,
         }
     }
 
@@ -65,7 +75,7 @@ impl Ty {
 
     /// 値としてスタックに積める型（bool・整数・f32）
     pub fn is_scalar(&self) -> bool {
-        self.is_int() || matches!(self, Ty::Bool | Ty::F32)
+        self.is_int() || matches!(self, Ty::Bool | Ty::F32 | Ty::Enum(..))
     }
 
     pub fn is_aggregate(&self) -> bool {
@@ -87,7 +97,7 @@ impl Ty {
 
     /// スカラーのメモリ上のサイズ
     pub fn scalar_size(&self) -> u32 {
-        match self {
+        match self.repr() {
             Ty::Bool | Ty::I8 | Ty::U8 => 1,
             Ty::I16 | Ty::U16 => 2,
             _ => 4,
@@ -96,7 +106,7 @@ impl Ty {
 
     /// 狭い整数型の拡張命令（スタック上の不変条件を保つ。spec/bytecode.md §1）
     pub fn ext_op(&self) -> Option<u8> {
-        match self {
+        match self.repr() {
             Ty::I8 => Some(op::SEXT8),
             Ty::U8 => Some(op::ZEXT8),
             Ty::I16 => Some(op::SEXT16),
@@ -106,7 +116,7 @@ impl Ty {
     }
 
     pub fn load_op(&self) -> u8 {
-        match self {
+        match self.repr() {
             Ty::Bool | Ty::U8 => op::LD8_U,
             Ty::I8 => op::LD8_S,
             Ty::U16 => op::LD16_U,
@@ -126,7 +136,7 @@ impl Ty {
 
 /// 狭い型の幅で切り詰めて拡張する（SEXT* / ZEXT* と同じ）
 pub fn normalize(ty: &Ty, v: u32) -> u32 {
-    match ty {
+    match ty.repr() {
         Ty::I8 => v as u8 as i8 as i32 as u32,
         Ty::U8 => v & 0xFF,
         Ty::I16 => v as u16 as i16 as i32 as u32,
@@ -137,7 +147,7 @@ pub fn normalize(ty: &Ty, v: u32) -> u32 {
 
 /// セルの値を、その型の数としての値にする
 pub fn cell_value(ty: &Ty, v: u32) -> i64 {
-    if ty.is_signed() {
+    if ty.repr().is_signed() {
         v as i32 as i64
     } else {
         v as i64

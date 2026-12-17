@@ -1,0 +1,7 @@
+// パターンは定数
+// error: 5:9: a match pattern must be a constant
+fn f(x: i32, y: i32) {
+    match x {
+        y => {}
+    }
+}

@@ -1,0 +1,7 @@
+// パターンの定数が対象の型に収まらない
+// error: 5:9: integer constant 256 is out of range for type u8
+fn f(x: u8) {
+    match x {
+        256 => {}
+    }
+}

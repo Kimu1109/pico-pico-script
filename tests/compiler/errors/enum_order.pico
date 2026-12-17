@@ -1,0 +1,6 @@
+// enum の大小比較はできない
+// error: 5:14: operator '<' cannot be applied to type E
+enum E { A, B }
+fn f(e: E) -> bool {
+    return e < E.B
+}

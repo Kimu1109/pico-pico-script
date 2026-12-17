@@ -1,0 +1,6 @@
+// enum と f32 の変換はできない
+// error: 5:14: cannot cast E to f32
+enum E { A, B }
+fn f(e: E) -> f32 {
+    return e as f32
+}

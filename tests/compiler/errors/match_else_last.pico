@@ -1,0 +1,8 @@
+// else の腕は最後
+// error: 6:9: the 'else' arm must be the last arm
+fn f(x: i32) {
+    match x {
+        else => {}
+        1 => {}
+    }
+}

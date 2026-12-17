@@ -1,0 +1,3 @@
+// 値のない enum
+// error: 3:6: enum 'E' has no values
+enum E { }

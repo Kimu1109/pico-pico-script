@@ -1,0 +1,7 @@
+// f32 の match はできない
+// error: 4:11: match needs an integer, bool or enum value, found f32
+fn f(x: f32) {
+    match x {
+        else => {}
+    }
+}

@@ -1,0 +1,8 @@
+// パターンの型は対象の型と同じ
+// error: 6:10: mismatched types: expected i32, found E
+enum E { A, B }
+fn f(x: i32) {
+    match x {
+        E.A => {}
+    }
+}
