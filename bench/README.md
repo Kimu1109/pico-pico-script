@@ -106,9 +106,46 @@ PASS types        load    665 us  run      232 us
 ロードは PC の sim（30〜50 µs）の約 10 倍、6〜13 万サイクルかかっています。
 このときの NuttX の `memset` は既定の C 版（`CONFIG_LIBC_MEMSET_OPTSPEED` も `CONFIG_ARM_M_MEMSET` も無効）で、
 逆アセンブルすると Flash 上で 1 バイトずつ `strb` するループでした。`pps_load` は RAM 領域（既定 8 KB）・
-検証用バッファ（2 KB）・`pps_vm` 構造体を `memset` で 0 にするので、およそ 400 µs の固定分の多くはこれと見ています。
-そこで `build.sh rp2350` は `ARM_M_MEMSET`・`ARM_M_MEMCPY`・`ARM_M_MEMMOVE`（ARM-M 向けのアセンブリ版）を有効にしました。
-上の結果はその前のものです。実機での再計測待ちです。
+検証用バッファ（2 KB）・`pps_vm` 構造体を `memset` で 0 にするので、およそ 400 µs の固定分の多くはこれと見ました。
+
+### ARM-M 向けの memset・memcpy・memmove
+
+NuttX の `ARM_M_MEMSET`・`ARM_M_MEMCPY`・`ARM_M_MEMMOVE`（ARM-M 向けのアセンブリ版）を1つずつ有効にして、
+同じ実機で確かめました（2026-12-17、ほかの条件は上と同じ）：
+
+| 有効にしたもの | 結果 | decls の load | trap_div0 の load |
+| --- | --- | ---: | ---: |
+| なし（上の結果） | 12 件 PASS | 662 µs | 428 µs |
+| `ARM_M_MEMSET` | 12 件 PASS | 325 µs | 118 µs |
+| `ARM_M_MEMMOVE` | 12 件 PASS | 666 µs | 423 µs |
+| `ARM_M_MEMCPY` | **起動後に USB の NSH が応答しない** | — | — |
+| 3つとも | **同上** | — | — |
+| `ARM_M_MEMSET`＋`ARM_M_MEMMOVE` | 12 件 PASS | 324 µs | 116 µs |
+
+`memset` をアセンブリ版にすると、どのテストでもロードが約 310 µs 縮みます（実行の時間は変わりません）。見立てどおりでした。
+`ARM_M_MEMCPY` を入れると、USB の CDC/ACM は列挙されるものの NSH が入力を読まなくなり、電源を入れ直しても同じでした。
+原因は確かめていませんが、NuttX の USB ドライバ（`rp23xx_usbdev.c`）は USB の DPRAM（0x50100000、
+ARMv8-M の既定のメモリマップでは Device 領域）との間で `memcpy` を使っており、アセンブリ版の `memcpy` が
+境界にそろっていない番地にワード単位でアクセスすると例外になる、と見ています。
+そこで `build.sh rp2350` は `ARM_M_MEMSET` と `ARM_M_MEMMOVE` だけを有効にします。その構成での結果（2回走らせたうちの1回目）：
+
+```
+nsh> pps selftest
+pico-pico-script selftest: 12 tests (f32)
+PASS decls        load    324 us  run      227 us
+PASS exprs        load    428 us  run      282 us
+PASS f32          load    352 us  run      220 us
+PASS lexical      load    213 us  run      142 us
+PASS longjump     load    418 us  run      143 us
+PASS memory       load    351 us  run      191 us
+PASS multi        load    164 us  run       77 us
+PASS stmts        load    551 us  run      289 us
+PASS trap_bounds  load    137 us  run       65 us
+PASS trap_div0    load    116 us  run       10 us
+PASS trap_stack   load    112 us  run       40 us
+PASS types        load    340 us  run      237 us
+12 passed, 0 failed, 0 skipped
+```
 
 NuttX の sim（x86_64 の Linux 上で動く NuttX）では、`sh vm/port/nuttx/build.sh sim` で次のとおり通ります（時間は PC のものです）：
 
