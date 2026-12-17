@@ -41,6 +41,16 @@ cargo run -q -p ppsc --bin ppsbind -- decl.pico -o bind.c --table NAME [--header
 sh bind/size/measure.sh   # バインドの Flash 使用量（ARM、要 rustup target add thumbv8m.main-none-eabi）
 ```
 
+NuttX ポート（`vm/port/nuttx`、NSH のコマンド `pps`）と大きさの計測。使い方は `vm/port/nuttx/README.md`、結果は `bench/README.md`：
+
+```sh
+sh vm/port/nuttx/build.sh sim               # NuttX の sim でビルドし、NSH から pps selftest を走らせる
+sh vm/port/nuttx/build.sh rp2350 [usbnsh]   # RP2350（Pico 2）向け。picotool があれば UF2 も作る
+sh bench/measure_vm.sh                      # VM の Flash・RAM（arm-none-eabi-gcc -Os、DESIGN.md §1 の条件）
+```
+
+`tests/e2e/` を変えたら、NuttX ポートに埋め込んだテスト `vm/port/nuttx/pps_tests.c` を `ppsctest embed` で作り直してください（`ctest` の `nuttx.tests_up_to_date` が検査します。手順は同 README）。
+
 ネイティブ関数のバインド（C の `ppsbind`・C++ の `vm/include/pps_bind.hpp`・Rust の `bind/rust/`＝`pps-native`）の使い方とサイズは `bind/README.md` にあります。
 
 アセンブリの構文と VM テストの書き方は `tools/README.md`、コンパイラのテスト（`tests/compiler/` のゴールデン、`tests/compiler/errors/` の型エラー、`tests/e2e/` の実行テスト）と、仕様に書かれていない点の扱いは `compiler/README.md` にあります。ゴールデンの期待値は `PPS_BLESS=1 cargo test -p ppsc --test compiler_tests` で書き直せますが、差分を必ず読んで正しいことを確かめてください。
@@ -53,4 +63,4 @@ cmake --build build-fuzz --target fuzz_load
 build-fuzz/tests/fuzz_load -max_total_time=60 tests/fuzz/corpus
 ```
 
-CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust、バインドのサイズ計測（ARM）を回します。
+CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust、バインドのサイズ計測（ARM）、NuttX（sim での selftest と RP2350 向けのビルド）を回します。

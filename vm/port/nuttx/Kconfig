@@ -1,0 +1,65 @@
+#
+# pico-pico-script の VM を NuttX のアプリ（NSH のコマンド pps）としてビルドする。
+# 使い方は vm/port/nuttx/README.md。
+#
+
+config PICO_PICO_SCRIPT
+	tristate "pico-pico-script VM (pps)"
+	default n
+	---help---
+		pico-pico-script のバイトコード（.ppb）を実行する NSH コマンド pps。
+		埋め込んだ e2e テストを走らせる pps selftest もある。
+
+if PICO_PICO_SCRIPT
+
+config PPS_PROGNAME
+	string "Program name"
+	default "pps"
+
+config PPS_PRIORITY
+	int "pps task priority"
+	default 100
+
+config PPS_STACKSIZE
+	int "pps task stack size"
+	default 4096
+	---help---
+		C のスタック。VM 自体の使用量は小さく（再帰しない）、大半は printf などのホスト側。
+
+config PPS_ENABLE_F32
+	bool "Enable f32 instructions"
+	default y
+
+config PPS_TRUSTED_BYTECODE
+	bool "Skip load-time verification (PPS_TRUSTED_BYTECODE)"
+	default n
+
+config PPS_USE_COMPUTED_GOTO
+	bool "Use computed goto for dispatch"
+	default y
+
+config PPS_STACK_CELLS
+	int "Value stack (cells, 4 bytes each)"
+	default 256
+
+config PPS_MAX_FRAMES
+	int "Call frames (8 bytes each)"
+	default 32
+
+config PPS_RAM_SIZE
+	int "Globals + arena (bytes)"
+	default 8192
+
+config PPS_MAX_SLOTS
+	int "Native slots per module (4 bytes each)"
+	default 16
+
+config PPS_VERIFY_BUF_SIZE
+	int "Verifier work buffer (bytes, >= longest function)"
+	default 2048
+
+config PPS_MODULE_MAX
+	int "Largest .ppb loaded from a file (bytes)"
+	default 16384
+
+endif

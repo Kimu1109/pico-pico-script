@@ -1,0 +1,92 @@
+#!/bin/sh
+# NuttX に pps を入れてビルドする（README.md を参照。CI の nuttx ジョブもこれを使う）。
+#
+#   sh vm/port/nuttx/build.sh sim               NuttX の sim（Linux 上で動く NuttX）でビルドし、
+#                                               NSH から pps selftest を走らせて結果を確かめる
+#   sh vm/port/nuttx/build.sh rp2350 [CONFIG]   Raspberry Pi Pico 2（RP2350）向けにビルドする。
+#                                               CONFIG は nsh（UART0、既定）か usbnsh（USB の CDC/ACM）。
+#                                               picotool が PATH にあれば nuttx.uf2 も作る
+#
+# 環境変数：WORK（作業ディレクトリ、既定 build-nuttx）、NUTTX_DIR・APPS_DIR（既にあるソースを使うとき）。
+# 既定では下の NUTTX_REV・APPS_REV を取ってくる（動作を確かめた版）。
+# 必要なもの：git、make、python3、kconfig-frontends（kconfig-tweak）、genromfs、xxd、
+#   rp2350 では arm-none-eabi-gcc。
+set -eu
+
+NUTTX_REV=d389871aea6e55602e6e32355976929600e8dccb
+APPS_REV=ce27b02c5f9067c7eae73cc0fbda032738522962
+
+target=${1:-}
+port=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$port/../../.." && pwd)
+WORK=${WORK:-$root/build-nuttx}
+mkdir -p "$WORK"
+
+fetch() { # fetch DIR URL REV
+    if [ ! -d "$1/.git" ]; then
+        git init -q "$1"
+        git -C "$1" remote add origin "$2"
+    fi
+    if [ "$(git -C "$1" rev-parse HEAD 2>/dev/null || true)" != "$3" ]; then
+        git -C "$1" fetch -q --depth 1 origin "$3"
+        git -C "$1" checkout -q FETCH_HEAD
+    fi
+}
+
+NUTTX_DIR=${NUTTX_DIR:-$WORK/nuttx}
+APPS_DIR=${APPS_DIR:-$WORK/apps}
+fetch "$NUTTX_DIR" https://github.com/apache/nuttx.git "$NUTTX_REV"
+fetch "$APPS_DIR" https://github.com/apache/nuttx-apps.git "$APPS_REV"
+# NuttX は ../apps を apps として探す
+if [ "$(cd "$NUTTX_DIR/.." && pwd)/apps" != "$APPS_DIR" ]; then
+    echo "APPS_DIR must be next to NUTTX_DIR (as ../apps)" >&2
+    exit 2
+fi
+# apps/external にコピーする（make と CMake の両方のビルドで拾われる）。NuttX はオブジェクトを
+# ソースの隣に作るので、シンボリックリンクではリポジトリの中が汚れ、ビルドの間でオブジェクトが混ざる
+ext="$APPS_DIR/external"
+rm -rf "$ext"
+mkdir -p "$ext/vm"
+cp "$port"/Kconfig "$port"/Make.defs "$port"/Makefile "$port"/CMakeLists.txt "$port"/*.c "$port"/*.h "$ext/"
+cp -R "$root/vm/src" "$root/vm/include" "$ext/vm/"
+
+configure() { # configure BOARD:CONFIG
+    cd "$NUTTX_DIR"
+    if [ -f .config ]; then
+        make distclean >/dev/null 2>&1 || true
+    fi
+    ./tools/configure.sh -l "$1" >/dev/null
+    kconfig-tweak --enable PICO_PICO_SCRIPT
+}
+
+case "$target" in
+sim)
+    configure sim:nsh
+    make olddefconfig >/dev/null
+    make -j"$(nproc)" >/dev/null
+    # NSH にコマンドを流し込む（sim は標準入力をコンソールにする）
+    out=$( (sleep 2; printf 'pps info\n'; sleep 1; printf 'pps selftest\n'; sleep 5; printf 'poweroff\n'; sleep 1) |
+        timeout 30 ./nuttx 2>&1 | tr -d '\r' ) || true
+    printf '%s\n' "$out" | sed -n '/pps info/,$p'
+    summary=$(printf '%s\n' "$out" | grep -E '^[0-9]+ passed, [0-9]+ failed' || true)
+    case "$summary" in
+    *" 0 failed"*) echo "OK: $summary" ;;
+    *) echo "selftest failed" >&2; exit 1 ;;
+    esac
+    ;;
+rp2350)
+    configure "raspberrypi-pico-2:${2:-nsh}"
+    if ! command -v picotool >/dev/null 2>&1; then
+        echo "picotool がないので UF2 は作りません（ELF の nuttx だけ）" >&2
+        kconfig-tweak --disable RP23XX_UF2_BINARY
+    fi
+    make olddefconfig >/dev/null
+    make -j"$(nproc)" >/dev/null
+    arm-none-eabi-size nuttx
+    ls -l "$NUTTX_DIR"/nuttx "$NUTTX_DIR"/nuttx.uf2 2>/dev/null || true
+    ;;
+*)
+    echo "usage: $0 sim | rp2350 [nsh|usbnsh]" >&2
+    exit 2
+    ;;
+esac

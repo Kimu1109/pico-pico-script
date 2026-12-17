@@ -68,7 +68,7 @@ pico-pico-script/
 │   │   └── mem.c             # ref の範囲検査・アリーナ
 │   ├── port/
 │   │   ├── posix/            # PC 上のテスト用ホスト（pps_run コマンド）
-│   │   └── nuttx/            # NuttX アプリとしてのポート
+│   │   └── nuttx/            # NuttX アプリとしてのポート（NSH のコマンド pps、README.md）
 │   └── CMakeLists.txt
 ├── Cargo.toml                # Rust の workspace（tools と compiler）
 ├── compiler/                 # PC 側。Rust（Cargo クレート ppsc、§9。詳細は compiler/README.md）
@@ -91,7 +91,7 @@ pico-pico-script/
 │   ├── compiler/             # .pico → 期待する逆アセンブル結果（ゴールデン）
 │   ├── e2e/                  # .pico → コンパイル → posix VM で実行 → 期待出力
 │   └── fuzz/                 # ローダ・検証器のファジング
-└── bench/                    # Lua との比較（サイズ・速度）
+└── bench/                    # VM の大きさの記録（P4）と Lua との比較（P5）
 ```
 
 ## 4. 言語仕様 v0

@@ -1,0 +1,4 @@
+# pico-pico-script（vm/port/nuttx）。apps の直下に apps/external として置く（build.sh がコピーする。README.md）
+ifneq ($(CONFIG_PICO_PICO_SCRIPT),)
+CONFIGURED_APPS += $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
+endif

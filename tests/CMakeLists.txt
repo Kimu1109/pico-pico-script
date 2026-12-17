@@ -87,6 +87,30 @@ if(PPS_BUILD_TOOLS)
     endforeach()
 endif()
 
+# NuttX ポート（vm/port/nuttx、DESIGN.md §8 P4）のホスト側のコードを PC でビルドし、埋め込んだ e2e テストを
+# 走らせる（nuttx/config.h は tests/nuttx の代わりを使う）。実機・NuttX の sim でのビルドは vm/port/nuttx/build.sh
+add_executable(pps_nuttx_host
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_main.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_natives.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_tests.c)
+target_include_directories(pps_nuttx_host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nuttx ${PROJECT_SOURCE_DIR}/vm/port/nuttx)
+target_link_libraries(pps_nuttx_host PRIVATE ppsvm)
+set_target_properties(pps_nuttx_host PROPERTIES C_EXTENSIONS ON) # clock_gettime / open
+add_test(NAME nuttx.host_selftest COMMAND pps_nuttx_host selftest)
+
+if(PPS_BUILD_TOOLS)
+    # 生成して置いてあるファイル（pps_tests.c・pps_natives.[ch]）が、もとの .pico と合っていること
+    file(GLOB PPS_E2E_ALL CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/e2e/*.pico)
+    add_test(NAME nuttx.tests_up_to_date
+             COMMAND ${PPSCTEST} embed --check -o ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_tests.c ${PPS_E2E_ALL})
+    set(PPS_NX ${PROJECT_SOURCE_DIR}/vm/port/nuttx)
+    set(PPS_NX_GEN ${CMAKE_BINARY_DIR}/nuttx-gen)
+    add_test(NAME nuttx.natives_up_to_date
+             COMMAND sh -c "mkdir -p '${PPS_NX_GEN}' && \
+                 '${PPSBIND}' '${PPS_NX}/natives.pico' -o '${PPS_NX_GEN}/pps_natives.c' --header '${PPS_NX_GEN}/pps_natives.h' --table pps_nuttx_natives && \
+                 cmp '${PPS_NX_GEN}/pps_natives.c' '${PPS_NX}/pps_natives.c' && cmp '${PPS_NX_GEN}/pps_natives.h' '${PPS_NX}/pps_natives.h'")
+endif()
+
 # ファジング（DESIGN.md §1 の安全性の確認）。VM を PPS_STEP_LIMIT 付きで別にビルドする。
 # PPS_TRUSTED_BYTECODE では検証を省くので、壊れたモジュールで落ちるのは仕様どおり。対象外にする。
 if(NOT PPS_TRUSTED_BYTECODE)

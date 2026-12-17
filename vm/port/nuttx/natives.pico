@@ -1,0 +1,11 @@
+// NuttX ポートのネイティブ関数（posix の pps_run と同じ名前と型。e2e テストが使う）。
+// pps_natives.c と pps_natives.h は ppsbind で生成する：
+//   cargo run -q -p ppsc --bin ppsbind -- vm/port/nuttx/natives.pico -o vm/port/nuttx/pps_natives.c \
+//       --header vm/port/nuttx/pps_natives.h --table pps_nuttx_natives
+// 実装は pps_main.c。
+// ppsbind-include: "pps_host.h"
+extern fn print_i32(v: i32)          // ppsbind: host_print_i32
+extern fn print_u32(v: u32)          // ppsbind: host_print_u32
+extern fn print_str(s: str)          // ppsbind: host_print_str
+extern fn assert(c: bool)            // ppsbind: host_assert -> pps_status
+extern fn test_add(a: i32, b: i32) -> i32   // ppsbind: host_test_add

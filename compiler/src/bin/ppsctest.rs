@@ -5,6 +5,10 @@
 //!   ppsctest e2e --pps-run PATH --work DIR FILE.pico
 //!                                        コンパイルして pps_run で実行し、`// expect:` 行と標準出力を比べる
 //!
+//!   ppsctest embed [--check] -o OUT.c FILE.pico...
+//!                                        e2e テストをコンパイルし、モジュールと期待出力を C の配列にする
+//!                                        （NuttX ポートのセルフテスト用。--check は OUT.c が最新か確かめる）
+//!
 //! e2e の指示：`// expect: TEXT`（標準出力の1行、順に並べる）、`// trap: NAME`（pps_run がそのトラップで
 //! 止まること）、`// entry: NAME`（呼ぶエクスポート。省略時は main）、`// requires: f32` / `!f32`、
 //! `// with: FILE`（一緒にコンパイルする入力ファイル。同じディレクトリからの相対パス）、
@@ -17,7 +21,7 @@ use std::process::{Command, ExitCode};
 use ppsc::testing::{check_error, check_golden, compile_with, directives};
 
 fn usage() -> ExitCode {
-    eprintln!("usage: ppsctest golden FILE.pico | error FILE.pico | e2e --pps-run PATH --work DIR FILE.pico");
+    eprintln!("usage: ppsctest golden FILE.pico | error FILE.pico | e2e --pps-run PATH --work DIR FILE.pico | embed [--check] -o OUT.c FILE.pico...");
     ExitCode::from(2)
 }
 
@@ -94,6 +98,78 @@ fn e2e(pps_run: &Path, work: &Path, pico: &Path) -> Result<E2e, String> {
     }
 }
 
+/// C の文字列リテラル（ASCII 以外と制御文字は8進のエスケープ）
+fn c_str(s: &str) -> String {
+    let mut o = String::from("\"");
+    for b in s.bytes() {
+        match b {
+            b'"' => o += "\\\"",
+            b'\\' => o += "\\\\",
+            b'\n' => o += "\\n",
+            0x20..=0x7e => o.push(b as char),
+            _ => o += &format!("\\{b:03o}"),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// `ppsctest embed`：e2e テストを NuttX ポート（vm/port/nuttx）のセルフテスト用の C ソースにする。
+/// `// requires: bind` と `// load:` のテストは入れない（そのポートにはテスト用のバインドがない）。
+fn embed(files: &[PathBuf]) -> Result<String, String> {
+    let mut c = String::from(
+        "/* ppsctest embed が tests/e2e/ から生成しました。手で編集しないでください。\n \
+         * 作り直し：cargo run -q -p ppsc --bin ppsctest -- embed -o vm/port/nuttx/pps_tests.c tests/e2e/ の .pico すべて\n \
+         * （ctest の nuttx.tests_up_to_date が、このファイルが最新かを確かめる） */\n\
+         #include \"pps_tests.h\"\n",
+    );
+    let mut entries = Vec::new();
+    let mut files = files.to_vec();
+    files.sort();
+    for f in &files {
+        let src = std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
+        let req = directives(&src, "requires");
+        if req.iter().any(|r| r == "bind") || !directives(&src, "load").is_empty() {
+            continue;
+        }
+        let (_, out) = compile_with(f)?;
+        let bytes = out.module.to_bytes();
+        let name = f.file_stem().unwrap().to_string_lossy().to_string();
+        let id: String = name.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' }).collect();
+        c += &format!("\n/* {name}.pico */\nstatic const union {{ uint32_t align; uint8_t b[{}]; }} m_{id} = {{ .b = {{", bytes.len());
+        for (i, b) in bytes.iter().enumerate() {
+            if i % 16 == 0 {
+                c += "\n   ";
+            }
+            c += &format!(" 0x{b:02x},");
+        }
+        c += "\n} };\n";
+        let mut expect = directives(&src, "expect").join("\n");
+        if !expect.is_empty() {
+            expect.push('\n');
+        }
+        let needs_f32 = req.iter().any(|r| r == "f32") || out.module.flags & ppstools::module::FLAG_F32 != 0;
+        let no_f32 = req.iter().any(|r| r == "!f32");
+        let entry = directives(&src, "entry").pop().unwrap_or_else(|| "main".into());
+        let trap = directives(&src, "trap").pop().map_or("NULL".to_string(), |t| c_str(&t));
+        entries.push(format!(
+            "    {{ {}, m_{id}.b, {}u, {}, {}, {trap}, {}u, {}u }},\n",
+            c_str(&name),
+            bytes.len(),
+            c_str(&entry),
+            c_str(&expect),
+            u8::from(needs_f32),
+            u8::from(no_f32)
+        ));
+    }
+    c += "\nconst struct pps_test pps_tests[] = {\n";
+    for e in &entries {
+        c += e;
+    }
+    c += &format!("}};\nconst unsigned pps_n_tests = {}u;\n", entries.len());
+    Ok(c)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -101,6 +177,34 @@ fn main() -> ExitCode {
             report(check_golden(Path::new(&args[1]), std::env::var_os("PPS_BLESS").is_some()))
         }
         Some("error") if args.len() == 2 => report(check_error(Path::new(&args[1]))),
+        Some("embed") => {
+            let (mut check, mut out, mut files) = (false, None, Vec::new());
+            let mut it = args[1..].iter();
+            while let Some(a) = it.next() {
+                match a.as_str() {
+                    "--check" => check = true,
+                    "-o" => out = it.next().map(PathBuf::from),
+                    f => files.push(PathBuf::from(f)),
+                }
+            }
+            let Some(out) = out else { return usage() };
+            let r = embed(&files).and_then(|text| {
+                if check {
+                    let old = std::fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+                    if old != text {
+                        return Err(format!(
+                            "{} is out of date; run: ppsctest embed -o {} tests/e2e/*.pico",
+                            out.display(),
+                            out.display()
+                        ));
+                    }
+                    Ok(())
+                } else {
+                    std::fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))
+                }
+            });
+            report(r)
+        }
         Some("e2e") => {
             let (mut run, mut work, mut file) = (None, None, None);
             let mut it = args[1..].iter();

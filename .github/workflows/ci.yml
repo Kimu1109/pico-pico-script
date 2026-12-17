@@ -94,3 +94,21 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup target add thumbv8m.main-none-eabi
       - run: sh bind/size/measure.sh
+
+  # NuttX ポート（vm/port/nuttx）：NuttX の sim で pps selftest を走らせ、RP2350 向けにビルドする（実機では走らない）
+  nuttx:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi kconfig-frontends-nox genromfs xxd
+      - name: sim (NSH で pps selftest)
+        run: sh vm/port/nuttx/build.sh sim
+      - name: rp2350 (raspberrypi-pico-2:nsh)
+        run: sh vm/port/nuttx/build.sh rp2350
+      - name: VM の大きさ（bench/README.md）
+        run: sh bench/measure_vm.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuttx-rp2350
+          path: build-nuttx/nuttx/nuttx
