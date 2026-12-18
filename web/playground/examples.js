@@ -57,6 +57,52 @@ export fn main() {
 `,
     },
     {
+        name: '2 進数で LED',
+        leds: true,
+        expect: [
+            '181 = 0b10110101',
+            '182 = 0b10110110',
+        ],
+        src: `// 数を 2 進数で LED に表示します（LED 0 が一番下の桁、LED 7 が一番上の桁）
+// ボタン 0 を押すたびに 1 増え、ボタン 1 で最初の数に戻ります（255 の次は 0）
+const START: u8 = 181              // 181 = 0b10110101
+var value: u8 = START
+var last0: bool
+var last1: bool
+
+fn show(v: u8) {
+    print(v, " = 0b")
+    var bit: u8 = 8
+    while bit > 0 {
+        bit -= 1
+        var b = (v >> bit) & 1     // 上の桁から 1 ビットずつ
+        led_set(bit, b == 1)
+        print(b)
+    }
+    println()
+}
+
+export fn main() {
+    show(value)
+}
+
+export fn tick() {
+    var b0 = button_read(0)
+    var b1 = button_read(1)
+    if b0 && !last0 {              // 押した瞬間だけ
+        value += 1                 // u8 なので 255 + 1 は 0 に戻る
+        show(value)
+    }
+    if b1 && !last1 {
+        value = START
+        show(value)
+    }
+    last0 = b0
+    last1 = b1
+}
+`,
+    },
+    {
         name: '信号機（enum と match）',
         leds: true,
         src: `enum Light: u8 { Red, Green, Yellow }
@@ -160,6 +206,266 @@ fn apply(f: fn(i32, i32) -> i32, x: i32, y: i32) -> i32 {
 export fn main() {
     println(apply(add, 40, 2))
     println(OPS[1](3, 3))
+}
+`,
+    },
+    {
+        name: '円周率を 400 桁（多倍長）',
+        expect: [
+            '3.',
+            '1415926535 8979323846 2643383279 5028841971 6939937510',
+            '5820974944 5923078164 0628620899 8628034825 3421170679',
+            '8214808651 3282306647 0938446095 5058223172 5359408128',
+            '4811174502 8410270193 8521105559 6446229489 5493038196',
+            '4428810975 6659334461 2847564823 3786783165 2712019091',
+            '4564856692 3460348610 4543266482 1339360726 0249141273',
+            '7245870066 0631558817 4881520920 9628292540 9171536436',
+            '7892590360 0113305305 4882046652 1384146951 9415116094',
+        ],
+        src: `// 円周率を 400 桁：マチンの公式 π = 16·atan(1/5) − 4·atan(1/239)
+// atan(1/x) = 1/x − 1/(3x³) + 1/(5x⁵) − …（項が 0 になるまで足す）
+var pi: [u32; N]
+var term: [u32; N]
+var tmp: [u32; N]
+
+// pi += coef · atan(1/x)（minus なら引く）
+fn add_atan(x: u32, coef: u32, minus: bool) {
+    set_int(&mut term, coef)
+    div_small(&mut term, x)            // coef / x
+    var k: u32 = 0
+    var neg = minus
+    while !is_zero(&term) {
+        div_to(&mut tmp, &term, 2 * k + 1)
+        if neg { sub(&mut pi, &tmp) } else { add(&mut pi, &tmp) }
+        div_small(&mut term, x * x)
+        k += 1
+        neg = !neg
+    }
+}
+
+export fn main() {
+    var t0 = millis()
+    set_int(&mut pi, 0)
+    add_atan(5, 16, false)
+    add_atan(239, 4, true)
+    print_number(&pi, 400)
+    println(f"({millis() - t0} ms)")
+}
+
+// ---- 1 万進法の多倍長の固定小数点数（a[0] が整数部、a[1] から小数部を 4 桁ずつ） ----
+const N = 104                      // 整数部 1 + 小数部 103（412 桁。最後の数桁は切り捨ての誤差の余裕）
+const BASE: u32 = 10000
+
+fn set_int(a: &mut [u32], v: u32) {
+    for i in 0..a.len { a[i] = 0 }
+    a[0] = v
+}
+
+// a = a / d（d は小さい数）
+fn div_small(a: &mut [u32], d: u32) {
+    var r: u32 = 0
+    for i in 0..a.len {
+        var x = r * BASE + a[i]
+        a[i] = x / d
+        r = x % d
+    }
+}
+
+// dst = src / d
+fn div_to(dst: &mut [u32], src: &[u32], d: u32) {
+    var r: u32 = 0
+    for i in 0..src.len {
+        var x = r * BASE + src[i]
+        dst[i] = x / d
+        r = x % d
+    }
+}
+
+// a = a + b
+fn add(a: &mut [u32], b: &[u32]) {
+    var carry: u32 = 0
+    var i = a.len - 1
+    while i >= 0 {
+        var x = a[i] + b[i] + carry
+        carry = x / BASE
+        a[i] = x % BASE
+        i -= 1
+    }
+}
+
+// a = a - b（a >= b）
+fn sub(a: &mut [u32], b: &[u32]) {
+    var borrow: u32 = 0
+    var i = a.len - 1
+    while i >= 0 {
+        var y = b[i] + borrow
+        if a[i] >= y {
+            a[i] = a[i] - y
+            borrow = 0
+        } else {
+            a[i] = a[i] + BASE - y
+            borrow = 1
+        }
+        i -= 1
+    }
+}
+
+fn is_zero(a: &[u32]) -> bool {
+    for i in 0..a.len {
+        if a[i] != 0 { return false }
+    }
+    return true
+}
+
+// 小数部を 10 桁ごとに空白、50 桁ごとに改行して書く
+var count: i32
+
+fn put_digit(d: u32) {
+    print(d)
+    count += 1
+    if count % 50 == 0 {
+        println()
+    } else if count % 10 == 0 {
+        print(" ")
+    }
+}
+
+fn print_number(a: &[u32], digits: i32) {
+    println(a[0], ".")
+    count = 0
+    var i = 1
+    while count < digits {
+        var v = a[i]
+        put_digit(v / 1000)
+        put_digit(v / 100 % 10)
+        put_digit(v / 10 % 10)
+        put_digit(v % 10)
+        i += 1
+    }
+}
+`,
+    },
+    {
+        name: 'ネイピア数 e を 400 桁（多倍長）',
+        expect: [
+            '2.',
+            '7182818284 5904523536 0287471352 6624977572 4709369995',
+            '9574966967 6277240766 3035354759 4571382178 5251664274',
+            '2746639193 2003059921 8174135966 2904357290 0334295260',
+            '5956307381 3232862794 3490763233 8298807531 9525101901',
+            '1573834187 9307021540 8914993488 4167509244 7614606680',
+            '8226480016 8477411853 7423454424 3710753907 7744992069',
+            '5517027618 3860626133 1384583000 7520449338 2656029760',
+            '6737113200 7093287091 2744374704 7230696977 2093101416',
+        ],
+        src: `// ネイピア数 e を 400 桁：e = 1/0! + 1/1! + 1/2! + …（項が 0 になるまで足す）
+var e: [u32; N]
+var term: [u32; N]
+
+export fn main() {
+    var t0 = millis()
+    set_int(&mut e, 0)
+    set_int(&mut term, 1)              // 1/0!
+    var k: u32 = 1
+    while !is_zero(&term) {
+        add(&mut e, &term)
+        div_small(&mut term, k)        // 1/k! = 1/(k-1)! ÷ k
+        k += 1
+    }
+    print_number(&e, 400)
+    println(f"({k - 1} 項、{millis() - t0} ms)")
+}
+
+// ---- 1 万進法の多倍長の固定小数点数（a[0] が整数部、a[1] から小数部を 4 桁ずつ） ----
+const N = 104                      // 整数部 1 + 小数部 103（412 桁。最後の数桁は切り捨ての誤差の余裕）
+const BASE: u32 = 10000
+
+fn set_int(a: &mut [u32], v: u32) {
+    for i in 0..a.len { a[i] = 0 }
+    a[0] = v
+}
+
+// a = a / d（d は小さい数）
+fn div_small(a: &mut [u32], d: u32) {
+    var r: u32 = 0
+    for i in 0..a.len {
+        var x = r * BASE + a[i]
+        a[i] = x / d
+        r = x % d
+    }
+}
+
+// dst = src / d
+fn div_to(dst: &mut [u32], src: &[u32], d: u32) {
+    var r: u32 = 0
+    for i in 0..src.len {
+        var x = r * BASE + src[i]
+        dst[i] = x / d
+        r = x % d
+    }
+}
+
+// a = a + b
+fn add(a: &mut [u32], b: &[u32]) {
+    var carry: u32 = 0
+    var i = a.len - 1
+    while i >= 0 {
+        var x = a[i] + b[i] + carry
+        carry = x / BASE
+        a[i] = x % BASE
+        i -= 1
+    }
+}
+
+// a = a - b（a >= b）
+fn sub(a: &mut [u32], b: &[u32]) {
+    var borrow: u32 = 0
+    var i = a.len - 1
+    while i >= 0 {
+        var y = b[i] + borrow
+        if a[i] >= y {
+            a[i] = a[i] - y
+            borrow = 0
+        } else {
+            a[i] = a[i] + BASE - y
+            borrow = 1
+        }
+        i -= 1
+    }
+}
+
+fn is_zero(a: &[u32]) -> bool {
+    for i in 0..a.len {
+        if a[i] != 0 { return false }
+    }
+    return true
+}
+
+// 小数部を 10 桁ごとに空白、50 桁ごとに改行して書く
+var count: i32
+
+fn put_digit(d: u32) {
+    print(d)
+    count += 1
+    if count % 50 == 0 {
+        println()
+    } else if count % 10 == 0 {
+        print(" ")
+    }
+}
+
+fn print_number(a: &[u32], digits: i32) {
+    println(a[0], ".")
+    count = 0
+    var i = 1
+    while count < digits {
+        var v = a[i]
+        put_digit(v / 1000)
+        put_digit(v / 100 % 10)
+        put_digit(v / 10 % 10)
+        put_digit(v % 10)
+        i += 1
+    }
 }
 `,
     },
