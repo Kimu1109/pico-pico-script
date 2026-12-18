@@ -1,4 +1,5 @@
 // P7（DESIGN.md §4.7）：文字リテラル、for、.len、min・max・abs、assert
+// with: ../../std/std.pico
 // expect: 65
 // expect: 10
 // expect: 39
@@ -18,8 +19,6 @@
 // expect: 8
 // expect: 0
 
-extern fn print_i32(v: i32)
-extern fn print_u32(v: u32)
 
 var tbl: [i32; 4]
 var grid: [[u8; 3]; 5]
@@ -42,22 +41,22 @@ fn sum_to(m: i32) -> i32 {
 fn big(a: i32, b: i32) -> i32 { return max(a + 1, b * 2) }
 
 export fn main() {
-    print_i32('A')
-    print_i32('\n')
-    print_i32('\'')
+    println('A')
+    println('\n')
+    println('\'')
     var s = 0
     for i in 0..n { s += i }
-    print_i32(s)
-    print_i32(sum_to(10))
-    print_i32(tbl.len)
+    println(s)
+    println(sum_to(10))
+    println(tbl.len)
     var t = 0
     for i in 0..tbl.len {
         tbl[i] = i * 5
     }
     for i in 0..tbl.len { t += tbl[i] }
-    print_i32(t)
-    print_u32(count_u8())
-    print_i32(grid[0].len)
+    println(t)
+    println(count_u8())
+    println(grid[0].len)
     // break と continue
     var c = 0
     for i in 0..100 {
@@ -65,16 +64,16 @@ export fn main() {
         if i % 3 == 0 { continue }
         c += 1
     }
-    print_i32(c)
-    print_i32(min(-3, 4))
-    print_i32(max(n - 3, 4))
-    print_i32(big(4, 3) + 2)
+    println(c)
+    println(min(-3, 4))
+    println(max(n - 3, 4))
+    println(big(4, 3) + 2)
     var x: i8 = -128
-    print_i32(abs(x) as i32)
-    print_i32(abs(n - 15))
-    print_i32(min(grid.len, 3) * 4)
-    print_i32(max(tbl[1], tbl[2]) - 2)
+    println(abs(x) as i32)
+    println(abs(n - 15))
+    println(min(grid.len, 3) * 4)
+    println(max(tbl[1], tbl[2]) - 2)
     assert(s == 45)
-    for i in 5..2 { print_i32(i) }   // 回らない
-    print_i32(0)
+    for i in 5..2 { println(i) }   // 回らない
+    println(0)
 }

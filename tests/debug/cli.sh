@@ -11,8 +11,8 @@ mkdir -p "$W"
 cd "$SRC"   # .ppd のファイル名を tests/e2e からの相対パスにする
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-"$PPSC" trap_backtrace.pico inc/backtrace_lib.pico -o "$W/a.ppb"
-"$PPSC" trap_backtrace.pico inc/backtrace_lib.pico -o "$W/b.ppb" -g
+"$PPSC" trap_backtrace.pico inc/backtrace_lib.pico ../../std/std.pico -o "$W/a.ppb"
+"$PPSC" trap_backtrace.pico inc/backtrace_lib.pico ../../std/std.pico -o "$W/b.ppb" -g
 cmp "$W/a.ppb" "$W/b.ppb" || fail "-g changed the .ppb"
 [ -f "$W/b.ppd" ] || fail "no b.ppd"
 [ ! -f "$W/a.ppd" ] || rm -f "$W/a.ppd"
@@ -41,7 +41,7 @@ grep -q '^        ; inc/backtrace_lib.pico:5:5  return a\[i\]' "$W/dis.txt" || f
 grep -q '; apply$' "$W/dis.txt" || fail "no function name from .ppd"
 
 # 合わない .ppd：隣のものは警告して使わない、--ppd で渡したものはエラー
-"$PPSC" ../e2e/exprs.pico -o "$W/c.ppb"
+"$PPSC" ../e2e/exprs.pico ../../std/std.pico -o "$W/c.ppb"
 cp "$W/b.ppd" "$W/c.ppd"
 "$PPSDIS" "$W/c.ppb" 2> "$W/warn.txt" > /dev/null
 grep -q 'does not match the module' "$W/warn.txt" || fail "no warning for a stale .ppd"

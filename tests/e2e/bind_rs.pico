@@ -2,6 +2,7 @@
 // 狭い整数型の戻り値の拡張。f32 は bind_f32.pico、エラーを返す関数は bind_trap_rs.pico。
 // requires: bind
 // with: ../bind/rs.pico
+// with: ../../std/std.pico
 // expect: -6
 // expect: 127
 // expect: 0
@@ -17,27 +18,25 @@
 // expect: -42
 // expect: -2
 
-extern fn print_i32(v: i32)
-extern fn print_u32(v: u32)
 
 export fn main() {
     assert(rs_not(false))
     assert(!rs_not(true))
-    print_i32(rs_i8(5) as i32)
-    print_i32(rs_i8(-128) as i32)
-    print_i32(rs_u8(255) as i32)
-    print_i32(rs_u8(7) as i32)
-    print_i32(rs_i16(-32768) as i32)
-    print_i32(rs_i16(100) as i32)
-    print_i32(rs_u16(65535) as i32)
-    print_i32(rs_sub(5, 7))
-    print_u32(rs_inv(0))
-    print_u32(rs_len("banana"))
-    print_u32(rs_len("banana"[1..4]))   // NUL 終端のない部分（"ana"）
-    print_i32(rs_mix(-1, 200, -300, 100000, 0x30000, true, "abc"))
+    println(rs_i8(5) as i32)
+    println(rs_i8(-128) as i32)
+    println(rs_u8(255) as i32)
+    println(rs_u8(7) as i32)
+    println(rs_i16(-32768) as i32)
+    println(rs_i16(100) as i32)
+    println(rs_u16(65535) as i32)
+    println(rs_sub(5, 7))
+    println(rs_inv(0))
+    println(rs_len("banana"))
+    println(rs_len("banana"[1..4]))   // NUL 終端のない部分（"ana"）
+    println(rs_mix(-1, 200, -300, 100000, 0x30000, true, "abc"))
     rs_store(-42)
     rs_check(1)
-    print_i32(rs_load())
+    println(rs_load())
     var x: i8 = rs_i8(0)          // 戻り値 -1 が i8 として拡張されている
-    print_i32(x as i32 * 2)
+    println(x as i32 * 2)
 }

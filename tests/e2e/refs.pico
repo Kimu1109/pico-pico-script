@@ -1,4 +1,5 @@
 // P7（DESIGN.md §4.7）：参照・スライス・export var
+// with: ../../std/std.pico
 // expect: 36
 // expect: 240
 // expect: 240
@@ -17,7 +18,6 @@
 // expect: 3
 // expect: 100
 
-extern fn print_i32(v: i32)
 
 struct P { x: i32, y: i32, vx: i32, vy: i32 }
 struct Row { v: [u8; 4], n: u8 }
@@ -58,39 +58,39 @@ fn row_sum(r: &Row) -> i32 {
 fn first(a: &[i32; 8]) -> i32 { return a[0] + a.len }
 
 export fn main() {
-    print_i32(sum(&buf))                   // &[i32; 8] → &[i32]
-    print_i32(sum16(&SIN))                 // ROM の表
-    print_i32(sum16(gs))
-    print_i32(sum16(&[1, 2, 3]))           // ROM に置く名前のないリテラル
+    println(sum(&buf))                   // &[i32; 8] → &[i32]
+    println(sum16(&SIN))                 // ROM の表
+    println(sum16(gs))
+    println(sum16(&[1, 2, 3]))           // ROM に置く名前のないリテラル
     ps[2].vx = 5
     step(&mut ps[2])
     step(&mut ps[2])
-    print_i32(ps[2].x)
+    println(ps[2].x)
     var q = &mut ps[2]
     q.y = 7
     ps[0] = *q                             // 参照の先を丸ごとコピー
-    print_i32(ps[0].y)
+    println(ps[0].y)
     *q = ps[1]
-    print_i32(ps[2].x)
+    println(ps[2].x)
     pick(1).vy = 3                         // 戻り値の参照（pick は 1 回だけ呼ぶ）
     pick(1).vy += 0
-    print_i32(ps[1].vy + calls - 2)
+    println(ps[1].vy + calls - 2)
     gr.x = 9
-    print_i32(ps[1].x)
+    println(ps[1].x)
     var s: &mut [i32] = &mut buf
     fill(s, 2)
-    print_i32(sum(s))
-    print_i32(s.len)
+    println(sum(s))
+    println(s.len)
     var t: &[i32] = s                      // &mut [T] → &[T]
     t = &buf
-    print_i32(t.len - 3)
+    println(t.len - 3)
     var w = &buf
-    print_i32(w[3])
-    print_i32(row_sum(&rows[0]) - 6)
+    println(w[3])
+    println(row_sum(&rows[0]) - 6)
     var r: &Row = &rows[1]
-    print_i32(row_sum(r) + 10)
+    println(row_sum(r) + 10)
     buf[0] = 1
-    print_i32(first(&buf) - 6)
+    println(first(&buf) - 6)
     samples[1] = SIN[2]
-    print_i32(speed)
+    println(speed)
 }

@@ -1,0 +1,10 @@
+// print・println と f"..."（DESIGN.md §4.8）：隣り合う文字列の定数（定数の整数・bool、改行を含む）は 1 回の
+// write_str にまとめ、bool は条件で "true"・"false" を選ぶ。使う書き出し関数（write_i32）だけがモジュールに入る
+// （write_u32 は write_i32 から呼ばれるので入る）
+// with: ../../std/std.pico
+
+export fn show(x: i32, ok: bool, name: str) {
+    println("x=", x, " n=", 42, " t=", true)
+    print(f"{name}: ok={ok}")
+    println()
+}

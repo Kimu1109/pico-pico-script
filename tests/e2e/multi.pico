@@ -2,6 +2,7 @@
 // 後ろのファイルの関数・グローバルを使え、初期化はファイルの指定順。
 // with: inc/lib.pico
 // with: inc/lib2.pico
+// with: ../../std/std.pico
 // expect: 7
 // expect: 16
 // expect: 17
@@ -10,7 +11,7 @@ const START = 3
 var first: i32 = 7
 
 export fn main() {
-    print_i32(first)
-    print_i32(add(first + START))
+    println(first)
+    println(add(first + START))
     report()
 }

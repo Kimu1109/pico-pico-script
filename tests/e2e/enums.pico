@@ -1,4 +1,5 @@
 // P7（DESIGN.md §4.7）：enum と match
+// with: ../../std/std.pico
 // expect: 0
 // expect: 1
 // expect: 10
@@ -24,7 +25,6 @@
 // expect: 1
 // expect: 0
 
-extern fn print_i32(v: i32)
 extern fn test_add(a: i32, b: i32) -> i32
 
 enum State: u8 { Idle, Run, Stop = 10, Error }
@@ -84,39 +84,39 @@ fn turn(d: Dir) -> Dir {
 }
 
 export fn main() {
-    print_i32(State.Idle as i32)
-    print_i32(cur as i32)
-    print_i32(DEFAULT as i32)
-    print_i32(State.Error as i32)
-    print_i32(Big.Low as i32)
+    println(State.Idle as i32)
+    println(cur as i32)
+    println(DEFAULT as i32)
+    println(State.Error as i32)
+    println(Big.Low as i32)
     r.st = State.Run
     r.dirs[1] = turn(Dir.W)
-    if r.st == State.Run { print_i32(1) }
-    print_i32(code(State.Idle))
-    print_i32(code(State.Run))
-    print_i32(code(DEFAULT))
-    print_i32(code(State.Error))
-    print_i32(code(3 as State))
-    print_i32(classify(-3))
-    print_i32(test_add(classify(5), 5))   // 2 + 5
-    print_i32(dense('c'))
-    print_i32(8 + dense('z'))
-    print_i32(dense('b'))
-    print_i32(dense('e'))
-    print_i32(dense('f'))
-    print_i32(dense('g'))
-    print_i32(turn(r.dirs[1]) as i32)
-    print_i32(classify(1000))
+    if r.st == State.Run { println(1) }
+    println(code(State.Idle))
+    println(code(State.Run))
+    println(code(DEFAULT))
+    println(code(State.Error))
+    println(code(3 as State))
+    println(classify(-3))
+    println(test_add(classify(5), 5))   // 2 + 5
+    println(dense('c'))
+    println(8 + dense('z'))
+    println(dense('b'))
+    println(dense('e'))
+    println(dense('f'))
+    println(dense('g'))
+    println(turn(r.dirs[1]) as i32)
+    println(classify(1000))
     var b = cur != State.Idle
     match b {
-        true => print_i32(20)
-        false => print_i32(21)
+        true => println(20)
+        false => println(21)
     }
     match test_add(1, 0) { }
     var big: Big = Big.Neg
     match big {
-        Big.Neg => print_i32(1)
-        else => print_i32(2)
+        Big.Neg => println(1)
+        else => println(2)
     }
-    print_i32(0)
+    println(0)
 }

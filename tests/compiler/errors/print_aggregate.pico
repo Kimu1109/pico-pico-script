@@ -1,0 +1,7 @@
+// 配列・構造体・関数の値は print できない
+// with: ../../../std/std.pico
+// error: 6:19: cannot print a value of type fn()
+fn g() {}
+fn f() {
+    println("g=", g)
+}

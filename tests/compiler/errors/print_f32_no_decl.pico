@@ -1,0 +1,6 @@
+// f32 の print は std/std_f32.pico の write_f32 が要る
+// with: ../../../std/std.pico
+// error: 5:13: printing this needs 'extern fn write_f32(v: f32)' (pass std/std_f32.pico to the compiler)
+fn f(x: f32) {
+    println(x)
+}

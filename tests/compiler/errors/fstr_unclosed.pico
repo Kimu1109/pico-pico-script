@@ -1,0 +1,5 @@
+// f"..." の { を閉じないまま行が終わる
+// error: 4:17: unclosed '{' in f"..."
+fn f(x: i32) {
+    println(f"a {x
+}

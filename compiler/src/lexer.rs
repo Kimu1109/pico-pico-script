@@ -11,6 +11,8 @@ pub enum Tok {
     Int(u64),
     Float(f32),
     Str(Vec<u8>),
+    /// f"..."（DESIGN.md §4.8）：文字列の部分と、`{ }` の中の式のトークン列
+    FStr(Vec<FPart>),
     Kw(Kw),
     P(&'static str),
     Newline,
@@ -79,7 +81,15 @@ const CONTINUES: &[&str] = &[
     "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "<", ">", "=", ",", ":", ".",
 ];
 
-#[derive(Clone, Debug)]
+/// f"..." の部分
+#[derive(Clone, Debug, PartialEq)]
+pub enum FPart {
+    Lit(Vec<u8>),
+    /// `{ }` の中の式（最後は Newline・Eof）
+    Expr(Vec<Token>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Token {
     pub tok: Tok,
     pub pos: Pos,
@@ -91,11 +101,17 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
 
 /// `file` は位置（`Pos::file`）に入れる入力ファイルの番号
 pub fn lex_file(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
+    lex_at(src, Pos { file, line: 1, col: 1 })
+}
+
+/// 位置 `start` から始まるものとして読む（f"..." の `{ }` の中の式にも使う）
+fn lex_at(src: &str, start: Pos) -> Result<Vec<Token>, Diag> {
+    let file = start.file;
     let chars: Vec<char> = src.chars().collect();
     let mut out: Vec<Token> = Vec::new();
     let mut i = 0;
-    let mut line = 1u32;
-    let mut col = 1u32;
+    let mut line = start.line;
+    let mut col = start.col;
     let mut depth = 0u32; // ( [ の入れ子
 
     // 改行を区切りとして出すかどうか
@@ -157,6 +173,13 @@ pub fn lex_file(src: &str, file: u16) -> Result<Vec<Token>, Diag> {
             if had_newline {
                 push_newline(&mut out, depth, pos);
             }
+            continue;
+        }
+        if c == 'f' && chars.get(i + 1) == Some(&'"') {
+            let start = i;
+            let parts = lex_fstring(&chars, &mut i, pos)?;
+            col += (i - start) as u32;
+            out.push(Token { tok: Tok::FStr(parts), pos });
             continue;
         }
         if c.is_ascii_alphabetic() || c == '_' {
@@ -362,6 +385,65 @@ fn lex_string(chars: &[char], i: &mut usize, pos: Pos) -> Result<Vec<u8>, Diag> 
     }
 }
 
+/// f"..."（DESIGN.md §4.8）。`{式}` で値を埋め込み、`{{`・`}}` で `{`・`}` を書く。
+/// `{ }` の中に文字列リテラルと改行は書けない
+fn lex_fstring(chars: &[char], i: &mut usize, pos: Pos) -> Result<Vec<FPart>, Diag> {
+    let start = *i;
+    *i += 2;
+    let mut parts = Vec::new();
+    let mut lit = Vec::new();
+    loop {
+        let Some(&c) = chars.get(*i) else { return Err(Diag::new(pos, "unterminated string literal")) };
+        let at = Pos { col: pos.col + (*i - start) as u32, ..pos };
+        *i += 1;
+        match c {
+            '"' => break,
+            '\n' => return Err(Diag::new(pos, "unterminated string literal")),
+            '\\' => lit.push(lex_escape(chars, i, pos, "string literal")?),
+            '{' if chars.get(*i) == Some(&'{') => {
+                *i += 1;
+                lit.push(b'{');
+            }
+            '}' if chars.get(*i) == Some(&'}') => {
+                *i += 1;
+                lit.push(b'}');
+            }
+            '}' => return Err(Diag::new(at, "a single '}' in f\"...\" must be written as '}}'")),
+            '{' => {
+                let s = *i;
+                loop {
+                    match chars.get(*i) {
+                        Some('}') => break,
+                        Some('"') => {
+                            return Err(Diag::new(at, "a string literal cannot be written inside '{ }' of f\"...\""))
+                        }
+                        None | Some('\n') => return Err(Diag::new(at, "unclosed '{' in f\"...\"")),
+                        _ => *i += 1,
+                    }
+                }
+                let text: String = chars[s..*i].iter().collect();
+                *i += 1;
+                if text.trim().is_empty() {
+                    return Err(Diag::new(at, "empty '{ }' in f\"...\" (write '{{' for a '{')"));
+                }
+                if !lit.is_empty() {
+                    parts.push(FPart::Lit(std::mem::take(&mut lit)));
+                }
+                let toks = lex_at(&text, Pos { col: at.col + 1, ..pos })?;
+                parts.push(FPart::Expr(toks));
+            }
+            c => {
+                let mut buf = [0u8; 4];
+                lit.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            }
+        }
+    }
+    if !lit.is_empty() {
+        parts.push(FPart::Lit(lit));
+    }
+    Ok(parts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,6 +481,23 @@ mod tests {
         assert!(lex("'é'").is_err());
         assert_eq!(toks("0..n")[..3], [Tok::Int(0), Tok::P(".."), Tok::Ident("n".into())]);
         assert_eq!(toks("1..=9 =>")[..4], [Tok::Int(1), Tok::P("..="), Tok::Int(9), Tok::P("=>")]);
+    }
+
+    #[test]
+    fn fstrings() {
+        let t = toks("f\"a{x}{{b}}{ y + 1 }\"");
+        let Tok::FStr(p) = &t[0] else { panic!("{t:?}") };
+        assert_eq!(p.len(), 4);
+        assert_eq!(p[0], FPart::Lit(b"a".to_vec()));
+        assert_eq!(p[2], FPart::Lit(b"{b}".to_vec()));
+        let FPart::Expr(e) = &p[3] else { panic!() };
+        assert_eq!(e[0].tok, Tok::Ident("y".into()));
+        assert_eq!(e[0].pos.col, 14);
+        assert_eq!(toks("f\"\"")[0], Tok::FStr(vec![]));
+        assert_eq!(toks("f (x)")[0], Tok::Ident("f".into()));
+        for bad in ["f\"{\"", "f\"}\"", "f\"{}\"", "f\"{\"a\"}\"", "f\"{x\n}\""] {
+            assert!(lex(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

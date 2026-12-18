@@ -779,9 +779,16 @@ P12 は次の順で進めます。
 2. コンパイラ：`str` を `&[u8]` に、スライスと `str` のフィールド・要素・戻り値・空の初期値、範囲、`==`、`match`、使われない関数を入れない。
    （済み。3 のうち ROM の文字列の形（本体だけ）と `str` の引数の形（2 セル、`pps_rom_str` をなくす）、3言語のバインドもここで済ませた。VM の Flash は §1 の条件で 4,705 B（−62 B）。標準のネイティブ関数はまだ `print_*` のまま（`print_str` は 2 セルの引数）。テストは `tests/compiler/str_values.pico`・`dce.pico` のゴールデン、範囲と `match` の型エラー 18 件、e2e の `strings.pico`・`trap_range*.pico`、バインドの e2e の `str` の引数）
 3. 出力：ROM の文字列の形と `str` の引数の形（`pps_rom_str` をなくす）、`print`・`println`・`f"..."`、`std/std.pico`（`write_str`・`millis`・`write_i32`・`write_u32`）、各ポート（posix・NuttX・template・ブラウザ）と3言語のバインド。e2e・ベンチ・埋め込みのテストを `println` に移す。
+   （済み。VM は変えていない。`print`・`println` は値ごとの呼び出しの並びで、隣り合う文字列の定数（定数の整数・bool と
+   println の改行を含む）は 1 回の `write_str` にまとめる。`write_u32` は上の桁から 1 桁ずつ `write_str` を呼ぶ（バッファも
+   グローバル変数も使わない）。ポートの標準は `write_str`・`millis` になり、posix は VM テスト用に `print_*` を残した（§8 の下）。
+   プレイグラウンドはいつも `std.pico` と `board.pico` を一緒にコンパイルし、ボードに `write_f32`（`%g` と同じ形）を置いた。
+   NuttX には `write_f32` がないので、`std/std_f32.pico` を使う e2e テストは埋め込まない。テストは e2e の `print.pico`・
+   `print_f32.pico`・書き直した `std.pico`、ゴールデン `tests/compiler/print.pico`、型エラー 15 件（`fstr_*`・`print_*`）、
+   字句解析の単体テスト、VS Code の文法（`f"..."` の `{ }` の中を式として色付けする））
 4. 資料（言語ガイド・移植ガイド・bind/README）、VS Code の文法、言語サーバー、プレイグラウンド、サイズの計測。
 
-テスト用のネイティブ関数として、posix ポートは標準の4つ（`print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`millis() -> u32`。§4.7）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
+テスト用のネイティブ関数として、posix ポートは標準の2つ（`write_str(s: str)`、`millis() -> u32`。§4.8）と f32 の `write_f32(v: f32)`（`%g`）、VM テスト（`tests/vm/*.ppsa`）用の `print_i32(v: i32)`・`print_u32(v: u32)`・`print_str(s: str)`（1 行ずつ出す。P12 で標準から外し、posix のテスト用にだけ残した）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
 
 ## 9. 未決事項
 

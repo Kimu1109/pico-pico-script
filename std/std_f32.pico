@@ -1,0 +1,3 @@
+// f32 のポートが任意で用意する標準のネイティブ関数（DESIGN.md §4.8）。print・println で f32 を書くときに要る。
+// ppsc main.pico std/std.pico std/std_f32.pico -o prog.ppb
+extern fn write_f32(v: f32)      // 改行しない。書式はポートが決める

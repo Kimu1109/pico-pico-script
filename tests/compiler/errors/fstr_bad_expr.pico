@@ -1,0 +1,6 @@
+// f"..." の { } の中の式のエラーは、その場所を指す
+// with: ../../../std/std.pico
+// error: 5:22: unknown name 'y'
+fn f(x: i32) {
+    println(f"x={x} {y}")
+}

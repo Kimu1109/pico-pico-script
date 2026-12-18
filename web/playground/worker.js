@@ -9,9 +9,15 @@ import { loadVM, parsePpd, describeTrap } from './pps.js';
 const TICK_MS = 10;
 const buttons = [false, false];
 let pending = [];
+let partial = ''; // 改行がまだ来ていない行
 let t0 = performance.now();
 
-function flush() {
+// done：最後なので、改行のない行も出す
+function flush(done = false) {
+    if (done && partial) {
+        pending.push(partial);
+        partial = '';
+    }
     if (pending.length) {
         postMessage({ type: 'out', lines: pending });
         pending = [];
@@ -20,8 +26,10 @@ function flush() {
 setInterval(flush, 50);
 
 const board = {
-    print: (s) => {
-        pending.push(s);
+    write: (s) => {
+        const lines = (partial + s).split('\n');
+        partial = lines.pop();
+        pending.push(...lines);
         if (pending.length >= 200) flush();
     },
     millis: () => Math.floor(performance.now() - t0),
@@ -37,7 +45,7 @@ const board = {
 };
 
 function stopped(status, vm, ppd) {
-    flush();
+    flush(true);
     postMessage({ type: 'trap', lines: describeTrap(status, vm.trap(), ppd) });
 }
 
@@ -60,7 +68,7 @@ async function run(ppb, ppdText) {
         if (r !== 'OK') return stopped(r, vm, ppd);
     }
     if (tick < 0) {
-        flush();
+        flush(true);
         postMessage({ type: 'state', state: 'done' });
         return;
     }

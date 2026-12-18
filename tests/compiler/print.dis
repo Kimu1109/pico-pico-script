@@ -1,0 +1,101 @@
+; ppb version=2 flags=0x0000 globals=0 rom=36 code=144
+.native write_str 2 0 0xb9a2    ; #0
+.export show -> func 1
+; rom 0000: 30 31 32 33 34 35 36 37 38 39 78 3d 20 6e 3d 34  0123456789x= n=4
+; rom 0010: 32 20 74 3d 74 72 75 65 0a 66 61 6c 73 65 3a 20  2 t=true.false: 
+; rom 0020: 6f 6b 3d 2d                                      ok=-
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=4 locals=4 max_stack=2 ret=0    ; show (export)
+  0001  PUSH_ROM 10    ; "x="
+  0004  PUSH_I8 2
+  0006  CALLN 0    ; write_str
+  0008  LDL0
+  0009  CALL 3    ; write_i32
+  000c  PUSH_ROM 12    ; " n=42 t=true\n"
+  000f  PUSH_I8 13
+  0011  CALLN 0    ; write_str
+  0013  LDL2
+  0014  LDL3
+  0015  CALLN 0    ; write_str
+  0017  PUSH_ROM 30    ; ": ok="
+  001a  PUSH_I8 5
+  001c  CALLN 0    ; write_str
+  001e  LDL1
+  001f  JNZ_S 0028
+  0021  PUSH_ROM 25    ; "false"
+  0024  PUSH_I8 5
+  0026  JMP_S 002d
+  0028  PUSH_ROM 20    ; "true"
+  002b  PUSH_I8 4
+  002d  CALLN 0    ; write_str
+  002f  PUSH_ROM 24    ; "\n"
+  0032  PUSH_1
+  0033  CALLN 0    ; write_str
+  0035  RET
+
+.func 2 args=1 locals=4 max_stack=3 ret=0    ; write_u32
+  0036  PUSH_1
+  0037  STL 1
+  0039  JMP_S 0041
+  003b  LDL1
+  003c  PUSH_I8 10
+  003e  MUL
+  003f  STL 1
+  0041  LDL0
+  0042  LDL1
+  0043  DIV_U
+  0044  PUSH_I8 10
+  0046  BR_GE_U 003b
+  0048  JMP_S 0074
+  004a  LDL0
+  004b  LDL1
+  004c  DIV_U
+  004d  PUSH_I8 10
+  004f  REM_U
+  0050  STL 2
+  0052  LDL2
+  0053  ADDI8 1
+  0055  STL 3
+  0057  LDL3
+  0058  PUSH_I8 11
+  005a  BCHKV
+  005b  DROP
+  005c  LDL2
+  005d  LDL3
+  005e  ADDI8 1
+  0060  BCHKV
+  0061  DROP
+  0062  PUSH_ROM 0
+  0065  LDL2
+  0066  IDX 1
+  0069  LDL3
+  006a  LDL2
+  006b  SUB
+  006c  CALLN 0    ; write_str
+  006e  LDL1
+  006f  PUSH_I8 10
+  0071  DIV_U
+  0072  STL 1
+  0074  LDL1
+  0075  PUSH_0
+  0076  BR_GT_U 004a
+  0078  RET
+
+.func 3 args=1 locals=1 max_stack=2 ret=0    ; write_i32
+  0079  LDL0
+  007a  PUSH_0
+  007b  BR_GE_S 008b
+  007d  PUSH_ROM 35    ; "-"
+  0080  PUSH_1
+  0081  CALLN 0    ; write_str
+  0083  PUSH_0
+  0084  LDL0
+  0085  SUB
+  0086  CALL 2    ; write_u32
+  0089  JMP_S 008f
+  008b  LDL0
+  008c  CALL 2    ; write_u32
+  008f  RET

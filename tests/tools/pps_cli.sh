@@ -13,16 +13,18 @@ E2E=$SRC/tests/e2e
 cd "$E2E"
 
 # build：// with: で inc/backtrace_lib.pico を足し、-o を省くと入力の隣（ここでは作業ディレクトリへコピーして試す）
-cp trap_backtrace.pico "$W/" && mkdir -p "$W/inc" && cp inc/backtrace_lib.pico "$W/inc/"
-(cd "$W" && "$PPS" build trap_backtrace.pico -g) || fail "pps build"
-[ -f "$W/trap_backtrace.ppb" ] && [ -f "$W/trap_backtrace.ppd" ] || fail "pps build: default output"
-(cd "$W" && "$PPSC" trap_backtrace.pico inc/backtrace_lib.pico -o ref.ppb -g)
-cmp "$W/trap_backtrace.ppb" "$W/ref.ppb" || fail "pps build differs from ppsc"
-cmp "$W/trap_backtrace.ppd" "$W/ref.ppd" || fail "pps build: .ppd differs from ppsc"
+# （// with: ../../std/std.pico も同じ相対パスで見つかるように、$W/std と $W/t/e に置く）
+T=$W/t/e
+mkdir -p "$T/inc" "$W/std" && cp trap_backtrace.pico "$T/" && cp inc/backtrace_lib.pico "$T/inc/" && cp "$SRC/std/std.pico" "$W/std/"
+(cd "$T" && "$PPS" build trap_backtrace.pico -g) || fail "pps build"
+[ -f "$T/trap_backtrace.ppb" ] && [ -f "$T/trap_backtrace.ppd" ] || fail "pps build: default output"
+(cd "$T" && "$PPSC" trap_backtrace.pico inc/backtrace_lib.pico ../../std/std.pico -o "$W/ref.ppb" -g)
+cmp "$T/trap_backtrace.ppb" "$W/ref.ppb" || fail "pps build differs from ppsc"
+cmp "$T/trap_backtrace.ppd" "$W/ref.ppd" || fail "pps build: .ppd differs from ppsc"
 # 入力に同じファイルを書いても2回は足さない
 "$PPS" build trap_backtrace.pico inc/backtrace_lib.pico -o "$W/c.ppb" || fail "duplicate with"
 cmp "$W/c.ppb" "$W/ref.ppb" || fail "duplicate with: differs"
-"$PPS" build std.pico -o "$W/s.ppb" --disasm | grep -q 'print_i32' || fail "--disasm"
+"$PPS" build std.pico -o "$W/s.ppb" --disasm | grep -q 'write_i32' || fail "--disasm"
 
 # 型エラー
 printf 'export fn main() {\n    var x: i32 = true\n}\n' > "$W/bad.pico"
@@ -37,7 +39,7 @@ grep -q 'bad.pico:2:' "$W/err.txt" || fail "check: error position: $(cat "$W/err
 
 # run
 PPS_RUN=$PPS_RUN "$PPS" run std.pico > "$W/out.txt" || fail "run std.pico"
-printf -- '-5\n4000000000\nhello\n1\n' | cmp - "$W/out.txt" || fail "run output: $(cat "$W/out.txt")"
+printf -- '-5\n4000000000\nhello\n0 7 10 4294967295 -2147483648 2147483647\nab-1\ntrue\n' | cmp - "$W/out.txt" || fail "run output: $(cat "$W/out.txt")"
 set +e
 PPS_RUN=$PPS_RUN "$PPS" run trap_backtrace.pico > /dev/null 2> "$W/bt.txt"; rc=$?
 set -e
@@ -47,7 +49,7 @@ grep -q '^  called from main (trap_backtrace.pico:26:9)$' "$W/bt.txt" || fail "r
 PPS_RUN=$PPS_RUN "$PPS" run "$W/s.ppb" | cmp - "$W/out.txt" || fail "run .ppb"
 PPS_RUN=$PPS_RUN "$PPS" run export_var.pico -- --set speed=7 --set gain=-3 --set table=1000 --get speed | tail -1 \
     | grep -q '^speed: 08 00 00 00$' || fail "run -- options"
-printf 'export fn other() {\n    print_i32(42)\n}\n// with: %s\n' "$SRC/std/std.pico" > "$W/exp.pico"
+printf 'export fn other() {\n    println(42)\n}\n// with: %s\n' "$SRC/std/std.pico" > "$W/exp.pico"
 [ "$(PPS_RUN=$PPS_RUN "$PPS" run "$W/exp.pico" --export other)" = 42 ] || fail "run --export"
 # pps_run が見つからない（PATH にもカレントの build/vm にもない）
 set +e
@@ -56,11 +58,11 @@ set -e
 [ "$rc" -eq 2 ] && grep -q 'pps_run not found' "$W/nf.txt" || fail "pps_run not found: rc=$rc $(cat "$W/nf.txt")"
 
 # dis・asm・bind
-"$PPS" dis "$W/trap_backtrace.ppb" | grep -q '; trap_backtrace.pico:26:9' || fail "dis (with .ppd)"
+"$PPS" dis "$T/trap_backtrace.ppb" | grep -q '; trap_backtrace.pico:26:9' || fail "dis (with .ppd)"
 "$PPS" asm "$SRC/tests/vm/calli.ppsa" -o "$W/calli.ppb" || fail "asm"
 "$PPS" dis "$W/calli.ppb" | grep -q 'CALLI' || fail "asm/dis"
 "$PPS" bind "$SRC/std/std.pico" -o "$W/b.c" --table t --header "$W/b.h" || fail "bind"
-grep -q 'print_i32' "$W/b.c" || fail "bind output"
+grep -q 'write_str' "$W/b.c" || fail "bind output"
 
 # 使い方の誤り
 set +e

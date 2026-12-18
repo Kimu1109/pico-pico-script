@@ -28,5 +28,5 @@ python3 -m http.server -d web/dist     # http://localhost:8000/ で開く（file
 | `playground/examples.js` | 例（テストでもコンパイル・実行する） |
 | `test/playground.test.mjs` | Node のテスト |
 
-ボードのネイティブ関数：`print_i32`・`print_u32`・`print_str`・`millis`（標準の4つ）、`led_set(n: u8, on: bool)`（LED 8 個）、
+ボードのネイティブ関数（std/std.pico といつも一緒にコンパイルする）：`write_str`・`millis`（標準の2つ、std.pico）、`write_f32`（f32 の print）、`led_set(n: u8, on: bool)`（LED 8 個）、
 `button_read(n: u8) -> bool`（ボタン 2 個、キーボードの 0・1 でも押せる）、`delay_ms(ms: u32)`。

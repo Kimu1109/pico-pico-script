@@ -1,12 +1,10 @@
-// プレイグラウンドのボード（DESIGN.md §5.2）：ブラウザの中のネイティブ関数。スクリプトはいつもこのファイルと一緒にコンパイルする。
-// ppsbind が host.c から呼ぶグルーコードを作り、中身は JavaScript（web/playground/worker.js）が用意する。
+// プレイグラウンドのボード（DESIGN.md §5.2）：ブラウザの中のネイティブ関数。スクリプトはいつもこのファイルと
+// std/std.pico（標準の write_str・millis と、print が使う関数）と一緒にコンパイルする。
+// ppsbind が std.pico とこのファイルからグルーコードを作り、中身は JavaScript（web/playground/worker.js）が用意する。
 // ppsbind-include: "board.h"
 
-// 標準の 4 つ（std/std.pico と同じ）
-extern fn print_i32(v: i32)          // ppsbind: web_print_i32
-extern fn print_u32(v: u32)          // ppsbind: web_print_u32
-extern fn print_str(s: str)          // ppsbind: web_print_str
-extern fn millis() -> u32            // ppsbind: web_millis
+// f32 の print（std/std_f32.pico と同じ宣言。書式は C の %g と同じ）
+extern fn write_f32(v: f32)          // ppsbind: web_write_f32
 
 // 画面の LED（0〜7）とボタン（0〜1）
 extern fn led_set(n: u8, on: bool)   // ppsbind: web_led_set

@@ -12,7 +12,7 @@ API の定義は [`DESIGN.md`](DESIGN.md) §6、バイトコードは [`spec/byt
 | --- | --- |
 | VM のソース | `vm/src/*.c` と `vm/include/`（C99、OS に依存しない） |
 | バッファ | 値スタック・呼び出しスタック・RAM 領域・ネイティブのスロット・検証の作業領域（§3） |
-| ネイティブ関数 | 少なくとも標準の 4 つ（`print_i32`・`print_u32`・`print_str`・`millis`）。ボードの機能（GPIO など）も（§4） |
+| ネイティブ関数 | 少なくとも標準の 2 つ（`write_str`・`millis`）。f32 のポートは任意で `write_f32`。ボードの機能（GPIO など）も（§4） |
 | モジュールの置き場所 | Flash 上の `.ppb`（コピーせずにそのまま実行できる）か、RAM に読み込んだもの |
 | 呼び出しとエラーの表示 | `pps_load`・`pps_call` を呼び、トラップを表示する（§5・§6） |
 
@@ -63,9 +63,7 @@ arm-none-eabi-gcc -std=c99 -Os -Ivm/include -DPPS_ENABLE_F32 -c vm/src/interp.c 
   ```
   // vm/port/template/natives.pico
   // ppsbind-include: "port.h"
-  extern fn print_i32(v: i32)          // ppsbind: port_print_i32
-  extern fn print_u32(v: u32)          // ppsbind: port_print_u32
-  extern fn print_str(s: str)          // ppsbind: port_print_str
+  extern fn write_str(s: str)          // ppsbind: port_write_str
   extern fn millis() -> u32            // ppsbind: port_millis
   ```
 
@@ -73,15 +71,19 @@ arm-none-eabi-gcc -std=c99 -Os -Ivm/include -DPPS_ENABLE_F32 -c vm/src/interp.c 
   cargo run -q -p ppsc --bin ppsbind -- vm/port/template/natives.pico -o natives_bind.c --header natives_bind.h --table port_natives
   ```
 
-  `port.h` に `void port_print_i32(int32_t v);` などを宣言し、実装を書きます。生成した `port_natives[]` は Flash 上の定数で、
+  `port.h` に `void port_write_str(const char *s, uint32_t len);` などを宣言し、実装を書きます。生成した `port_natives[]` は Flash 上の定数で、
   name_hash の順に並んでいます（`cfg.natives_sorted = 1`）。
 - **C++**：`vm/include/pps_bind.hpp` の `PPS_BIND(関数)` で、ヘッダだけで表を作れます。
 - **Rust**：クレート `pps-native`（`bind/rust/`）の `natives!` マクロで作れます。
 
 決まりごと：
 
-- 標準の 4 つ（`std/std.pico` の宣言）はどのポートでも用意します。出力先（UART・USB・ログ）はポートが決めます。
+- 標準の 2 つ（`std/std.pico` の宣言）はどのポートでも用意します。`write_str(s, len)` は `len` バイトをそのまま
+  書き出します（**改行を足さない**、NUL 終端はない）。出力先（UART・USB・ログ）はポートが決めます。
+  `print`・`println` は `std/std.pico` の `write_i32`・`write_u32`（スクリプトで書いた関数）とこれを呼ぶので、
+  ポートが数値の書式を用意する必要はありません。
   `millis()` は起動からのミリ秒で、u32 でラップしてかまいません。
+- f32 のポートは、任意で `write_f32(v: f32)`（宣言は `std/std_f32.pico`、書式はポートが決める。posix は `%g`）を用意します。
 - ボードの機能は、ポートごとの宣言ファイル（例：`gpio.pico`）にまとめ、スクリプトと一緒にコンパイラに渡します。
 - ネイティブ関数が `PPS_OK` 以外を返すと、スクリプトはそこでトラップします（エラーを伝える手段）。
 - ネイティブ関数の中から `pps_call` を呼んではいけません（再入は `PPS_E_BADMOD`）。

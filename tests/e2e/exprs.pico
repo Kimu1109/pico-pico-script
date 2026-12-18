@@ -1,5 +1,6 @@
 // 式と演算子（DESIGN.md §4.5）：優先順位、単項演算子、符号付き／符号なしの除算・比較・シフト、
 // && と || の短絡評価、評価順（左から右）
+// with: ../../std/std.pico
 // expect: 14
 // expect: 20
 // expect: 32
@@ -27,8 +28,6 @@
 // expect: 12
 // expect: -255
 
-extern fn print_i32(v: i32)
-extern fn print_u32(v: u32)
 
 var calls: i32
 var order: i32
@@ -49,43 +48,43 @@ fn seq(d: i32) -> i32 {
 }
 
 export fn main() {
-    print_i32(2 + 3 * 4)            // * は + より強い
-    print_i32((2 + 3) * 4)
-    print_i32(1 << 2 + 1 - 1 + 3)   // + - は << より強い：1 << 5
-    print_i32(6 & 3 ^ 1 | 0)        // & > ^ > |：((6 & 3) ^ 1) | 0 = 3
-    print_i32(10 | 1 & 3)           // 10 | (1 & 3) = 11
-    print_i32(-5 as i32 * -1 - 2)   // 単項 - と as は * より強い
+    println(2 + 3 * 4)            // * は + より強い
+    println((2 + 3) * 4)
+    println(1 << 2 + 1 - 1 + 3)   // + - は << より強い：1 << 5
+    println(6 & 3 ^ 1 | 0)        // & > ^ > |：((6 & 3) ^ 1) | 0 = 3
+    println(10 | 1 & 3)           // 10 | (1 & 3) = 11
+    println(-5 as i32 * -1 - 2)   // 単項 - と as は * より強い
     var u: u8 = 0xF0
-    print_i32((u >> 4) as i32 + 3 - 1 + 1)
-    print_i32(~(-3))
+    println((u >> 4) as i32 + 3 - 1 + 1)
+    println(~(-3))
     // 除算・剰余は0方向へ切り捨て、剰余の符号は左辺に従う
-    print_i32(-15 / 2 * 1 + 0)
+    println(-15 / 2 * 1 + 0)
     var m = -20
-    print_i32(m / 3)
-    print_i32(-7 % 3)
-    print_i32(7 % -3)
+    println(m / 3)
+    println(-7 % 3)
+    println(7 % -3)
     var w: u32 = 0xFFFF_FFFE
-    print_u32(w / 2)
+    println(w / 2)
     // 比較：符号付きと符号なし
     var sneg: i32 = -1
     var ubig: u32 = 0xFFFF_FFFF
-    print_i32(b2i(sneg < 0))
-    print_i32(b2i(ubig < 0))
-    print_i32(b2i(ubig > 1))
-    print_i32(b2i(3 <= 3 && 4 >= 4 && 1 != 2))
+    println(b2i(sneg < 0))
+    println(b2i(ubig < 0))
+    println(b2i(ubig > 1))
+    println(b2i(3 <= 3 && 4 >= 4 && 1 != 2))
     // ! は bool のみ
-    print_i32(b2i(!(1 == 1)))
+    println(b2i(!(1 == 1)))
     // 短絡評価
     calls = 0
-    print_i32(b2i(tick(true) || tick(false)))   // 右辺は呼ばれない
-    print_i32(b2i(tick(false) && tick(true)))   // 右辺は呼ばれない
-    print_i32(b2i(tick(true) && tick(false)))   // 両方呼ばれる
-    print_i32(calls - 2)
-    print_i32(b2i(true || false && false))      // && は || より強い
-    print_i32(b2i(false) + 2)
+    println(b2i(tick(true) || tick(false)))   // 右辺は呼ばれない
+    println(b2i(tick(false) && tick(true)))   // 右辺は呼ばれない
+    println(b2i(tick(true) && tick(false)))   // 両方呼ばれる
+    println(calls - 2)
+    println(b2i(true || false && false))      // && は || より強い
+    println(b2i(false) + 2)
     // 評価順は左から右
     order = 0
     var r = seq(1) + seq(2)
-    print_i32(order + r - 3)
-    print_i32(-(0xFF))
+    println(order + r - 3)
+    println(-(0xFF))
 }

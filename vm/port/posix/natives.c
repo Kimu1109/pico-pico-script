@@ -1,6 +1,7 @@
 /*
- * natives.c — 標準のネイティブ関数 print_i32 / print_u32 / print_str / millis（DESIGN.md §4.7、std/std.pico）と
- *              テスト用の check / test_add（戻り値のあるネイティブ呼び出しのテスト用）
+ * natives.c — 標準のネイティブ関数 write_str / millis（DESIGN.md §4.8、std/std.pico）、f32 の write_f32
+ *              （std/std_f32.pico）と、テスト用の print_i32 / print_u32 / print_str（VM テストの tests/vm の .ppsa が
+ *              使う。1 行ずつ出す）・check / test_add（戻り値のあるネイティブ呼び出しのテスト用）
  *
  * ポート側なので stdio を使ってよい（VM 本体では禁止）。
  *
@@ -12,6 +13,7 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 #include "natives.h"
@@ -50,6 +52,35 @@ static pps_status n_print_str(pps_vm *vm, const uint32_t *args, uint32_t *ret)
     fputc('\n', stdout);
     return PPS_OK;
 }
+
+static pps_status n_write_str(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    uint32_t len = args[1];
+    const char *s = pps_arg_str(vm, args[0], len); /* NUL 終端はない（DESIGN.md §4.8） */
+    (void)ret;
+    if (s == NULL) {
+        return PPS_E_MEM;
+    }
+    fwrite(s, 1, len, stdout);
+    return PPS_OK;
+}
+
+#ifdef PPS_ENABLE_F32
+/* 書式は %g（有効数字 6 桁）。NaN・無限大は nan・inf・-inf */
+static pps_status n_write_f32(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    float f;
+    (void)vm;
+    (void)ret;
+    memcpy(&f, &args[0], sizeof f);
+    if (f != f) {
+        fputs("nan", stdout);
+    } else {
+        printf("%g", (double)f);
+    }
+    return PPS_OK;
+}
+#endif
 
 /* 単調時計のミリ秒（u32 でラップする） */
 static uint32_t now_ms(void)
@@ -97,6 +128,10 @@ static const struct {
     uint8_t types[3];
     pps_native_fn fn;
 } base[] = {
+    { "write_str", 2, 0, 2, { PPS_T_VOID, PPS_T_SLICE + PPS_T_U8 }, n_write_str },
+#ifdef PPS_ENABLE_F32
+    { "write_f32", 1, 0, 2, { PPS_T_VOID, PPS_T_F32 },           n_write_f32 },
+#endif
     { "print_i32", 1, 0, 2, { PPS_T_VOID, PPS_T_I32 },           n_print_i32 },
     { "print_u32", 1, 0, 2, { PPS_T_VOID, PPS_T_U32 },           n_print_u32 },
     { "print_str", 2, 0, 2, { PPS_T_VOID, PPS_T_SLICE + PPS_T_U8 }, n_print_str },

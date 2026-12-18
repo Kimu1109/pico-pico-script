@@ -1,0 +1,5 @@
+// f"..." は print・println の引数にだけ書ける
+// error: 4:13: f"..." can only be used as an argument of print or println
+fn f(x: i32) {
+    var s = f"x={x}"
+}

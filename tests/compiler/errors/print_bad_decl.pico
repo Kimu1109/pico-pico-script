@@ -1,0 +1,6 @@
+// print が呼ぶ関数の型が決まった形と違う
+// error: 5:5: 'write_str' must be declared as 'extern fn write_str(s: str)' to be used by print
+extern fn write_str(s: &mut [u8])
+fn f() {
+    print("x")
+}

@@ -1,0 +1,5 @@
+// 文字列の定数だけでも write_str が要る
+// error: 4:5: printing this needs 'extern fn write_str(s: str)' (pass std/std.pico to the compiler)
+fn f() {
+    println("hi")
+}

@@ -140,8 +140,8 @@ fn c_str(s: &str) -> String {
 }
 
 /// `ppsctest embed`：e2e テストを NuttX ポート（vm/port/nuttx）のセルフテスト用の C ソースにする。
-/// `// requires: bind`・`// load:`・`// args:` のテストは入れない（そのポートにはテスト用のバインドや pps_run の
-/// オプションがない）。
+/// `// requires: bind`・`// load:`・`// args:` のテストと、std/std_f32.pico を使うテストは入れない（そのポートには
+/// テスト用のバインドや pps_run のオプション、任意の標準の write_f32 がない）。
 fn embed(files: &[PathBuf]) -> Result<String, String> {
     let mut c = String::from(
         "/* ppsctest embed が tests/e2e/ から生成しました。手で編集しないでください。\n \
@@ -155,7 +155,11 @@ fn embed(files: &[PathBuf]) -> Result<String, String> {
     for f in &files {
         let src = std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
         let req = directives(&src, "requires");
-        if req.iter().any(|r| r == "bind") || !directives(&src, "load").is_empty() || !directives(&src, "args").is_empty() {
+        if req.iter().any(|r| r == "bind")
+            || !directives(&src, "load").is_empty()
+            || !directives(&src, "args").is_empty()
+            || directives(&src, "with").iter().any(|w| w.ends_with("std_f32.pico"))
+        {
             continue;
         }
         let (_, out) = compile_with(f)?;

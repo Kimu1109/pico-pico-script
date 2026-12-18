@@ -1,0 +1,5 @@
+// f"..." の空の { }
+// error: 4:17: empty '{ }' in f"..." (write '{{' for a '{')
+fn f(x: i32) {
+    println(f"a {} b")
+}

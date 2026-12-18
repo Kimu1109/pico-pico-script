@@ -161,6 +161,61 @@
           }
         },
         {
+          "name": "string.quoted.double.format.pico",
+          "begin": "\\bf\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.pico",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "name": "constant.character.escape.pico",
+              "match": "\\\\(x[0-9A-Fa-f]{2}|[nrt0\\\\'\"])"
+            },
+            {
+              "name": "invalid.illegal.escape.pico",
+              "match": "\\\\."
+            },
+            {
+              "name": "meta.embedded.expression.pico",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.begin.pico"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.end.pico"
+                }
+              },
+              "contentName": "source.pico",
+              "patterns": [
+                {
+                  "include": "#keywords"
+                },
+                {
+                  "include": "#literals"
+                },
+                {
+                  "include": "#types"
+                },
+                {
+                  "include": "#calls"
+                },
+                {
+                  "include": "#operators"
+                },
+                {
+                  "include": "#identifiers"
+                }
+              ]
+            }
+          ]
+        },
+        {
           "name": "string.quoted.double.pico",
           "begin": "\"",
           "end": "\"",
@@ -188,7 +243,7 @@
     "calls": {
       "patterns": [
         {
-          "match": "\\b(min|max|abs|assert|trap)\\s*(?=\\()",
+          "match": "\\b(min|max|abs|assert|trap|print|println)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "support.function.builtin.pico"

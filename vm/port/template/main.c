@@ -4,7 +4,7 @@
  *   pps_template <module.ppb> [export]
  *
  * 新しいマイコン・RTOS に移植するときは、このファイルを写して、次の 3 か所をボードに合わせる：
- *   1. ネイティブ関数（port_print_* の出力先、port_millis の時計）
+ *   1. ネイティブ関数（port_write_str の出力先、port_millis の時計）
  *   2. モジュールの置き場所（ここではファイルから読む。マイコンでは Flash 上の配列を指せばよい）
  *   3. バッファの大きさ（下の #define。docs/porting.md §3）
  * VM 本体（vm/src）は C99 で、malloc も printf も使わない。stdio はこのポート側だけが使う。
@@ -35,9 +35,7 @@ static uint32_t      g_module[MODULE_MAX / 4u];     /* 4 バイト境界に置�
 static pps_vm        g_vm;
 
 /* ---- 1. ネイティブ関数（natives.pico の宣言に対応） ---- */
-void port_print_i32(int32_t v) { printf("%" PRId32 "\n", v); }
-void port_print_u32(uint32_t v) { printf("%" PRIu32 "\n", v); }
-void port_print_str(const char *s, uint32_t len) { printf("%.*s\n", (int)len, s); }
+void port_write_str(const char *s, uint32_t len) { fwrite(s, 1, len, stdout); }
 uint32_t port_millis(void)
 {
     /* ボードの起動からのミリ秒に置き換える（SysTick など）。ここでは標準 C の clock() で代用する */

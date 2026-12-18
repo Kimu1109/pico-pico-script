@@ -1,6 +1,29 @@
-// 標準のネイティブ関数（DESIGN.md §4.7）。どのポートも用意する。
-// スクリプトと一緒にコンパイラに渡す：ppsc main.pico std/std.pico -o prog.ppb
-extern fn print_i32(v: i32)
-extern fn print_u32(v: u32)
-extern fn print_str(s: str)
+// 標準のライブラリ（DESIGN.md §4.8）。スクリプトと一緒にコンパイラに渡す：ppsc main.pico std/std.pico -o prog.ppb
+// ポートが用意するネイティブ関数は write_str と millis の 2 つ。print・println はここの関数を名前で呼ぶ。
+// 使わない関数はモジュールに入らない。
+extern fn write_str(s: str)      // 改行しない。出力先はポートが決める
 extern fn millis() -> u32        // 起動からのミリ秒（約49日でラップする）
+
+const PPS_DIGITS = "0123456789"
+
+// 10 進で書き出す（上の桁から 1 桁ずつ write_str。バッファは使わない）
+fn write_u32(v: u32) {
+    var d: u32 = 1
+    while v / d >= 10 {
+        d *= 10
+    }
+    while d > 0 {
+        var k = (v / d % 10) as i32
+        write_str(PPS_DIGITS[k..k + 1])
+        d /= 10
+    }
+}
+
+fn write_i32(v: i32) {
+    if v < 0 {
+        write_str("-")
+        write_u32(0 - v as u32)
+    } else {
+        write_u32(v as u32)
+    }
+}

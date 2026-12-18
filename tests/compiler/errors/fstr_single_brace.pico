@@ -1,0 +1,5 @@
+// f"..." の中の } は }} と書く
+// error: 4:17: a single '}' in f"..." must be written as '}}'
+fn f(x: i32) {
+    println(f"a } b")
+}

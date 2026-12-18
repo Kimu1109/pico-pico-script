@@ -1,13 +1,13 @@
 // 範囲の終わりが長さを超えると PPS_E_BOUNDS（符号なしで比べるので、負の値も止まる）
+// with: ../../std/std.pico
 // expect: 1
 // trap: BOUNDS
 
-extern fn print_i32(v: i32)
 
 fn tail(s: str, n: i32) -> str { return s[n..] }
 
 export fn main() {
-    print_i32(tail("ab", 1).len)
-    print_i32(tail("ab", 3).len)
-    print_i32(99)
+    println(tail("ab", 1).len)
+    println(tail("ab", 3).len)
+    println(99)
 }

@@ -1,9 +1,12 @@
-// 標準のネイティブ関数（DESIGN.md §4.7、std/std.pico）。posix と NuttX のポートが実装する
+// 標準のライブラリ（DESIGN.md §4.8、std/std.pico）：write_str・millis（ポートが実装する）と、
+// pico-pico-script で書いた write_i32・write_u32（print・println が呼ぶ）
 // with: ../../std/std.pico
 // expect: -5
 // expect: 4000000000
 // expect: hello
-// expect: 1
+// expect: 0 7 10 4294967295 -2147483648 2147483647
+// expect: ab-1
+// expect: true
 
 fn spin(n: i32) -> i32 {
     var s = 0
@@ -12,16 +15,26 @@ fn spin(n: i32) -> i32 {
 }
 
 export fn main() {
-    print_i32(-5)
-    print_u32(4000000000)
-    print_str("hello")
+    var a = -5
+    var b: u32 = 4000000000
+    println(a)
+    println(b)
+    write_str("hel")
+    write_str("lo\n")
+    // 0・1 桁・桁の繰り上がり・u32 と i32 の端
+    var z: u32 = 0
+    var big: u32 = 0xFFFFFFFF
+    var lo: i32 = -2147483647 - 1
+    var hi: i32 = 2147483647
+    var seven = 7
+    var ten = 10
+    println(z, " ", seven, " ", ten, " ", big, " ", lo, " ", hi)
+    write_str("ab")
+    write_i32(-1)
+    write_str("\n")
     // millis は減らない（ラップしても差は u32 の引き算で求まる）。値そのものは実行ごとに違うので出さない
     var t0 = millis()
     var s = spin(1000)
     var dt = millis() - t0
-    if dt < 60000 && s == 499500 {
-        print_i32(1)
-    } else {
-        print_i32(0)
-    }
+    println(dt < 60000 && s == 499500)
 }

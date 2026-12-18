@@ -1,5 +1,6 @@
 // トラップの位置とバックトレース（spec/debug.md §2）：CALL・CALLI を通って 4 段、2 つのファイルにまたがる
 // with: inc/backtrace_lib.pico
+// with: ../../std/std.pico
 // expect: 1
 // expect: 1
 // trap: BOUNDS
@@ -7,7 +8,6 @@
 // where: called from apply (trap_backtrace.pico:16:5)
 // where: called from step (trap_backtrace.pico:20:5)
 // where: called from main (trap_backtrace.pico:26:9)
-extern fn print_i32(v: i32)
 
 // ---- ここから下の行番号が where に出る ----
 
@@ -23,6 +23,6 @@ fn step(i: i32) -> i32 {
 
 export fn main() {
     for i in 0..3 {
-        print_i32(step(i) - i)
+        println(step(i) - i)
     }
 }

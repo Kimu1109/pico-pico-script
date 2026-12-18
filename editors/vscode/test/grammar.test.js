@@ -76,6 +76,7 @@ async function main() {
         '    var k = min(abs(-3), 4) as u16',
         '    k <<= 2',
         '    gpio_write(25, true)',
+        '    println(f"t={{k}} {LIMIT + 1} ok")',
         '    return 0',
         '}',
     ].join('\n');
@@ -112,6 +113,10 @@ async function main() {
         'as': 'keyword.operator.cast.pico',
         '<<=': 'keyword.operator.assignment.pico',
         'return': 'keyword.control.pico',
+        'println': 'support.function.builtin.pico',
+        'f"': 'string.quoted.double.format.pico',
+        '{{': 'constant.character.escape.pico',
+        't=': 'string.quoted.double.format.pico',
     };
     for (const [text, scope] of Object.entries(want)) {
         assert.strictEqual(scopeOf(t, text), scope, `scope of '${text}'`);
@@ -119,6 +124,8 @@ async function main() {
     assert.strictEqual(scopeOf(t, 'gpio_write', 1), 'entity.name.function.call.pico');
     assert.strictEqual(scopeOf(t, "'"), 'constant.character.pico');
     assert.ok(t.some(([s, sc]) => s === '"' && sc === 'string.quoted.double.pico'));
+    // f"..." の { } の中は式として色付けする
+    assert.ok(t.some(([s, , scopes]) => s === 'LIMIT' && scopes.includes('meta.embedded.expression.pico')));
 
     // 文書と e2e の .pico がすべて色付けでき、invalid（不正なエスケープなど）がない
     const sources = [];
@@ -139,8 +146,9 @@ async function main() {
         text.split('\n').forEach((line, i) => {
             const r = g.tokenizeLine(line, stack);
             stack = r.ruleStack;
-            const last = r.tokens[r.tokens.length - 1];
-            if (last && last.scopes.some((s) => s.startsWith('string.quoted'))) {
+            // 行末の閉じ引用符も文字列のスコープなので、次の行（空の行）に文字列が持ち越されるかで調べる
+            const next = g.tokenizeLine('', stack).tokens[0];
+            if (next && next.scopes.some((s) => s.startsWith('string.quoted'))) {
                 assert.fail(`${name}:${i + 1}: unterminated string`);
             }
         });

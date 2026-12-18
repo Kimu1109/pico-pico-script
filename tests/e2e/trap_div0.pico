@@ -1,9 +1,9 @@
 // 0 除算は PPS_E_DIV0
+// with: ../../std/std.pico
 // trap: DIV0
 
-extern fn print_i32(v: i32)
 
 export fn main() {
     var d: u8 = 0
-    print_i32((10 as u8 / d) as i32)
+    println((10 as u8 / d) as i32)
 }

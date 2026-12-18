@@ -28,9 +28,23 @@ export async function loadCompiler(bytes) {
     };
 }
 
+/** f32 を C の printf("%g") と同じ形にする（有効数字 6 桁、末尾の 0 は消す） */
+export function formatG(x) {
+    if (Number.isNaN(x)) return 'nan';
+    if (!Number.isFinite(x)) return x < 0 ? '-inf' : 'inf';
+    if (x === 0) return Object.is(x, -0) ? '-0' : '0';
+    const [m, e] = x.toExponential(5).split('e');
+    const exp = parseInt(e, 10);
+    const trim = (s) => (s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s);
+    if (exp < -4 || exp >= 6) {
+        return `${trim(m)}e${exp < 0 ? '-' : '+'}${String(Math.abs(exp)).padStart(2, '0')}`;
+    }
+    return trim(x.toFixed(5 - exp));
+}
+
 /**
  * pps_vm.wasm を読む。board はネイティブ関数の中身：
- *   { print(text), millis() -> number, led(n, on), button(n) -> bool, delay(ms) }
+ *   { write(text)（改行しない）, millis() -> number, led(n, on), button(n) -> bool, delay(ms) }
  */
 export async function loadVM(bytes, board) {
     let mem = null;
@@ -38,9 +52,8 @@ export async function loadVM(bytes, board) {
     const str = (p, n) => dec.decode(new Uint8Array(mem.buffer, p, n >>> 0));
     const imports = {
         board: {
-            print_i32: (v) => board.print(String(v | 0)),
-            print_u32: (v) => board.print(String(v >>> 0)),
-            print_str: (p, n) => board.print(str(p, n)),
+            write_str: (p, n) => board.write(str(p, n)),
+            write_f32: (v) => board.write(formatG(v)),
             millis: () => board.millis() >>> 0,
             led_set: (n, on) => board.led(n, !!on),
             button_read: (n) => (board.button(n) ? 1 : 0),

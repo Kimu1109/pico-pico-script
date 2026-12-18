@@ -2,7 +2,7 @@
 
 use crate::ast::*;
 use crate::diag::{err, Diag, Pos, Res};
-use crate::lexer::{Kw, Tok, Token};
+use crate::lexer::{FPart, Kw, Tok, Token};
 
 pub fn parse(toks: Vec<Token>) -> Res<Vec<Decl>> {
     let mut p = Parser { toks, i: 0, depth: 0, no_struct: false };
@@ -33,7 +33,7 @@ fn describe(t: &Tok) -> String {
     match t {
         Tok::Ident(s) => format!("identifier '{s}'"),
         Tok::Int(_) | Tok::Float(_) => "number".into(),
-        Tok::Str(_) => "string literal".into(),
+        Tok::Str(_) | Tok::FStr(_) => "string literal".into(),
         Tok::Kw(k) => format!("'{}'", format!("{k:?}").to_lowercase()),
         Tok::P(p) => format!("'{p}'"),
         Tok::Newline => "end of line".into(),
@@ -693,6 +693,24 @@ impl Parser {
             Tok::Int(v) => ExprKind::Int(v),
             Tok::Float(v) => ExprKind::Float(v),
             Tok::Str(s) => ExprKind::Str(s),
+            Tok::FStr(parts) => {
+                let mut out = Vec::new();
+                for part in parts {
+                    match part {
+                        FPart::Lit(s) => out.push(FPartE::Lit(s)),
+                        FPart::Expr(toks) => {
+                            let mut p = Parser { toks, i: 0, depth: self.depth, no_struct: false };
+                            let e = p.expr()?;
+                            p.skip_newlines();
+                            if p.peek() != &Tok::Eof {
+                                return p.unexpected("'}'");
+                            }
+                            out.push(FPartE::Expr(e));
+                        }
+                    }
+                }
+                ExprKind::FStr(out)
+            }
             Tok::Kw(Kw::True) => ExprKind::Bool(true),
             Tok::Kw(Kw::False) => ExprKind::Bool(false),
             Tok::Ident(s) if self.is_p("{") && !self.no_struct => {

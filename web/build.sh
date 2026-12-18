@@ -16,7 +16,7 @@ cp "$ROOT/target/wasm32-unknown-unknown/release/ppsc_wasm.wasm" "$OUT/ppsc.wasm"
 
 # 2. ボードのネイティブ関数のグルー（ppsbind）
 cargo run --quiet -p ppsc --bin ppsbind --manifest-path "$ROOT/Cargo.toml" -- \
-    "$ROOT/web/vm/board.pico" -o "$GEN/board_bind.c" --header "$GEN/board_bind.h" --table board_natives
+    "$ROOT/std/std.pico" "$ROOT/web/vm/board.pico" -o "$GEN/board_bind.c" --header "$GEN/board_bind.h" --table board_natives
 
 # 3. VM（C → wasm、libc なし）
 RES=$("$CLANG" -print-resource-dir)
@@ -37,7 +37,8 @@ done
 "$CLANG" --target=wasm32 -nostdlib -Wl,--no-entry -Wl,--export-dynamic -Wl,-z,stack-size=1048576 \
     -o "$OUT/pps_vm.wasm" $OBJS "$GEN/libc.o"
 
-# 4. ページ（web/playground）とボードの宣言
+# 4. ページ（web/playground）とボードの宣言、標準のライブラリ
 cp "$ROOT"/web/playground/* "$OUT/"
 cp "$ROOT/web/vm/board.pico" "$OUT/board.pico"
+cp "$ROOT/std/std.pico" "$OUT/std.pico"
 ls -l "$OUT"/*.wasm

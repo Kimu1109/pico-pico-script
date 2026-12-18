@@ -128,15 +128,17 @@ mod tests {
     #[test]
     fn ok_and_error() {
         let board = include_str!("../../vm/board.pico");
+        let std = include_str!("../../../std/std.pico");
         let r = Json::parse(&compile_json(&req(&[
-            ("main.pico", "export fn main() {\n    print_i32(1 + 2)\n}\n"),
+            ("main.pico", "export fn main() {\n    var x = 1\n    println(x + 2)\n}\n"),
+            ("std.pico", std),
             ("board.pico", board),
         ])))
         .unwrap();
         assert_eq!(r.get("ok"), &Json::Bool(true), "{r}");
         assert!(r.get("ppb").as_str().unwrap().starts_with("UFBCMA"), "magic PPB0");
         assert!(r.get("ppd").as_str().unwrap().contains("file 0 main.pico"));
-        assert!(r.get("disasm").as_str().unwrap().contains("print_i32"));
+        assert!(r.get("disasm").as_str().unwrap().contains("write_i32"));
 
         let r = Json::parse(&compile_json(&req(&[("a.pico", "export fn main() {\n    var x: bool = 1\n}\n")]))).unwrap();
         assert_eq!(r.get("ok"), &Json::Bool(false));

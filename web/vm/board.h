@@ -6,10 +6,10 @@
 
 #define PPS_WEB_IMPORT(name) __attribute__((import_module("board"), import_name(name)))
 
-PPS_WEB_IMPORT("print_i32") void web_print_i32(int32_t v);
-PPS_WEB_IMPORT("print_u32") void web_print_u32(uint32_t v);
-PPS_WEB_IMPORT("print_str") void web_print_str(const char *s, uint32_t len);
-PPS_WEB_IMPORT("millis") uint32_t web_millis(void);
+/* std/std.pico の標準の 2 つ（ppsbind の既定でスクリプトと同じ名前の C の関数を呼ぶ） */
+PPS_WEB_IMPORT("write_str") void write_str(const char *s, uint32_t len);
+PPS_WEB_IMPORT("millis") uint32_t millis(void);
+PPS_WEB_IMPORT("write_f32") void web_write_f32(float v);
 PPS_WEB_IMPORT("led_set") void web_led_set(uint8_t n, bool on);
 PPS_WEB_IMPORT("button_read") bool web_button_read(uint8_t n);
 PPS_WEB_IMPORT("delay_ms") void web_delay_ms(uint32_t ms);

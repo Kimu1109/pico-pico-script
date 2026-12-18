@@ -1,5 +1,5 @@
 // app.js — プレイグラウンドのページ（DESIGN.md §5.2）
-// - 入力のたびに wasm のコンパイラでコンパイルし、エラーの行に印を付ける（board.pico といつも一緒に）
+// - 入力のたびに wasm のコンパイラでコンパイルし、エラーの行に印を付ける（std.pico・board.pico といつも一緒に）
 // - 実行は Web Worker（worker.js）。停止は Worker ごと terminate
 // - ソースは localStorage に保存し、「共有」で URL（#code=…）にする
 import { loadCompiler } from './pps.js';
@@ -24,6 +24,7 @@ const ui = {
 
 let compiler = null;
 let boardSrc = '';
+let stdSrc = '';
 let last = null; // 最後のコンパイルの結果
 let worker = null;
 let timer = 0;
@@ -79,6 +80,7 @@ function compileNow() {
     const t = performance.now();
     const r = compiler.compile([
         { name: 'main.pico', src: editor.value },
+        { name: 'std.pico', src: stdSrc },
         { name: 'board.pico', src: boardSrc },
     ]);
     const ms = (performance.now() - t).toFixed(1);
@@ -274,12 +276,14 @@ function initialSource() {
 editor.value = initialSource();
 ui.run.disabled = true;
 try {
-    const [wasm, board] = await Promise.all([
+    const [wasm, board, std] = await Promise.all([
         fetch('ppsc.wasm').then((r) => r.arrayBuffer()),
         fetch('board.pico').then((r) => r.text()),
+        fetch('std.pico').then((r) => r.text()),
     ]);
     boardSrc = board;
-    ui.board.textContent = board;
+    stdSrc = std;
+    ui.board.textContent = `${board}\n// ---- std.pico ----\n${std}`;
     compiler = await loadCompiler(wasm);
     ui.run.disabled = false;
     compileNow();

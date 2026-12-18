@@ -1,0 +1,5 @@
+// print は std/std.pico の関数を名前で呼ぶ。なければ、どの宣言が要るかを示す
+// error: 4:13: printing this needs 'fn write_i32(v: i32)' (pass std/std.pico to the compiler)
+fn f(x: i32) {
+    println(x)
+}

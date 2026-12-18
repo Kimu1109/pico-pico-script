@@ -15,12 +15,12 @@
 ```pico
 // hello.pico
 export fn main() {
-    print_str("hello")
+    println("hello")
     var sum = 0
     for i in 1..=10 {
         sum += i
     }
-    print_i32(sum)        // 55
+    println(sum)        // 55
 }
 ```
 
@@ -33,8 +33,8 @@ pps build hello.pico std/std.pico          # hello.ppb を作る（ppsc hello.pi
 `pps` が一緒にコンパイルします（`ppsc` は読みません）。`pps` の使い方は [`README.md`](../README.md) にあります。
 
 - `export fn` はホストから名前で呼べる関数です（`pps_run` は既定で `main` を呼びます）。
-- `print_str`・`print_i32` は**ネイティブ関数**（ホストの C などで書いた関数）で、`std/std.pico` に宣言があります。
-  どのポートにもある標準のネイティブ関数は `print_i32`・`print_u32`・`print_str`・`millis` の 4 つです。
+- `println` は組み込みの出力です（値を並べて書き、最後に改行。§9）。`std/std.pico` の関数を使うので、一緒に渡します。
+  どのポートにもある標準のネイティブ関数（ホストの C などで書いた関数）は `write_str`・`millis` の 2 つです。
 - 入力ファイルはいくつでも並べられ、1 つのモジュールになります（`import` 文はありません）。
 
 ## 2. 字句
@@ -69,7 +69,7 @@ export fn main() {
     var f = b as f32 / 3.0
     var n = f as i32          // 133（f32 → 整数は飽和、NaN は 0）
     if big {
-        print_i32(n)
+        println(n)
     }
 }
 ```
@@ -171,7 +171,7 @@ export fn sample(i: i32, v: i16) {
     sensors[i].pin = i as u8
     history[0] = sensors[i].last
     sensors[3] = sensors[i]           // 同じ型どうしは丸ごと代入できる
-    print_i32(sensors.len)            // 4
+    println(sensors.len)            // 4
 }
 ```
 
@@ -191,7 +191,7 @@ var zeros: [u8; 8] = [0; 8]
 export fn main() {
     ps[1] = P { x: SIN[2], y: -1 }   // 構造体リテラルはフィールドをすべて書く
     ps[0] = ORIGIN                   // ROM の表を RAM にコピーする
-    print_i32(ps[1].x as i32)        // 100
+    println(ps[1].x as i32)        // 100
 }
 ```
 
@@ -210,7 +210,7 @@ export fn tick() {
         State.Run => st = State.Stop
         State.Stop, State.Error => st = State.Idle
     }
-    print_i32(st as i32)
+    println(st as i32)
 }
 ```
 
@@ -222,9 +222,9 @@ export fn tick() {
 ```pico
 export fn main() {
     var a = -7
-    print_i32(abs(a))                 // 7
-    print_i32(min(a, 3))              // -7
-    print_i32(max(a, 3))              // 3
+    println(abs(a))                 // 7
+    println(min(a, 3))              // -7
+    println(max(a, 3))              // 3
     assert(a < 0)                     // 偽なら TRAP 0 で止まる
     if a > 100 {
         trap(5)                       // TRAP 5（ホストは pps_trap_arg で 5 を読める）
@@ -266,8 +266,8 @@ fn at(i: i32) -> &mut P {
 }
 
 export fn main() {
-    print_i32(sum(&buf) + sum(&TBL))  // &[i32; 8] → &[i32] は自動で変換する
-    print_i32(sum(&[1, 2, 3]))         // 定数のリテラルは ROM に置かれる
+    println(sum(&buf) + sum(&TBL))  // &[i32; 8] → &[i32] は自動で変換する
+    println(sum(&[1, 2, 3]))         // 定数のリテラルは ROM に置かれる
     step(&mut ps[2])
     var q = at(1)
     q.vx = 5
@@ -295,7 +295,7 @@ export fn step(ev: u8) {
     HANDLERS[st % 2](ev)                     // 式の値を呼ぶ
     on_tick(ev)
     if on_tick == idle { on_tick = run }
-    print_i32(apply(add, 21))                // 42
+    println(apply(add, 21))                // 42
 }
 ```
 
@@ -317,10 +317,10 @@ var rx: [u8; 16]
 export fn main() {
     gpio_write(25, true)
     if !i2c_write(0x3C, &[0x00, 0xAF]) {
-        print_str("i2c error")
+        println("i2c error")
     }
     var n = uart_read(&mut rx)
-    print_i32(n)
+    println(n)
 }
 ```
 

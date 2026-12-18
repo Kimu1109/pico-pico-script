@@ -1,4 +1,5 @@
 // 字句（DESIGN.md §4.1）：コメント、整数リテラルの書き方、文字列のエスケープ、改行と ; の規則
+// with: ../../std/std.pico
 // expect: 1000000
 // expect: 127
 // expect: 10
@@ -11,24 +12,22 @@
 // expect: 1
 // expect: 2
 
-extern fn print_i32(v: i32)
-extern fn print_str(s: str)
 
 /* ブロックコメント
    （複数行） */
 export fn main() {
-    print_i32(1_000_000)   // 行末コメント
-    print_i32(0x7F)
-    print_i32(0b1010)
-    print_i32(0b0000_0110)
-    print_i32(/* 式の途中のコメント */ 3)
-    print_str("tab\tquote\" backslash\\ hex-\x41")
+    println(1_000_000)   // 行末コメント
+    println(0x7F)
+    println(0b1010)
+    println(0b0000_0110)
+    println(/* 式の途中のコメント */ 3)
+    println("tab\tquote\" backslash\\ hex-\x41")
     // 二項演算子で終わる行は次の行に続く
     var a = 3 +
         4
-    print_i32(a)
+    println(a)
     // 括弧の中の改行は無視される
-    print_i32(test_sum(
+    println(test_sum(
         2,
         3
     ))
@@ -36,10 +35,10 @@ export fn main() {
     var x = 4
     x = a
     x = -x + 16
-    print_i32(x)
+    println(x)
     // ; でも区切れる
     var p = 1; var q = 2
-    print_i32(p); print_i32(q)
+    println(p); println(q)
 }
 
 fn test_sum(a: i32, b: i32) -> i32 { return a + b }

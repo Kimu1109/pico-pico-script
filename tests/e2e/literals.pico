@@ -1,4 +1,5 @@
 // P7（DESIGN.md §4.7）：配列・構造体のリテラルと、ROM に置く定数の表
+// with: ../../std/std.pico
 // expect: 70
 // expect: -100
 // expect: 4
@@ -20,7 +21,6 @@
 // expect: 1
 // expect: 0
 
-extern fn print_i32(v: i32)
 extern fn test_add(a: i32, b: i32) -> i32
 
 struct P { x: i16, y: i16, on: bool }
@@ -46,37 +46,37 @@ fn tick() -> i32 {
 }
 
 export fn main() {
-    print_i32(SIN[1] as i32)
-    print_i32(SIN[3] as i32)
-    print_i32(SIN.len)
+    println(SIN[1] as i32)
+    println(SIN[3] as i32)
+    println(SIN.len)
     var s = 0
     for i in 0..PTS.len { s += PTS[i].x as i32 * 10 + PTS[i].y as i32 * 100 / 100 }
-    print_i32(s)                           // (10+2)+(30+4)+(50+6)
-    print_i32(PTS[1].x as i32 - 1)
-    print_i32(ps[1].x as i32)
-    print_i32(g[2])
-    print_i32(GRID[1][1] as i32)
-    print_i32(m)
-    print_i32(COLS[0] as i32 + 1)
-    print_i32(big[3] as i32 * 3)
-    print_i32(copy[2] as i32)
+    println(s)                           // (10+2)+(30+4)+(50+6)
+    println(PTS[1].x as i32 - 1)
+    println(ps[1].x as i32)
+    println(g[2])
+    println(GRID[1][1] as i32)
+    println(m)
+    println(COLS[0] as i32 + 1)
+    println(big[3] as i32 * 3)
+    println(copy[2] as i32)
     // 代入
     var k = 1
     ps[k] = P { x: 6, y: 0, on: false }
-    print_i32(ps[1].x as i32)
+    println(ps[1].x as i32)
     g = [4, 5, 6]
-    print_i32(g[0])
+    println(g[0])
     g = [tick() + 9, 0, 0]
-    print_i32(g[0])
-    print_i32(sum0[1])
+    println(g[0])
+    println(sum0[1])
     // [e; N] の e は 1 回だけ評価する
     var c0 = calls
     g = [tick(); 3]
-    print_i32(g[2] + 5)
-    print_i32(calls - c0 + 1)
+    println(g[2] + 5)
+    println(calls - c0 + 1)
     ps = [P { x: 1, y: 1, on: true }, P { x: 2, y: 2, on: ps[0].on }]
-    if ps[1].on { print_i32(1) }
+    if ps[1].on { println(1) }
     var z = 0
     for i in 0..ZERO.len { z += ZERO[i] }
-    print_i32(z)
+    println(z)
 }

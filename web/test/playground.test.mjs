@@ -17,13 +17,26 @@ const { EXAMPLES } = await import(path.join(dist, 'examples.js'));
 
 const compiler = await loadCompiler(fs.readFileSync(path.join(dist, 'ppsc.wasm')));
 const boardSrc = fs.readFileSync(path.join(dist, 'board.pico'), 'utf8');
+const stdSrc = fs.readFileSync(path.join(dist, 'std.pico'), 'utf8');
 const vmBytes = fs.readFileSync(path.join(dist, 'pps_vm.wasm'));
-const BOARD_NATIVES = new Set([...boardSrc.matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
+// ページはいつも std.pico と board.pico を一緒にコンパイルする
+const LIBS = [{ name: 'std.pico', src: stdSrc }, { name: 'board.pico', src: boardSrc }];
+const BOARD_NATIVES = new Set([...(stdSrc + boardSrc).matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
 
 // ボード：出力を集め、LED を覚え、ボタンは buttons の値
 function makeBoard() {
-    const b = { out: [], leds: Array(8).fill(false), buttons: [false, false], t0: performance.now() };
-    b.print = (s) => b.out.push(s);
+    const b = { text: '', leds: Array(8).fill(false), buttons: [false, false], t0: performance.now() };
+    b.write = (s) => {
+        b.text += s;
+    };
+    // 出力の行（最後の改行の後ろが空なら数えない）
+    Object.defineProperty(b, 'out', {
+        get() {
+            const l = b.text.split('\n');
+            if (l[l.length - 1] === '') l.pop();
+            return l;
+        },
+    });
     b.millis = () => Math.floor(performance.now() - b.t0);
     b.led = (n, on) => {
         if (n < 8) b.leds[n] = on;
@@ -47,15 +60,16 @@ const e2eDir = path.join(root, 'tests', 'e2e');
 let e2eRun = 0;
 for (const name of fs.readdirSync(e2eDir).filter((f) => f.endsWith('.pico')).sort()) {
     const src = fs.readFileSync(path.join(e2eDir, name), 'utf8');
-    if (['requires', 'args', 'load'].some((k) => directives(src, k).length)) continue;
-    // // with: の std/std.pico はボードに置き換える（ボードは std の 4 つを含む）
+    const reqs = directives(src, 'requires').filter((r) => r !== 'f32'); // ページの VM は f32 あり
+    if (reqs.length || ['args', 'load'].some((k) => directives(src, k).length)) continue;
+    // // with: の std/std.pico はページの std.pico と board.pico に置き換える（std_f32.pico の write_f32 はボードにある）
     const files = [{ name, src }];
     let usesStd = false;
     for (const w of directives(src, 'with')) {
         if (w.endsWith('std/std.pico')) usesStd = true;
-        else files.push({ name: w, src: fs.readFileSync(path.join(e2eDir, w), 'utf8') });
+        else if (!w.endsWith('std/std_f32.pico')) files.push({ name: w, src: fs.readFileSync(path.join(e2eDir, w), 'utf8') });
     }
-    if (usesStd) files.push({ name: 'board.pico', src: boardSrc });
+    if (usesStd) files.push(...LIBS);
     const externs = files.flatMap((f) => [...f.src.matchAll(/^\s*extern fn (\w+)/gm)].map((m) => m[1]));
     if (externs.some((e) => !BOARD_NATIVES.has(e))) continue;
 
@@ -98,7 +112,7 @@ function picoBlocks(md) {
 const guide = picoBlocks(fs.readFileSync(path.join(root, 'docs', 'language.md'), 'utf8'));
 let guideRun = 0;
 for (const [i, src] of guide.entries()) {
-    const r = compiler.compile([{ name: 'example.pico', src }, { name: 'board.pico', src: boardSrc }]);
+    const r = compiler.compile([{ name: 'example.pico', src }, ...LIBS]);
     assert.ok(r.ok, `docs/language.md example ${i + 1}: ${JSON.stringify(r.error)}`);
     const externs = [...src.matchAll(/^\s*extern fn (\w+)/gm)].map((m) => m[1]);
     if (externs.some((e) => !BOARD_NATIVES.has(e))) continue; // ボードにないネイティブの例（gpio_write など）
@@ -115,7 +129,7 @@ checked += guideRun;
 
 // ---- ページの例 ----
 for (const ex of EXAMPLES) {
-    const r = compiler.compile([{ name: 'main.pico', src: ex.src }, { name: 'board.pico', src: boardSrc }]);
+    const r = compiler.compile([{ name: 'main.pico', src: ex.src }, ...LIBS]);
     assert.ok(r.ok, `example '${ex.name}': ${JSON.stringify(r.error)}`);
     const board = makeBoard();
     const vm = await loadVM(vmBytes, board);
@@ -136,14 +150,14 @@ for (const ex of EXAMPLES) {
 
 // ---- コンパイルエラーの位置とトラップの表示 ----
 {
-    const r = compiler.compile([{ name: 'main.pico', src: 'export fn main() {\n    led_set(9, 1)\n}\n' }, { name: 'board.pico', src: boardSrc }]);
+    const r = compiler.compile([{ name: 'main.pico', src: 'export fn main() {\n    led_set(9, 1)\n}\n' }, ...LIBS]);
     assert.equal(r.ok, false);
     assert.equal(r.error.file, 'main.pico');
     assert.equal(r.error.line, 2);
     assert.match(r.error.message, /mismatched types|expected bool/);
     const t = compiler.compile([
-        { name: 'main.pico', src: 'var a: [u8; 2]\n\nfn f(i: u8) -> u8 {\n    return a[i]\n}\n\nexport fn main() {\n    print_i32(f(3) as i32)\n}\n' },
-        { name: 'board.pico', src: boardSrc },
+        { name: 'main.pico', src: 'var a: [u8; 2]\n\nfn f(i: u8) -> u8 {\n    return a[i]\n}\n\nexport fn main() {\n    println(f(3))\n}\n' },
+        ...LIBS,
     ]);
     assert.ok(t.ok);
     const board = makeBoard();

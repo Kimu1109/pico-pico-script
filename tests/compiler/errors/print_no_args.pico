@@ -1,0 +1,5 @@
+// print には引数が要る（空の行は println()）
+// error: 4:5: 'print' takes at least 1 argument (use 'println()' for an empty line)
+fn f() {
+    print()
+}

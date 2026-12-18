@@ -1,15 +1,15 @@
 // 配列の添字の検査（BCHK）：範囲外は PPS_E_BOUNDS で止まる
+// with: ../../std/std.pico
 // expect: 1
 // trap: BOUNDS
 
-extern fn print_i32(v: i32)
 var a: [i32; 4]
 
 export fn main() {
     var i = 3
     a[i] = 1
-    print_i32(a[i])
+    println(a[i])
     i += 1
     a[i] = 2
-    print_i32(99)
+    println(99)
 }

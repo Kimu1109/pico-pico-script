@@ -102,8 +102,8 @@ if(PPS_BUILD_TOOLS)
     add_test(NAME port.template
              COMMAND sh -c "mkdir -p '${PPS_TPL_GEN}' && \
                  '${PPS_CARGO_DIR}/debug/ppsc' '${CMAKE_CURRENT_SOURCE_DIR}/e2e/std.pico' '${PROJECT_SOURCE_DIR}/std/std.pico' -o '${PPS_TPL_GEN}/std.ppb' && \
-                 '$<TARGET_FILE:pps_template>' '${PPS_TPL_GEN}/std.ppb' | tr '\\n' ' ' | grep -qx -- '-5 4000000000 hello 1 ' && \
-                 '${PPS_CARGO_DIR}/debug/ppsc' '${CMAKE_CURRENT_SOURCE_DIR}/e2e/trap_backtrace.pico' '${CMAKE_CURRENT_SOURCE_DIR}/e2e/inc/backtrace_lib.pico' -o '${PPS_TPL_GEN}/bt.ppb' && \
+                 '$<TARGET_FILE:pps_template>' '${PPS_TPL_GEN}/std.ppb' | tr '\\n' ' ' | grep -qx -- '-5 4000000000 hello 0 7 10 4294967295 -2147483648 2147483647 ab-1 true ' && \
+                 '${PPS_CARGO_DIR}/debug/ppsc' '${CMAKE_CURRENT_SOURCE_DIR}/e2e/trap_backtrace.pico' '${CMAKE_CURRENT_SOURCE_DIR}/e2e/inc/backtrace_lib.pico' '${PROJECT_SOURCE_DIR}/std/std.pico' -o '${PPS_TPL_GEN}/bt.ppb' && \
                  ! '$<TARGET_FILE:pps_template>' '${PPS_TPL_GEN}/bt.ppb' > '${PPS_TPL_GEN}/bt.txt' && \
                  grep -q '^trap: BOUNDS at pc=' '${PPS_TPL_GEN}/bt.txt' && test $(grep -c '^  called from pc=' '${PPS_TPL_GEN}/bt.txt') -eq 3")
 

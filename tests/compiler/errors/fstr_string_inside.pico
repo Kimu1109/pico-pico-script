@@ -1,0 +1,5 @@
+// f"..." の { } の中に文字列リテラルは書けない
+// error: 4:17: a string literal cannot be written inside '{ }' of f"..."
+fn f(x: i32) {
+    println(f"a {"b"}")
+}

@@ -1,0 +1,6 @@
+// f"..." を式の中に入れることはできない（print の引数そのものだけ）
+// with: ../../../std/std.pico
+// error: 5:14: f"..." can only be used as an argument of print or println
+fn f(x: i32) {
+    println((f"x={x}"))
+}

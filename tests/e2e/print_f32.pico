@@ -1,0 +1,13 @@
+// requires: f32
+// print の f32（DESIGN.md §4.8）：write_f32（std/std_f32.pico、posix では %g）
+// with: ../../std/std.pico
+// with: ../../std/std_f32.pico
+// expect: 2.5 -0.125 1e+10 nan
+// expect: v=0.333333
+
+export fn main() {
+    var x: f32 = 2.5
+    var zero: f32 = 0.0
+    println(x, " ", -0.125, " ", 1.0e10, " ", zero / zero)
+    println(f"v={1.0 / 3.0}")
+}

@@ -71,24 +71,9 @@ static void out(const char *s, size_t n)
 
 /* ---- ネイティブ関数（natives.pico） ---- */
 
-void host_print_i32(int32_t v)
-{
-    char buf[16];
-    int n = snprintf(buf, sizeof(buf), "%" PRId32 "\n", v);
-    out(buf, (size_t)n);
-}
-
-void host_print_u32(uint32_t v)
-{
-    char buf[16];
-    int n = snprintf(buf, sizeof(buf), "%" PRIu32 "\n", v);
-    out(buf, (size_t)n);
-}
-
-void host_print_str(const char *s, uint32_t len)
+void host_write_str(const char *s, uint32_t len)
 {
     out(s, len);
-    out("\n", 1);
 }
 
 uint32_t host_millis(void)

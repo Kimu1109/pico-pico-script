@@ -1,0 +1,60 @@
+// print・println と f"..."（DESIGN.md §4.8）：型ごとの書き出し、定数の畳み込み、隣り合う文字列の連結、
+// 空の行、改行なしの print、{{ }}、式の埋め込み
+// with: ../../std/std.pico
+// expect: hello
+// expect: 
+// expect: a=-7 b=250 c=-3 d=65535 e=true f=false
+// expect: x=-7, x+1=-6, {x} name=pico len=4
+// expect: 1-2true4000000000
+// expect: Red=0 Neg=-1 Big=200
+// expect: [ell] mut=hi
+// expect: item: Start id=3 / Exit
+// expect: no newline, then this
+// expect: -2147483648 2147483647 0 4294967295
+// expect: ok
+
+const NAME = "pico"
+enum Color { Red, Green }
+enum Sign: i8 { Neg = -1, Pos = 1 }
+enum Wide: u8 { Big = 200 }
+struct Item { name: str, id: u8 }
+const MENU: [str; 2] = ["Start", "Exit"]
+var buf: [u8; 2] = ['h', 'i']
+var it: Item
+
+fn pick(i: i32) -> str {
+    return MENU[i]
+}
+
+export fn main() {
+    println("hello")
+    println()
+    var a = -7
+    var b: u8 = 250
+    var c: i8 = -3
+    var d: u16 = 65535
+    var e = a < 0
+    println("a=", a, " b=", b, " c=", c, " d=", d, " e=", e, " f=", !e)
+    println(f"x={a}, x+1={a + 1}, {{x}} name={NAME} len={NAME.len}")
+    println(1, -2, true, 4000000000)
+    var r = Color.Red
+    var n = Sign.Neg
+    var w = Wide.Big
+    println(f"Red={r as i32} Neg={n} Big={w}")
+    var s: str = "hello"
+    var m: &mut [u8] = &mut buf
+    println("[", s[1..4], "] mut=", m)
+    it.name = pick(0)
+    it.id = 3
+    println(f"item: {it.name} id={it.id} / {pick(1)}")
+    print("no newline")
+    print(", then ")
+    println("this", "")
+    var lo: i32 = -2147483647 - 1
+    var hi: i32 = 2147483647
+    var z: u32 = 0
+    println(lo, " ", hi, " ", z, " ", z - 1)
+    if s == "hello" {
+        println(f"ok")
+    }
+}

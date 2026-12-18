@@ -1,0 +1,6 @@
+// println は値を返さない
+// with: ../../../std/std.pico
+// error: 5:13: function 'println' does not return a value
+fn f() {
+    var x = println("a")
+}

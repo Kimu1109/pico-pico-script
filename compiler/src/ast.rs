@@ -92,6 +92,8 @@ pub enum ExprKind {
     Float(f32),
     Bool(bool),
     Str(Vec<u8>),
+    /// f"..."（print・println の引数だけ。DESIGN.md §4.8）
+    FStr(Vec<FPartE>),
     Ident(String),
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
@@ -114,6 +116,13 @@ pub enum ExprKind {
     ArrayRep(Box<Expr>, Box<Expr>),
     /// NAME { f: e, ... }
     StructLit(String, Vec<(String, Pos, Expr)>),
+}
+
+/// f"..." の部分
+#[derive(Clone, Debug)]
+pub enum FPartE {
+    Lit(Vec<u8>),
+    Expr(Expr),
 }
 
 #[derive(Clone, Debug)]

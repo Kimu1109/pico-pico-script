@@ -1,0 +1,3 @@
+// 定数式に print は書けない
+// error: 3:11: 'println' is not allowed in constant expressions
+const C = println("a")

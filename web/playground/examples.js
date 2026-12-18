@@ -1,4 +1,4 @@
-// プレイグラウンドの例（DESIGN.md §5.2）。どれも board.pico と一緒にコンパイルする（web/test/playground.test.mjs が確かめる）。
+// プレイグラウンドの例（DESIGN.md §5.2）。どれも std.pico・board.pico と一緒にコンパイルする（web/test/playground.test.mjs が確かめる）。
 // expect：出力の先頭、leds：LED が点くこと、trap：止まるときの状態
 export const EXAMPLES = [
     {
@@ -6,12 +6,12 @@ export const EXAMPLES = [
         expect: ['hello, pico', '55'],
         src: `// export fn main をはじめに 1 回呼びます
 export fn main() {
-    print_str("hello, pico")
+    println("hello, pico")
     var sum = 0
     for i in 1..=10 {
         sum += i
     }
-    print_i32(sum)
+    println(sum)
 }
 `,
     },
@@ -45,7 +45,7 @@ export fn tick() {
         led_set(pos, false)
         pos = (pos + 1) % 8
         led_set(pos, true)
-        print_str("move")
+        println("move")
     }
     last = b
     led_set(7, button_read(1))
@@ -105,7 +105,7 @@ export fn main() {
         }
     }
     led_set(0, true)
-    print_str("done")
+    println("done")
 }
 `,
     },
@@ -132,8 +132,8 @@ fn total(xs: &[i32]) -> i32 {
 }
 
 export fn main() {
-    print_i32(balls.len)
-    print_i32(total(&[10, 20, 12]))
+    println(balls.len)
+    println(total(&[10, 20, 12]))
 }
 
 export fn tick() {
@@ -158,8 +158,8 @@ fn apply(f: fn(i32, i32) -> i32, x: i32, y: i32) -> i32 {
 }
 
 export fn main() {
-    print_i32(apply(add, 40, 2))
-    print_i32(OPS[1](3, 3))
+    println(apply(add, 40, 2))
+    println(OPS[1](3, 3))
 }
 `,
     },
@@ -175,7 +175,7 @@ fn get(i: i32) -> i32 {
 }
 
 fn show(i: i32) {
-    print_i32(get(i))
+    println(get(i))
 }
 
 export fn main() {

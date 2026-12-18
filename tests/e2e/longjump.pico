@@ -1,8 +1,8 @@
 // rel16 のジャンプ（ループ本体が rel8 で届かない大きさ）が正しく動くこと
+// with: ../../std/std.pico
 // expect: 2340
 // expect: 0
 
-extern fn print_i32(v: i32)
 var g: i32
 
 export fn main() {
@@ -50,7 +50,7 @@ export fn main() {
         g = g + 39
         i += 1
     }
-    print_i32(g)
+    println(g)
     if i > 0 { g = 0 }
-    print_i32(g)
+    println(g)
 }

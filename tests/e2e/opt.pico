@@ -1,6 +1,7 @@
 // コンパイラの最適化（DESIGN.md §4.6・§8 P6）の正しさ：条件のジャンプへの変換（短絡評価と評価順）、
 // 末尾に条件を置いたループ（break・continue・入れ子）、配列の要素の番地の再利用（添字の書き換え・
 // 分岐の合流・ループ・スコープを抜けた隠れローカルの番号の再利用）
+// with: ../../std/std.pico
 // expect: 1
 // expect: 2
 // expect: 10
@@ -22,14 +23,13 @@
 // expect: -3
 // expect: 3
 
-extern fn print_i32(v: i32)
 
 struct P { x: i32, y: i32 }
 var ps: [P; 8]
 var hits: i32
 
 fn t(v: bool, tag: i32) -> bool {
-    print_i32(tag)
+    println(tag)
     return v
 }
 
@@ -41,18 +41,18 @@ fn count() -> bool {
 export fn main() {
     // 短絡評価と評価順：1、2 を印字して else、10
     if t(true, 1) && t(false, 2) || false {
-        print_i32(99)
+        println(99)
     } else {
-        print_i32(10)
+        println(10)
     }
     // ! と || ：3 を印字して then（20）、t(false, 4) は呼ばない
     if !t(false, 3) || t(false, 4) {
-        print_i32(20)
+        println(20)
     }
     // 値としての && ||（変数に入れる）
     var a = 1
     var b = a == 1 && !(a != 1)
-    if b { print_i32(21) }
+    if b { println(21) }
 
     // 添字を書き換えたら別の要素を読む
     var i = 1
@@ -60,28 +60,28 @@ export fn main() {
     i = 2
     ps[i].x = 7
     i = 1
-    print_i32(ps[i].x)          // 5
+    println(ps[i].x)          // 5
     i += 1
-    print_i32(ps[i].x)          // 7
+    println(ps[i].x)          // 7
     // 片方の分岐だけで添字を書き換えたあとの合流
     i = 3
     ps[i].y = 0
     if a == 2 { i = 4 }
-    print_i32(ps[i].y)          // 0（ps[3]）
+    println(ps[i].y)          // 0（ps[3]）
     ps[i].y = 100
     if a == 1 { i = 4 } else { i = 3 }
     ps[i].y = 4
     i = 3
-    print_i32(ps[i].y)          // 100
+    println(ps[i].y)          // 100
     i = 4
-    print_i32(ps[i].y)          // 4
+    println(ps[i].y)          // 4
     // 添字そのものが要素の値で書き換わる
     ps[0].x = 6
     i = 0
     i = ps[i].x
-    print_i32(i)                // 6
+    println(i)                // 6
     ps[i].x = 9
-    print_i32(ps[6].x)          // 9
+    println(ps[6].x)          // 9
 
     // ループ：continue・break・入れ子、ループの中の要素
     var sum = 0
@@ -92,7 +92,7 @@ export fn main() {
         if k > 9 { break }
         sum += k - 1
     }
-    print_i32(sum)              // 0 + 1 + (3 + 4 + ... + 8) = 34
+    println(sum)              // 0 + 1 + (3 + 4 + ... + 8) = 34
     var n = 0
     var r = 0
     while r < 3 {
@@ -104,7 +104,7 @@ export fn main() {
         }
         r += 1
     }
-    print_i32(n)                // 12
+    println(n)                // 12
     // スコープを抜けた隠れローカルの番号を、初期化しないローカルが使う（0 で始まること）
     {
         var j = 5
@@ -114,14 +114,14 @@ export fn main() {
     {
         var z: i32
         var w: i32
-        print_i32(z + w)        // 0
+        println(z + w)        // 0
     }
-    print_i32(ps[5].y)          // 30
+    println(ps[5].y)          // 30
     // 条件に関数呼び出しのあるループ（count は 3 回目で false）
     while count() {}
-    print_i32(hits - 2)         // 1
+    println(hits - 2)         // 1
     // 負の数と比較の向き
     var m = -3
-    if m < 0 && !(m >= 0) { print_i32(m) }
-    if m != 0 { print_i32(0 - m) }
+    if m < 0 && !(m >= 0) { println(m) }
+    if m != 0 { println(0 - m) }
 }
