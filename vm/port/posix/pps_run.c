@@ -2,7 +2,7 @@
  * pps_run — PC 上で .ppb を実行するテスト用ホスト
  *
  *   pps_run [options] <module.ppb> [export]     export を省略すると "main" を呼ぶ
- *     --ram N          RAM 領域を N バイトにする（既定 64KB、最大も 64KB）
+ *     --ram N          RAM 領域を N バイトにする（既定 64KB、最大 1MB）
  *     --verify-buf N   検証用の作業領域を N バイトにする（既定 64KB、最大も 64KB）
  *     --set NAME=V     ロードの後（__init の後）、呼ぶ前に export var NAME の先頭 4 バイトに V（i32・u32）を書く
  *     --get NAME       呼んだ後に export var NAME のバイトを 16 進で表示する（"NAME: 01 02 ..."）
@@ -24,12 +24,13 @@
 #define STACK_CELLS  1024u
 #define MAX_FRAMES   64u
 #define RAM_SIZE     (64u * 1024u)
+#define RAM_MAX      (1024u * 1024u)
 #define MAX_SLOTS    256u
 #define VERIFY_BUF   (64u * 1024u)
 
 static uint32_t     stack[STACK_CELLS];
 static uint8_t      frames[MAX_FRAMES * PPS_FRAME_SIZE];
-static uint32_t     ram[RAM_SIZE / 4u]; /* 4 バイト境界（Rust のバインドの整列したスライス） */
+static uint32_t     ram[RAM_MAX / 4u]; /* 4 バイト境界（Rust のバインドの整列したスライス） */
 static pps_native_fn slots[MAX_SLOTS];
 static uint8_t      verify_buf[VERIFY_BUF];
 static pps_vm        vm;
@@ -136,7 +137,7 @@ static int set_global(pps_vm *v, const char *arg)
     const char *eq = strchr(arg, '=');
     long long x;
     char *end;
-    uint16_t gsize = 0;
+    uint32_t gsize = 0;
     int32_t off;
     uint8_t *p;
     uint32_t u;
@@ -167,7 +168,7 @@ static int set_global(pps_vm *v, const char *arg)
 /* --get NAME：呼び出しの後に export var のバイトを 16 進で表示する（"NAME: 01 02 ..."） */
 static int get_global(pps_vm *v, const char *name)
 {
-    uint16_t gsize = 0, k;
+    uint32_t gsize = 0, k;
     int32_t off = pps_find_global(v, name, &gsize);
     const uint8_t *p = pps_global_ptr(v, off, gsize);
     if (off < 0 || p == NULL) {
@@ -217,7 +218,7 @@ int main(int argc, char **argv)
     for (; i + 1 < argc && argv[i][0] == '-' && argv[i][1] == '-'; i += 2) {
         int ok;
         if (strcmp(argv[i], "--ram") == 0) {
-            ok = parse_size(argv[i + 1], RAM_SIZE, &ram_size);
+            ok = parse_size(argv[i + 1], RAM_MAX, &ram_size);
         } else if (strcmp(argv[i], "--verify-buf") == 0) {
             ok = parse_size(argv[i + 1], VERIFY_BUF, &verify_size);
         } else if (strcmp(argv[i], "--set") == 0 && n_sets < MAX_GVARS) {

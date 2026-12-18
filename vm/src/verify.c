@@ -117,6 +117,8 @@ static int operand_ok(const pps_vm *vm, const uint8_t *f, const uint8_t *p)
         return (uint32_t)pps_rd16(p + 1) * 4u + 4u <= vm->globals_size;
     case PPS_OP_GADDR:
         return pps_rd16(p + 1) < vm->globals_size;
+    case PPS_OP_LADDR:
+        return pps_rd16(p + 1) < pps_func_frame(f);
     case PPS_OP_CALL:
         return pps_rd16(p + 1) < vm->n_funcs;
     case PPS_OP_CALLN:

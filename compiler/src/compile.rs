@@ -689,7 +689,7 @@ impl<'a> Compiler<'a> {
         }
 
         // 7. モジュール
-        let mut m = Module { globals_size: self.globals_size as u16, ..Default::default() };
+        let mut m = Module { globals_size: self.globals_size, ..Default::default() };
         let mut used_f32 = false;
         let mut func_names = vec!["__init".to_string()];
         let mut export_names = Vec::new();
@@ -704,7 +704,7 @@ impl<'a> Compiler<'a> {
                 }
             };
             let off = m.code.len() as u32;
-            m.funcs.push(Func { code_off: off, n_args, n_locals: n_locals[k], max_stack: 0, n_ret });
+            m.funcs.push(Func { code_off: off, n_args, n_locals: n_locals[k], max_stack: 0, n_ret, frame_size: 0 });
             m.code.extend_from_slice(code);
             lines.extend(ls.iter().map(|&(pc, pos)| (off + pc, pos)));
         }
@@ -744,10 +744,7 @@ impl<'a> Compiler<'a> {
                 GLoc::Cell(c) => (c as u32 * 4, 4),
                 GLoc::Mem(o) => (o, self.size_of(&t)),
             };
-            if size > 0xFFFF {
-                return err(d.pos, "an export var must be at most 65535 bytes");
-            }
-            m.gexports.push(GExport { name_hash: fnv1a(&d.name), off: off as u16, size: size as u16 });
+            m.gexports.push(GExport { name_hash: fnv1a(&d.name), off, size });
             gexport_names.push(d.name.clone());
         }
         let mut gh: Vec<u32> = m.gexports.iter().map(|g| g.name_hash).collect();

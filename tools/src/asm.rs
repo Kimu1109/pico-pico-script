@@ -154,6 +154,7 @@ struct FuncSrc {
     n_locals: u8,
     n_ret: u8,
     max_stack: Option<u8>,
+    frame_size: u16,
     items: Vec<(usize, Item)>,
     line: usize,
 }
@@ -169,10 +170,10 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
     let mut flags: Option<u16> = None;
     let mut version: Option<u16> = None;
     let mut gexports: Vec<GExport> = Vec::new();
-    let mut globals_size: u16 = 0;
+    let mut globals_size: u32 = 0;
     let mut natives: Vec<(String, Native)> = Vec::new();
     let mut rom: Vec<u8> = Vec::new();
-    let mut rom_labels: HashMap<String, u16> = HashMap::new();
+    let mut rom_labels: HashMap<String, u32> = HashMap::new();
     let mut funcs: Vec<FuncSrc> = Vec::new();
     let mut exports: Vec<(String, String, usize)> = Vec::new();
 
@@ -213,13 +214,13 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
             ".gexport" => {
                 nargs(3)?;
                 let name = word(&args[0], ln)?.to_string();
-                let off = int_in(&args[1], ln, 0, 0xFFFF, ".gexport off")? as u16;
-                let size = int_in(&args[2], ln, 0, 0xFFFF, ".gexport size")? as u16;
+                let off = int_in(&args[1], ln, 0, 0xFFFF_FFFF, ".gexport off")? as u32;
+                let size = int_in(&args[2], ln, 0, 0xFFFF_FFFF, ".gexport size")? as u32;
                 gexports.push(GExport { name_hash: fnv1a(&name), off, size });
             }
             ".globals" => {
                 nargs(1)?;
-                globals_size = int_in(&args[0], ln, 0, 0xFFFF, ".globals")? as u16;
+                globals_size = int_in(&args[0], ln, 0, 0xFFFF_FFFF, ".globals")? as u32;
             }
             ".native" => {
                 if args.len() != 3 && args.len() != 4 {
@@ -237,12 +238,12 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                 };
                 natives.push((name.clone(), Native { name_hash: fnv1a(&name), n_args, n_ret, sig }));
             }
-            ".str" | ".bytes" => {
+            ".str" | ".bytes" | ".zeros" => {
                 if args.is_empty() {
                     return err(ln, format!("{head} needs a label"));
                 }
                 let label = word(&args[0], ln)?.to_string();
-                let off = u16::try_from(rom.len()).map_err(|_| AsmError { line: ln, msg: "ROM too large".into() })?;
+                let off = u32::try_from(rom.len()).map_err(|_| AsmError { line: ln, msg: "ROM too large".into() })?;
                 if rom_labels.insert(label.clone(), off).is_some() {
                     return err(ln, format!("ROM label `{label}` defined twice"));
                 }
@@ -251,6 +252,10 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                     let Tok::Str(s) = &args[1] else { return err(ln, ".str needs a string literal") };
                     // 本体のバイト列だけ（長さと NUL は置かない。DESIGN.md §4.8）
                     rom.extend_from_slice(s);
+                } else if head == ".zeros" {
+                    nargs(2)?;
+                    let n = int_in(&args[1], ln, 0, 0x7FFF_FFFF, ".zeros")? as usize;
+                    rom.resize(rom.len() + n, 0);
                 } else {
                     for a in &args[1..] {
                         rom.push(int_in(a, ln, -128, 255, ".bytes")? as u8);
@@ -277,6 +282,7 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                     n_locals: int_in(&args[2], ln, 0, 255, "n_locals")? as u8,
                     n_ret: int_in(&args[3], ln, 0, 255, "n_ret")? as u8,
                     max_stack: None,
+                    frame_size: 0,
                     items: Vec::new(),
                     line: ln,
                 });
@@ -288,6 +294,12 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                 let name = word(&args[0], ln)?.to_string();
                 let func = if args.len() == 2 { word(&args[1], ln)?.to_string() } else { name.clone() };
                 exports.push((name, func, ln));
+            }
+            ".frame" => {
+                nargs(1)?;
+                let v = int_in(&args[0], ln, 0, 0xFFFF, ".frame")? as u16;
+                let Some(f) = funcs.last_mut() else { return err(ln, ".frame outside of a function") };
+                f.frame_size = v;
             }
             ".max_stack" => {
                 nargs(1)?;
@@ -324,6 +336,7 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                 n_locals: 0,
                 n_ret: 0,
                 max_stack: None,
+                frame_size: 0,
                 items: vec![(0, Item::Instr { info: opcodes::by_code(op::RET).unwrap(), args: vec![] })],
                 line: 0,
             },
@@ -483,13 +496,14 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
             n_locals: f.n_locals,
             max_stack: 0,
             n_ret: f.n_ret,
+            frame_size: f.frame_size,
         });
     }
 
     while !rom.len().is_multiple_of(4) {
         rom.push(0);
     }
-    if rom.len() > 0xFFFF {
+    if rom.len() > 0x7FFF_FFFF {
         return err(0, "ROM too large");
     }
 

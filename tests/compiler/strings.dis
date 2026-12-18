@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0000 globals=0 rom=8 code=27
+; ppb version=3 flags=0x0000 globals=0 rom=8 code=27
 .native print_str 2 0 0xb9a2    ; #0
 .export main -> func 1
 ; rom 0000: 68 65 6c 6c 6f 6f 64 64                          helloodd

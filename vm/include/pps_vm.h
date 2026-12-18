@@ -37,7 +37,7 @@ typedef struct {
 typedef struct {
     uint32_t     *stack;        uint16_t stack_cells;     /* 値スタック */
     uint8_t      *frames;       uint16_t max_frames;      /* 呼び出しスタック（PPS_FRAME_SIZE × max_frames バイト） */
-    uint8_t      *ram;          uint32_t ram_size;        /* グローバル＋アリーナ */
+    uint8_t      *ram;          uint32_t ram_size;        /* グローバル＋アリーナ＋フレーム領域 */
     const pps_native_def *natives; uint16_t n_natives;     /* ホストが提供する関数 */
     pps_native_fn *native_slots; uint16_t max_slots;       /* モジュール内番号→関数の対応表（RAM） */
     uint8_t      *verify_buf;   uint32_t verify_buf_size; /* 検証用の作業領域（TRUSTED なら NULL 可） */
@@ -69,8 +69,8 @@ struct pps_vm {
     uint16_t       n_exports;
     uint16_t       n_gexports;   /* グローバルのエクスポート表（エクスポート表の直後）の数 */
     uint16_t       n_mod_natives;
-    uint16_t       globals_size;
-    uint16_t       rom_size;
+    uint32_t       globals_size;
+    uint32_t       rom_size;
 
     /* 実行状態 */
     uint16_t       sp;           /* 値スタックの使用セル数 */
@@ -119,10 +119,10 @@ const uint8_t *pps_mem_ro(const pps_vm *vm, uint32_t ref, uint32_t len);
 uint8_t       *pps_mem_rw(pps_vm *vm, uint32_t ref, uint32_t len);
 
 /* export var を名前で引く。見つからなければ -1、見つかれば RAM 領域内の位置。size が NULL でなければ *size にバイト数 */
-int32_t        pps_find_global(const pps_vm *vm, const char *name, uint16_t *size);
+int32_t        pps_find_global(const pps_vm *vm, const char *name, uint32_t *size);
 
 /* RAM 領域内の位置 → ポインタ（範囲外なら NULL）。pps_call の実行中は、ネイティブ関数の中からだけ触ってよい */
-uint8_t       *pps_global_ptr(pps_vm *vm, int32_t off, uint16_t size);
+uint8_t       *pps_global_ptr(pps_vm *vm, int32_t off, uint32_t size);
 
 /* FNV-1a 32bit（offset basis 2166136261、prime 16777619） */
 uint32_t    pps_fnv1a(const char *s);

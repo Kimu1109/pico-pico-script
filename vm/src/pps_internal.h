@@ -6,8 +6,11 @@
 
 #include "pps_vm.h"
 
-#define PPS_HEADER_SIZE 24u
-#define PPS_ENTRY_SIZE  8u
+#define PPS_HEADER_SIZE 32u
+#define PPS_ENTRY_SIZE  8u   /* ネイティブ表・エクスポート表の 1 エントリ */
+#define PPS_GEXP_SIZE   12u  /* グローバルのエクスポート表の 1 エントリ */
+#define PPS_FUNC_SIZE   12u  /* 関数表の 1 エントリ */
+#define PPS_VERSION     3u
 #define PPS_FLAG_F32    0x0001u
 
 /* リトルエンディアンの読み書き（非整列アクセスをしないようバイト単位で組み立てる） */
@@ -43,7 +46,7 @@ static inline uint32_t pps_align4(uint32_t v)
 
 /*
  * ref + off から size バイトを読める位置。範囲外なら NULL（spec §2 の ref の範囲検査）。
- * off は 16bit 以下なので、ref（bit31 を除くと 31bit）に足してもあふれない。
+ * off は 8bit 以下なので、ref（bit31 を除くと 31bit）に足してもあふれない。
  */
 static inline const uint8_t *pps_mem_r(const pps_vm *vm, uint32_t ref, uint32_t off, uint32_t size)
 {
@@ -79,7 +82,13 @@ static inline uint8_t *pps_mem_w(const pps_vm *vm, uint32_t ref, uint32_t off, u
 /* 関数表のエントリ */
 static inline const uint8_t *pps_func_entry(const pps_vm *vm, uint32_t idx)
 {
-    return vm->funcs + idx * PPS_ENTRY_SIZE;
+    return vm->funcs + idx * PPS_FUNC_SIZE;
+}
+
+/* 関数表のエントリの frame_size（フレーム領域のバイト数。spec §2） */
+static inline uint32_t pps_func_frame(const uint8_t *f)
+{
+    return pps_rd16(f + 8);
 }
 
 #ifndef PPS_TRUSTED_BYTECODE

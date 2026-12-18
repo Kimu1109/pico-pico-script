@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0000 globals=0 rom=0 code=121
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=121
 .export prec -> func 1
 .export unary -> func 2
 .export cmp_s -> func 3

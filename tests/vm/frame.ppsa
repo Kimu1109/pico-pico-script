@@ -1,0 +1,169 @@
+; フレーム領域（spec/bytecode.md §2）と LADDR：RAM 領域の末尾から、関数に入るたびに frame_size だけ下げて 0 で埋め、
+; RET で戻す。再帰でも呼び出しごとに別の領域。足りなければ PPS_E_STACK、アリーナとぶつかる ALLOC は PPS_E_OOM
+.native print_i32 1 0
+.globals 8
+
+; rec(n)：自分のフレームの値（入るときは 0）を出し、n を書き、n > 0 なら rec(n-1) を呼んでから、もう一度出す
+.func rec 1 1 0
+.frame 8
+la:
+    LADDR 4
+    LD32 0
+    CALLN print_i32
+    LADDR 4
+    LDL0
+    ST32 0
+    LDL0
+    JZ_S done
+    LDL0
+    ADDI8 -1
+    CALL rec
+done:
+    LADDR 4
+    LD32 0
+    CALLN print_i32
+    RET
+
+.func main 0 0 0 export
+    PUSH_I8 2
+    CALL rec
+    PUSH_1
+    CALL rec
+    RET
+
+; LADDR の値：mtop + off（RAM 領域 1024 バイト、frame_size 16 なら 1024 - 16 + 4）
+.func addr 0 0 0 export
+.frame 16
+    LADDR 4
+    CALLN print_i32
+    CALL addr2
+    LADDR 0
+    CALLN print_i32
+    RET
+
+; addr から呼ぶと、addr のフレームのさらに手前（1008 - 8）
+.func addr2 0 0 0
+.frame 8
+    LADDR 0
+    CALLN print_i32
+    RET
+
+; dirty が書いた場所を、次に入る clean は 0 で埋め直して使う
+.func dirty 0 0 0
+.frame 8
+    LADDR 0
+    PUSH_I8 0x55
+    ST32 0
+    RET
+
+.func clean 0 0 0
+.frame 8
+    LADDR 0
+    LD32 0
+    CALLN print_i32
+    RET
+
+.func reuse 0 0 0 export
+    CALL dirty
+    CALL clean
+    RET
+
+; 深い再帰：RAM 64 バイト、グローバル 8 バイト、1 回 32 バイト。2 回目の CALL で 64 - 32 - 32 < 8 になる
+.func deep 0 0 0
+.frame 32
+dcall:
+    CALL deep
+    RET
+
+.func overflow 0 0 0 export
+ocall:
+    CALL deep
+    RET
+
+; pps_call の入口の関数のフレームが RAM 領域に入らない
+.func big 0 0 0 export
+.frame 100
+    RET
+
+; フレーム（40 バイト）の手前までしかアリーナから確保できない：mtop = 64 - 40 = 24、arena_top = 8
+.func arena 0 0 0 export
+.frame 40
+    ALLOC 16
+    CALLN print_i32
+aoom:
+    ALLOC 4
+    DROP
+    RET
+
+; 先にアリーナを確保すると、フレームの領域が足りない（64 - 48 < 20）
+.func needs20 0 0 0
+.frame 20
+    RET
+
+.func arena2 0 0 0 export
+    ALLOC 40
+    CALLN print_i32
+a2call:
+    CALL needs20
+    RET
+
+; entry: main
+; expect: 0
+; expect: 0
+; expect: 0
+; expect: 0
+; expect: 1
+; expect: 2
+; expect: 0
+; expect: 0
+; expect: 0
+; expect: 1
+
+; entry: addr
+; vm-args: --ram 1024
+; expect: 1012
+; expect: 1000
+; expect: 1008
+
+; entry: reuse
+; expect: 0
+
+; entry: overflow
+; vm-args: --ram 64
+; trap: STACK
+; trap-at: dcall
+; backtrace: ocall
+
+; entry: big
+; vm-args: --ram 64
+; trap: STACK
+
+; 108 - 100 = 8（グローバルの直後）までなら入る
+; entry: big
+; vm-args: --ram 108
+
+; entry: arena
+; vm-args: --ram 64
+; expect: 8
+; trap: OOM
+; trap-at: aoom
+
+; entry: arena2
+; vm-args: --ram 64
+; expect: 8
+; trap: STACK
+; trap-at: a2call
+
+; 検証：LADDR の off は frame_size より小さい（rec は関数 1、frame_size は関数表の +8）
+; entry: main
+; patch: funcs+12+8 4
+; load: BADMOD
+
+; entry: main
+; patch: funcs+12+8 0
+; load: BADMOD
+
+; 関数表の reserved（+10）は 0
+; entry: main
+; patch: funcs+12+10 1
+; load: BADMOD

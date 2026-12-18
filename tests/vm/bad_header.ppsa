@@ -1,6 +1,6 @@
 ; 検証 手順1：magic・version・flags・各サイズ・セクションの終端（どれも BADMOD）
-; ヘッダ：0 magic, 4 version, 6 flags, 8 n_funcs, 10 n_natives, 12 n_exports,
-;         14 globals_size, 16 rom_size, 18 n_gexports, 20 code_size
+; ヘッダ（32 バイト）：0 magic, 4 version, 6 flags, 8 n_funcs, 10 n_natives, 12 n_exports,
+;         14 n_gexports, 16 globals_size, 20 rom_size, 24 code_size, 28 reserved
 .native print_i32 1 0
 .globals 8
 .bytes s 1 0 0x78 0
@@ -21,21 +21,21 @@
 ; patch: hdr+3 0x31
 ; load: BADMOD
 
-; version は 2 だけ（v0・v1 は受け付けない）
+; version は 3 だけ（v0〜v2 は受け付けない）
 ; entry: main
 ; patch: hdr+4 0
 ; load: BADMOD
 
 ; entry: main
-; patch: hdr+4 1
+; patch: hdr+4 2
 ; load: BADMOD
 
 ; entry: main
-; patch: hdr+4 3
+; patch: hdr+4 4
 ; load: BADMOD
 
 ; entry: main
-; patch: hdr+18 0xFF 0xFF
+; patch: hdr+14 0xFF 0xFF
 ; load: BADMOD
 
 ; entry: main
@@ -54,12 +54,33 @@
 ; patch: hdr+10 1 1
 ; load: BADMOD
 
+; globals_size・rom_size は 4 の倍数
 ; entry: main
-; patch: hdr+14 6 0
+; patch: hdr+16 6 0
 ; load: BADMOD
 
 ; entry: main
-; patch: hdr+16 6 0
+; patch: hdr+20 6 0
+; load: BADMOD
+
+; rom_size の上位のバイト（u32）：モジュールの外にはみ出す
+; entry: main
+; patch: hdr+22 0 1
+; load: BADMOD
+
+; rom_size が 2^31 以上（ROM の ref の bit31 とぶつかる）
+; entry: main
+; patch: hdr+20 0 0 0 0x80
+; load: BADMOD
+
+; globals_size の上位のバイト：RAM 領域より大きい
+; entry: main
+; patch: hdr+18 1 0
+; load: BADMOD
+
+; entry: main
+; patch: hdr+16 0 0 0 0x80
+; vm-args: --ram 1048576
 ; load: BADMOD
 
 ; entry: main
@@ -75,7 +96,22 @@
 ; load: BADMOD
 
 ; entry: main
-; patch: hdr+20 0xFF 0xFF 0xFF 0xFF
+; patch: hdr+24 0xFF 0xFF 0xFF 0xFF
+; load: BADMOD
+
+; rom_size と code_size の和が 32bit であふれる組み合わせ
+; entry: main
+; patch: hdr+20 0x00 0x00 0x00 0x7F
+; patch: hdr+24 0x00 0x00 0x00 0x81
+; load: BADMOD
+
+; reserved は 0
+; entry: main
+; patch: hdr+28 1
+; load: BADMOD
+
+; entry: main
+; patch: hdr+31 0x80
 ; load: BADMOD
 
 ; entry: main
@@ -83,7 +119,7 @@
 ; load: BADMOD
 
 ; entry: main
-; truncate: 23
+; truncate: 31
 ; load: BADMOD
 
 ; entry: main

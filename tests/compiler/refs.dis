@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0000 globals=40 rom=8 code=153
+; ppb version=3 flags=0x0000 globals=40 rom=8 code=153
 .native send 2 1 0xb9bf    ; #0
 .export get -> func 1
 .export move -> func 2

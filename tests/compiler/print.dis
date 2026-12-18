@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0000 globals=0 rom=36 code=144
+; ppb version=3 flags=0x0000 globals=0 rom=36 code=144
 .native write_str 2 0 0xb9a2    ; #0
 .export show -> func 1
 ; rom 0000: 30 31 32 33 34 35 36 37 38 39 78 3d 20 6e 3d 34  0123456789x= n=4

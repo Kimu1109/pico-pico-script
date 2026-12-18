@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use ppstools::asm::{assemble, parse_int};
-use ppstools::module::{Module, ENTRY_SIZE, HEADER_SIZE};
+use ppstools::module::{Module, ENTRY_SIZE, FUNC_SIZE, GEXP_SIZE, HEADER_SIZE};
 use ppstools::opcodes::OPCODES;
 
 const SKIP: u8 = 77;
@@ -148,8 +148,8 @@ fn apply(c: &Case, base: &[u8], m: &Module, labels: &HashMap<String, Option<u32>
     let natives = HEADER_SIZE as i64;
     let exports = natives + (ENTRY_SIZE * m.natives.len()) as i64;
     let gexports = exports + (ENTRY_SIZE * m.exports.len()) as i64;
-    let funcs = gexports + (ENTRY_SIZE * m.gexports.len()) as i64;
-    let rom = funcs + (ENTRY_SIZE * m.funcs.len()) as i64;
+    let funcs = gexports + (GEXP_SIZE * m.gexports.len()) as i64;
+    let rom = funcs + (FUNC_SIZE * m.funcs.len()) as i64;
     let code = rom + m.rom.len() as i64;
     let size = base.len() as i64;
     let name = |n: &str| -> Option<i64> {

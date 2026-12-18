@@ -39,16 +39,16 @@ calln:
 
 ; 深さが max_stack を超える
 ; entry: main
-; patch: funcs+16+6 0
+; patch: funcs+24+6 0
 ; load: BADMOD
 
 ; max_stack は 254 まで
 ; entry: main
-; patch: funcs+16+6 255
+; patch: funcs+24+6 255
 ; load: BADMOD
 
 ; entry: main
-; patch: funcs+16+6 254
+; patch: funcs+24+6 254
 ; expect: 1
 
 ; RET の時点で深さが 0 でない（CALLN を NOP NOP に）
@@ -63,7 +63,7 @@ calln:
 
 ; RET1 は n_ret = 1 の関数だけ（val の n_ret を 0 に）
 ; entry: main
-; patch: funcs+8+7 0
+; patch: funcs+12+7 0
 ; load: BADMOD
 
 ; RET は n_ret = 0 の関数だけ（val を NOP NOP NOP RET に）
@@ -73,7 +73,7 @@ calln:
 
 ; CALL の引数が足りない（val の n_args を 1 に）
 ; entry: main
-; patch: funcs+8+4 1 1
+; patch: funcs+12+4 1 1
 ; load: BADMOD
 
 ; 作業領域が関数のコードより小さい

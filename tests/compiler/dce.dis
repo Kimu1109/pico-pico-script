@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0000 globals=4 rom=4 code=44
+; ppb version=3 flags=0x0000 globals=4 rom=4 code=44
 .native print_i32 1 0 0x852d    ; #0
 .export main -> func 5
 ; rom 0000: 04 00 00 00                                      ....

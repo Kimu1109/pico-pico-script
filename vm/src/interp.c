@@ -8,7 +8,8 @@
  * - 各命令はオペランドを ip からの相対位置で読み、最後に ip を進める。
  *   こうしておくと、トラップ時の命令の先頭は常に ip - 1 になる。
  * - 検証済みのコードを前提に、ローカル番号・ジャンプ先・スタックの深さは実行時に検査しない。
- *   実行時に検査するのは ref の範囲・除算の0・BCHK・CALL 時のスタック残量・CALLI の関数の番号と型・アリーナ残量だけ。
+ *   実行時に検査するのは ref の範囲・除算の0・BCHK・CALL 時のスタック残量とフレーム領域の残り・CALLI の関数の番号と型・アリーナ残量だけ。
+ * - フレーム領域（spec §2）の先頭 mtop は pps_run の局所変数に持つ（pps_vm は増やさない）。
  * - 整数演算はすべて uint32_t で行い、符号付きの意味は明示的に組み立てる（未定義動作を書かない）。
  */
 #include <string.h>
@@ -151,7 +152,7 @@ static inline void pps_push_frame(uint8_t *fr, uint32_t ret_pc, uint32_t fp, uin
 /* トラップ：命令の先頭は ip - 1（オペランドを読んでも ip を進める前に呼ぶこと） */
 #define TRAP(status) do { st = (status); goto trap; } while (0)
 
-static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_ret)
+static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_ret, uint32_t mtop)
 {
 #ifdef PPS_USE_COMPUTED_GOTO
     static const void *const pps_dispatch[256] = {
@@ -267,6 +268,10 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
         } NEXT;
         CASE(GADDR) {
             *sp++ = pps_rd16(ip);
+            ip += 2;
+        } NEXT;
+        CASE(LADDR) {
+            *sp++ = mtop + pps_rd16(ip);
             ip += 2;
         } NEXT;
 
@@ -447,9 +452,15 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
         do_call: {
             uint32_t used = (uint32_t)(sp - stack);
             uint32_t extra = (uint32_t)g[5] - g[4]; /* 引数以外のローカル */
+            uint32_t fs = pps_func_frame(g);        /* フレーム領域（spec §2） */
             if (nf >= vm->cfg.max_frames ||
-                extra + g[6] > (uint32_t)vm->cfg.stack_cells - used) {
+                extra + g[6] > (uint32_t)vm->cfg.stack_cells - used ||
+                fs > mtop - vm->arena_top) {
                 TRAP(PPS_E_STACK);
+            }
+            if (fs != 0u) {
+                mtop -= fs;
+                memset(vm->cfg.ram + mtop, 0, fs);
             }
             pps_push_frame(frames + nf * PPS_FRAME_SIZE, (uint32_t)(ip + 2 - code),
                           (uint32_t)(fp - stack), cur);
@@ -581,7 +592,7 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
         CASE(ALLOC) {
             uint32_t n = pps_align4(pps_rd16(ip));
             uint32_t top = vm->arena_top;
-            if (n > vm->cfg.ram_size - top) {
+            if (n > mtop - top) {
                 TRAP(PPS_E_OOM);
             }
             if (n != 0u) {
@@ -704,6 +715,7 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
         /* RET/RET1/RET2：作業値とローカルを捨て、呼び出し元に戻る */
         sp = fp;
         nf--;
+        mtop += pps_func_frame(pps_func_entry(vm, cur));
         {
             const uint8_t *fr = frames + nf * PPS_FRAME_SIZE;
             uint32_t rp = pps_rd32(fr);
@@ -743,7 +755,7 @@ pps_status pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_a
                     uint32_t *ret, uint8_t n_ret)
 {
     const uint8_t *f;
-    uint32_t i;
+    uint32_t i, fs;
 
     if ((vm->state & PPS_ST_LOADED) == 0u || (vm->state & PPS_ST_IN_NATIVE) != 0u ||
         func >= vm->n_funcs) {
@@ -755,9 +767,14 @@ pps_status pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_a
     }
     vm->sp = 0u;
     vm->n_frames = 0u;
-    if ((uint32_t)f[5] + f[6] > vm->cfg.stack_cells) {
+    /* フレーム領域は RAM 領域の末尾から（spec §2）。arena_top <= ram_size は ALLOC と pps_arena_reset が保つ */
+    fs = pps_func_frame(f);
+    if ((uint32_t)f[5] + f[6] > vm->cfg.stack_cells || fs > vm->cfg.ram_size - vm->arena_top) {
         vm->trap_pc = pps_rd32(f);
         return PPS_E_STACK;
+    }
+    if (fs != 0u) {
+        memset(vm->cfg.ram + (vm->cfg.ram_size - fs), 0, fs);
     }
     for (i = 0; i < n_args; i++) {
         vm->cfg.stack[i] = args[i];
@@ -766,5 +783,5 @@ pps_status pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_a
         vm->cfg.stack[i] = 0u;
     }
     pps_push_frame(vm->cfg.frames, PPS_HOST_RET, 0u, func);
-    return pps_run(vm, func, ret, n_ret);
+    return pps_run(vm, func, ret, n_ret, vm->cfg.ram_size - fs);
 }

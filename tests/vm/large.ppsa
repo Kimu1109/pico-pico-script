@@ -1,0 +1,57 @@
+; 64KB を超えるグローバル・ROM（spec/bytecode.md §4・§6、version 3）：ヘッダの globals_size・rom_size と
+; グローバルのエクスポート表は u32。64KB より先の位置は PUSH_I32 で積み、範囲は実行時の ref の検査で確かめる
+.native print_i32 1 0
+.globals 0x20010
+.gexport big 0x10000 0x10010
+.zeros pad 0x10000
+.bytes hi 7 0 0 0 9 0 0 0
+
+.func main 0 0 0 export
+    PUSH_I32 0x18000
+    PUSH_I32 1234
+    ST32 0
+    PUSH_I32 0x18000
+    LD32 0
+    CALLN print_i32
+    PUSH_I32 0x8000FFFC
+    LD32 4
+    CALLN print_i32
+    PUSH_I32 0x80010004
+    LD32 0
+    CALLN print_i32
+    PUSH_I32 0x2000C
+    LD32 0
+    CALLN print_i32
+    RET
+
+; ROM の末尾（0x10008）の先は PPS_E_MEM
+.func rom_end 0 0 0 export
+    PUSH_I32 0x80010008
+at:
+    LD8_U 0
+    CALLN print_i32
+    RET
+
+; グローバルのエクスポートは 64KB より先・64KB より大きくてもよい（off + size <= globals_size）
+; entry: main
+; vm-args: --ram 262144
+; expect: 1234
+; expect: 7
+; expect: 9
+; expect: 0
+
+; entry: rom_end
+; vm-args: --ram 262144
+; trap: MEM
+; trap-at: at
+
+; RAM 領域がグローバルより小さい
+; entry: main
+; vm-args: --ram 65536
+; load: BADMOD
+
+; off + size が globals_size を 1 バイト超える
+; entry: main
+; vm-args: --ram 262144
+; patch: gexports+8 0x11 0x00 0x01 0x00
+; load: BADMOD

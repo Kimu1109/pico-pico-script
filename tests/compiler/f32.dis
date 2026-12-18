@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0001 globals=0 rom=0 code=97
+; ppb version=3 flags=0x0001 globals=0 rom=0 code=97
 .export arith -> func 1
 .export cmp -> func 2
 .export conv -> func 3

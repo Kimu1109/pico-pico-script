@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0000 globals=0 rom=0 code=29
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=29
 .export f -> func 1
 .export const_if -> func 2
 

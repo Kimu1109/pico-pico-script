@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0001 globals=16 rom=0 code=187
+; ppb version=3 flags=0x0001 globals=16 rom=0 code=187
 .export sum -> func 1
 .export upto -> func 2
 .export mm -> func 3

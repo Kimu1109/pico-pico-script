@@ -32,7 +32,7 @@ at:
 
 ; 関数表：n_ret = 3 は拒否
 ; entry: main
-; patch: funcs+8+7 3
+; patch: funcs+12+7 3
 ; load: BADMOD
 
 ; RET2 の時点で深さが 2 でない（2 つ目の PUSH_1 を NOP に）
@@ -42,7 +42,7 @@ at:
 
 ; RET2 は n_ret = 2 の関数だけ（two の n_ret を 1 に）
 ; entry: main
-; patch: funcs+8+7 1
+; patch: funcs+12+7 1
 ; load: BADMOD
 
 ; RET1 は n_ret = 2 の関数には使えない（RET2 を RET1 にして深さを 1 に）

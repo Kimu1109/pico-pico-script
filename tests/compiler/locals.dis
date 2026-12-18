@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0000 globals=0 rom=0 code=70
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=70
 .export f -> func 1
 .export loopvar -> func 2
 

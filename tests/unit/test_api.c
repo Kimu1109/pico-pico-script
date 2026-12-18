@@ -33,7 +33,7 @@ static void test_opcodes(void)
     size_t i;
 
     /* spec/bytecode.md §1：コア 89 個、f32 10 個 */
-    CHECK((0 PPS_OPCODES_CORE(COUNT)) == 90);
+    CHECK((0 PPS_OPCODES_CORE(COUNT)) == 91);
     CHECK((0 PPS_OPCODES_F32(COUNT)) == 10);
 
     memset(seen, 0, sizeof(seen));
@@ -109,22 +109,35 @@ static void put32(uint8_t *p, uint32_t v)
     p[3] = (uint8_t)(v >> 24);
 }
 
+/* ヘッダ（spec/bytecode.md §6、32 バイト）。m は 0 で埋めてあること */
+static void put_header(uint8_t *m, uint32_t n_funcs, uint32_t n_natives, uint32_t n_exports, uint32_t n_gexports,
+                       uint32_t globals_size, uint32_t rom_size, uint32_t code_size)
+{
+    memcpy(m, "PPB0", 4);
+    m[4] = 3;      /* version */
+    m[8] = (uint8_t)n_funcs;
+    m[10] = (uint8_t)n_natives;
+    m[12] = (uint8_t)n_exports;
+    m[14] = (uint8_t)n_gexports;
+    put32(m + 16, globals_size);
+    put32(m + 20, rom_size);
+    put32(m + 24, code_size);
+}
+
+#define MOD_NATIVE_SIZE (32 + 8 + 12 + 1)
+
 /* ネイティブ1つ（引数1・戻り値0）を使い、RET だけの __init を持つモジュール */
 static void make_module(uint8_t *m, uint32_t hash, uint16_t sig)
 {
-    memset(m, 0, 41);
-    memcpy(m, "PPB0", 4);
-    m[4] = 2;      /* version */
-    m[8] = 1;      /* n_funcs */
-    m[10] = 1;     /* n_natives */
-    m[20] = 1;     /* code_size */
-    put32(m + 24, hash);
-    m[28] = 1;     /* n_args */
-    m[29] = 0;     /* n_ret */
-    m[30] = (uint8_t)sig;
-    m[31] = (uint8_t)(sig >> 8);
-    /* 関数表 m[32..39] は 0（code_off 0、引数・ローカル・max_stack・戻り値 0） */
-    m[40] = PPS_OP_RET;
+    memset(m, 0, MOD_NATIVE_SIZE);
+    put_header(m, 1u, 1u, 0u, 0u, 0u, 0u, 1u);
+    put32(m + 32, hash);
+    m[36] = 1;     /* n_args */
+    m[37] = 0;     /* n_ret */
+    m[38] = (uint8_t)sig;
+    m[39] = (uint8_t)(sig >> 8);
+    /* 関数表 m[40..51] は 0（code_off 0、引数・ローカル・max_stack・戻り値・frame_size 0） */
+    m[52] = PPS_OP_RET;
 }
 
 static void test_sig(void)
@@ -152,7 +165,7 @@ static void test_natives(void)
     static uint8_t verify_buf[64];
     static pps_native_fn slots[4];
     pps_native_def defs[3];
-    uint8_t mod[41];
+    uint8_t mod[MOD_NATIVE_SIZE];
     pps_vm vm;
     pps_config cfg;
     int i;
@@ -223,33 +236,26 @@ static void test_globals(void)
     static uint8_t frames[4 * PPS_FRAME_SIZE];
     static uint8_t verify_buf[64];
     static uint8_t ram[32];
-    /* ヘッダ 24、エクスポート 1、グローバルのエクスポート 2、関数 2、ROM 4、コード 10 */
-    static uint8_t m[24 + 8 + 16 + 16 + 4 + 10];
-    uint8_t *e = m + 24, *g = m + 32, *f = m + 48, *rom = m + 64, *code = m + 68;
+    /* ヘッダ 32、エクスポート 1（8）、グローバルのエクスポート 2（12）、関数 2（12）、ROM 4、コード 10 */
+    static uint8_t m[32 + 8 + 24 + 24 + 4 + 10];
+    uint8_t *e = m + 32, *g = m + 40, *f = m + 64, *rom = m + 88, *code = m + 92;
     pps_vm vm;
     pps_config cfg;
-    uint16_t size = 0;
+    uint32_t size = 0;
     uint32_t r = 0;
     int32_t off;
     uint8_t *p;
 
     memset(m, 0, sizeof(m));
-    memcpy(m, "PPB0", 4);
-    m[4] = 2;      /* version */
-    m[8] = 2;      /* n_funcs */
-    m[12] = 1;     /* n_exports */
-    m[14] = 8;     /* globals_size */
-    m[16] = 4;     /* rom_size */
-    m[18] = 2;     /* n_gexports */
-    m[20] = 10;    /* code_size */
+    put_header(m, 2u, 0u, 1u, 2u, 8u, 4u, 10u);
     put32(e, pps_fnv1a("get"));
     e[4] = 1;                      /* func 1 */
     put32(g, pps_fnv1a("speed"));
-    g[4] = 0; g[6] = 4;            /* off 0, size 4 */
-    put32(g + 8, pps_fnv1a("buf"));
-    g[12] = 4; g[14] = 4;          /* off 4, size 4 */
+    put32(g + 4, 0u); put32(g + 8, 4u);   /* off 0, size 4 */
+    put32(g + 12, pps_fnv1a("buf"));
+    put32(g + 16, 4u); put32(g + 20, 4u); /* off 4, size 4 */
     f[6] = 1;                      /* 関数0（__init）：max_stack 1 */
-    f[8] = 6; f[14] = 1; f[15] = 1; /* 関数1（get）：code_off 6、max_stack 1、戻り値 1 */
+    f[12] = 6; f[18] = 1; f[19] = 1; /* 関数1（get）：code_off 6、max_stack 1、戻り値 1 */
     rom[0] = 0xAB;
     code[0] = PPS_OP_PUSH_I8; code[1] = 100;      /* __init：speed = 100 */
     code[2] = PPS_OP_STG; code[3] = 0; code[4] = 0;
@@ -288,12 +294,19 @@ static void test_globals(void)
     CHECK(pps_mem_rw(&vm, 29u, 4u) == NULL);
     CHECK(pps_mem_ro(&vm, 0xFFFFFFFFu, 2u) == NULL);
 
-    /* off + size が globals_size を超えるグローバルのエクスポートは拒否する */
-    g[14] = 5;
+    /* off + size が globals_size を超えるグローバルのエクスポートは拒否する（u32 の和があふれる値も） */
+    g[20] = 5;
     CHECK(pps_load(&vm, m, sizeof(m)) == PPS_E_BADMOD);
-    g[14] = 4;
-    m[4] = 1;      /* version 1 は拒否する */
+    put32(g + 16, 0xFFFFFFFCu); put32(g + 20, 8u);
     CHECK(pps_load(&vm, m, sizeof(m)) == PPS_E_BADMOD);
+    put32(g + 16, 4u); put32(g + 20, 4u);
+    m[4] = 2;      /* version 2 は拒否する */
+    CHECK(pps_load(&vm, m, sizeof(m)) == PPS_E_BADMOD);
+    m[4] = 3;
+    m[28] = 1;     /* reserved は 0 */
+    CHECK(pps_load(&vm, m, sizeof(m)) == PPS_E_BADMOD);
+    m[28] = 0;
+    CHECK(pps_load(&vm, m, sizeof(m)) == PPS_OK);
 }
 
 /* バックトレース（spec/debug.md §2）：トラップで深さが残り、成功した呼び出しで 0 に戻る */
@@ -309,19 +322,16 @@ static void test_backtrace(void)
         PPS_OP_CALL, 2, 0, PPS_OP_RET,
         PPS_OP_PUSH_1, PPS_OP_PUSH_0, PPS_OP_DIV_S, PPS_OP_DROP, PPS_OP_RET,
     };
-    uint8_t mod[24 + 3 * 8 + sizeof(code)];
+    uint8_t mod[32 + 3 * 12 + sizeof(code)];
     pps_vm vm;
     pps_config cfg;
 
     memset(mod, 0, sizeof(mod));
-    memcpy(mod, "PPB0", 4);
-    mod[4] = 2;                    /* version */
-    mod[8] = 3;                    /* n_funcs */
-    put32(mod + 20, sizeof(code)); /* code_size */
-    put32(mod + 32, 1u);           /* 関数 1：code_off 1、max_stack 0 */
-    put32(mod + 40, 5u);           /* 関数 2：code_off 5、max_stack 2 */
-    mod[46] = 2;
-    memcpy(mod + 48, code, sizeof(code));
+    put_header(mod, 3u, 0u, 0u, 0u, 0u, 0u, sizeof(code));
+    put32(mod + 44, 1u);           /* 関数 1：code_off 1、max_stack 0 */
+    put32(mod + 56, 5u);           /* 関数 2：code_off 5、max_stack 2 */
+    mod[62] = 2;
+    memcpy(mod + 68, code, sizeof(code));
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.stack = stack;           cfg.stack_cells = 16;
@@ -358,19 +368,16 @@ static void test_ret2(void)
         PPS_OP_RET,
         PPS_OP_LDL0, PPS_OP_LDL0, PPS_OP_ADDI8, 1, PPS_OP_RET2,
     };
-    uint8_t mod[24 + 2 * 8 + sizeof(code)];
+    uint8_t mod[32 + 2 * 12 + sizeof(code)];
     pps_vm vm;
     pps_config cfg;
     uint32_t arg = 41u, r[2] = { 0u, 0u };
 
     memset(mod, 0, sizeof(mod));
-    memcpy(mod, "PPB0", 4);
-    mod[4] = 2;                    /* version */
-    mod[8] = 2;                    /* n_funcs */
-    put32(mod + 20, sizeof(code)); /* code_size */
-    put32(mod + 32, 1u);           /* 関数 1：code_off 1、引数 1、ローカル 1、max_stack 2、n_ret 2 */
-    mod[36] = 1; mod[37] = 1; mod[38] = 2; mod[39] = 2;
-    memcpy(mod + 40, code, sizeof(code));
+    put_header(mod, 2u, 0u, 0u, 0u, 0u, 0u, sizeof(code));
+    put32(mod + 44, 1u);           /* 関数 1：code_off 1、引数 1、ローカル 1、max_stack 2、n_ret 2 */
+    mod[48] = 1; mod[49] = 1; mod[50] = 2; mod[51] = 2;
+    memcpy(mod + 56, code, sizeof(code));
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.stack = stack;           cfg.stack_cells = 16;
@@ -385,7 +392,10 @@ static void test_ret2(void)
     CHECK(pps_call(&vm, 1, &arg, 1, r, 1) == PPS_OK && r[0] == 41u && r[1] == 99u);
     r[0] = 7u;
     CHECK(pps_call(&vm, 1, &arg, 1, r, 0) == PPS_OK && r[0] == 7u && r[1] == 99u);
-    mod[4] = 1;                    /* version 1 では n_ret = 2 を使えない */
+    mod[51] = 3;                   /* n_ret は 2 まで */
+    CHECK(pps_load(&vm, mod, sizeof(mod)) == PPS_E_BADMOD);
+    mod[51] = 2;
+    mod[54] = 1;                   /* 関数表の reserved は 0 */
     CHECK(pps_load(&vm, mod, sizeof(mod)) == PPS_E_BADMOD);
 }
 

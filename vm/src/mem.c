@@ -29,7 +29,7 @@ uint8_t *pps_mem_rw(pps_vm *vm, uint32_t ref, uint32_t len)
     return pps_mem_w(vm, ref, 0u, len);
 }
 
-uint8_t *pps_global_ptr(pps_vm *vm, int32_t off, uint16_t size)
+uint8_t *pps_global_ptr(pps_vm *vm, int32_t off, uint32_t size)
 {
     if (off < 0 || (vm->state & PPS_ST_LOADED) == 0u) {
         return NULL;

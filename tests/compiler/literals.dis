@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0000 globals=56 rom=80 code=180
+; ppb version=3 flags=0x0000 globals=56 rom=80 code=180
 .export rd -> func 1
 .export wr -> func 2
 .export cp -> func 3

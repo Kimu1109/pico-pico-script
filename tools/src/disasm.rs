@@ -75,6 +75,9 @@ pub fn disassemble_with(m: &Module, names: &Names, func_names: &[String]) -> Str
             "\n.func {i} args={} locals={} max_stack={} ret={}",
             f.n_args, f.n_locals, f.max_stack, f.n_ret
         );
+        if f.frame_size != 0 {
+            let _ = write!(s, " frame={}", f.frame_size);
+        }
         if let Some(n) = func_names.get(i) {
             let _ = write!(s, "    ; {n}");
             if !exported.is_empty() {

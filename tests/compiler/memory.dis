@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0000 globals=388 rom=0 code=137
+; ppb version=3 flags=0x0000 globals=388 rom=0 code=137
 .export read -> func 1
 .export write -> func 2
 

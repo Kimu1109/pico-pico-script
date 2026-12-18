@@ -53,6 +53,7 @@ typedef enum {
     X(LDG,      0x18, PPS_OPD_U16,    0, 1)         \
     X(STG,      0x19, PPS_OPD_U16,    1, 0)         \
     X(GADDR,    0x1A, PPS_OPD_U16,    0, 1)         \
+    X(LADDR,    0x1B, PPS_OPD_U16,    0, 1)         \
     /* 0x20 整数演算（32bit, wrap） */             \
     X(ADD,      0x20, PPS_OPD_NONE,   2, 1)         \
     X(SUB,      0x21, PPS_OPD_NONE,   2, 1)         \

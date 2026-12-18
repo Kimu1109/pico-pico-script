@@ -1,4 +1,4 @@
-; ppb version=2 flags=0x0000 globals=0 rom=0 code=96
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=96
 .export wrap8 -> func 1
 .export wrap_s -> func 2
 .export bits -> func 3

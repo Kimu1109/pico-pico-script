@@ -73,13 +73,13 @@ static const pps_native_def *find_native(const pps_vm *vm, uint32_t hash)
 /* 手順1〜6。成功すれば vm の各ポインタが設定されている。 */
 static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
 {
-    uint16_t flags, n_funcs, n_natives, n_exports, n_gexports, globals_size, rom_size;
-    uint32_t code_size, off, i;
+    uint16_t flags, n_funcs, n_natives, n_exports, n_gexports;
+    uint32_t globals_size, rom_size, code_size, off, i;
 
     /* 手順1：magic・version・flags・各サイズ */
     if (m == NULL || size < PPS_HEADER_SIZE ||
         m[0] != 'P' || m[1] != 'P' || m[2] != 'B' || m[3] != '0' ||
-        pps_rd16(m + 4) != 2u) {
+        pps_rd16(m + 4) != PPS_VERSION || pps_rd32(m + 28) != 0u) {
         return PPS_E_BADMOD;
     }
     flags = pps_rd16(m + 6);
@@ -95,26 +95,27 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
     n_funcs = pps_rd16(m + 8);
     n_natives = pps_rd16(m + 10);
     n_exports = pps_rd16(m + 12);
-    globals_size = pps_rd16(m + 14);
-    rom_size = pps_rd16(m + 16);
-    n_gexports = pps_rd16(m + 18);
-    code_size = pps_rd32(m + 20);
+    n_gexports = pps_rd16(m + 14);
+    globals_size = pps_rd32(m + 16);
+    rom_size = pps_rd32(m + 20);
+    code_size = pps_rd32(m + 24);
     if (n_funcs == 0u || n_natives > 256u || n_natives > vm->cfg.max_slots ||
         (globals_size & 3u) != 0u || (rom_size & 3u) != 0u ||
-        globals_size > vm->cfg.ram_size) {
+        globals_size > vm->cfg.ram_size || globals_size >= PPS_REF_ROM || rom_size >= PPS_REF_ROM) {
         return PPS_E_BADMOD;
     }
-    /* 各項は 16bit 以下なので、合計は 32bit に収まる */
-    off = PPS_HEADER_SIZE + PPS_ENTRY_SIZE * ((uint32_t)n_natives + n_exports + n_gexports + n_funcs) + rom_size;
-    if (off > size || code_size > size - off) {
+    /* 表の合計は 16bit の数 × 12 以下の和なので 32bit に収まる。ROM とコードは引き算で比べる */
+    off = PPS_HEADER_SIZE + PPS_ENTRY_SIZE * ((uint32_t)n_natives + n_exports) +
+          PPS_GEXP_SIZE * (uint32_t)n_gexports + PPS_FUNC_SIZE * (uint32_t)n_funcs;
+    if (off > size || rom_size > size - off || code_size > size - off - rom_size) {
         return PPS_E_BADMOD;
     }
 
     vm->mod = m;
     vm->ntab = m + PPS_HEADER_SIZE;
     vm->exports = vm->ntab + PPS_ENTRY_SIZE * (uint32_t)n_natives;
-    vm->funcs = vm->exports + PPS_ENTRY_SIZE * ((uint32_t)n_exports + n_gexports);
-    vm->rom = vm->funcs + PPS_ENTRY_SIZE * (uint32_t)n_funcs;
+    vm->funcs = vm->exports + PPS_ENTRY_SIZE * (uint32_t)n_exports + PPS_GEXP_SIZE * (uint32_t)n_gexports;
+    vm->rom = vm->funcs + PPS_FUNC_SIZE * (uint32_t)n_funcs;
     vm->code = vm->rom + rom_size;
     vm->code_size = code_size;
     vm->n_funcs = n_funcs;
@@ -139,7 +140,7 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
     /* 手順3：関数表 */
     for (i = 0; i < n_funcs; i++) {
         const uint8_t *f = pps_func_entry(vm, i);
-        if (pps_rd32(f) >= code_size || f[5] < f[4] || f[7] > 2u) {
+        if (pps_rd32(f) >= code_size || f[5] < f[4] || f[7] > 2u || pps_rd16(f + 10) != 0u) {
             return PPS_E_BADMOD;
         }
         if (i == 0u && (f[4] != 0u || f[7] != 0u)) {
@@ -154,9 +155,9 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
         }
     }
     for (i = 0; i < n_gexports; i++) {
-        const uint8_t *g = vm->exports + ((uint32_t)n_exports + i) * PPS_ENTRY_SIZE;
-        /* 各項は 16bit なので和は 32bit に収まる */
-        if ((uint32_t)pps_rd16(g + 4) + pps_rd16(g + 6) > globals_size) {
+        const uint8_t *g = vm->exports + (uint32_t)n_exports * PPS_ENTRY_SIZE + i * PPS_GEXP_SIZE;
+        uint32_t gsize = pps_rd32(g + 8);
+        if (gsize > globals_size || pps_rd32(g + 4) > globals_size - gsize) {
             return PPS_E_BADMOD;
         }
     }
@@ -219,7 +220,7 @@ int32_t pps_find_export(const pps_vm *vm, const char *name)
     return -1;
 }
 
-int32_t pps_find_global(const pps_vm *vm, const char *name, uint16_t *size)
+int32_t pps_find_global(const pps_vm *vm, const char *name, uint32_t *size)
 {
     uint32_t h;
     uint16_t i;
@@ -229,12 +230,12 @@ int32_t pps_find_global(const pps_vm *vm, const char *name, uint16_t *size)
     }
     h = pps_fnv1a(name);
     for (i = 0; i < vm->n_gexports; i++) {
-        const uint8_t *g = vm->exports + ((uint32_t)vm->n_exports + i) * PPS_ENTRY_SIZE;
+        const uint8_t *g = vm->exports + (uint32_t)vm->n_exports * PPS_ENTRY_SIZE + (uint32_t)i * PPS_GEXP_SIZE;
         if (pps_rd32(g) == h) {
             if (size != NULL) {
-                *size = pps_rd16(g + 6);
+                *size = pps_rd32(g + 8);
             }
-            return (int32_t)pps_rd16(g + 4);
+            return (int32_t)pps_rd32(g + 4);
         }
     }
     return -1;

@@ -1,12 +1,17 @@
 //! `.ppb` モジュール形式（spec/bytecode.md §6）の読み書き
 
 pub const MAGIC: &[u8; 4] = b"PPB0";
-pub const HEADER_SIZE: usize = 24;
+pub const HEADER_SIZE: usize = 32;
+/// ネイティブ表・エクスポート表の 1 エントリ
 pub const ENTRY_SIZE: usize = 8;
+/// グローバルのエクスポート表の 1 エントリ
+pub const GEXP_SIZE: usize = 12;
+/// 関数表の 1 エントリ
+pub const FUNC_SIZE: usize = 12;
 /// ヘッダ flags bit0：f32 命令を使う
 pub const FLAG_F32: u16 = 0x0001;
 /// モジュール形式の版（spec/bytecode.md §6。VM は この版だけを受け付ける）
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 
 /// FNV-1a 32bit（offset basis 2166136261、prime 16777619）
 /// 型コード（spec/bytecode.md §6 の sig）
@@ -64,8 +69,8 @@ pub struct Export {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GExport {
     pub name_hash: u32,
-    pub off: u16,
-    pub size: u16,
+    pub off: u32,
+    pub size: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,13 +80,15 @@ pub struct Func {
     pub n_locals: u8,
     pub max_stack: u8,
     pub n_ret: u8,
+    /// フレーム領域のバイト数（ローカルの集約型。spec/bytecode.md §2）
+    pub frame_size: u16,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Module {
     pub version: u16,
     pub flags: u16,
-    pub globals_size: u16,
+    pub globals_size: u32,
     pub natives: Vec<Native>,
     pub exports: Vec<Export>,
     pub gexports: Vec<GExport>,
@@ -125,10 +132,11 @@ impl Module {
         out.extend_from_slice(&(self.funcs.len() as u16).to_le_bytes());
         out.extend_from_slice(&(self.natives.len() as u16).to_le_bytes());
         out.extend_from_slice(&(self.exports.len() as u16).to_le_bytes());
-        out.extend_from_slice(&self.globals_size.to_le_bytes());
-        out.extend_from_slice(&(self.rom.len() as u16).to_le_bytes());
         out.extend_from_slice(&(self.gexports.len() as u16).to_le_bytes());
+        out.extend_from_slice(&self.globals_size.to_le_bytes());
+        out.extend_from_slice(&(self.rom.len() as u32).to_le_bytes());
         out.extend_from_slice(&(self.code.len() as u32).to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
         for n in &self.natives {
             out.extend_from_slice(&n.name_hash.to_le_bytes());
             out.push(n.n_args);
@@ -151,6 +159,8 @@ impl Module {
             out.push(f.n_locals);
             out.push(f.max_stack);
             out.push(f.n_ret);
+            out.extend_from_slice(&f.frame_size.to_le_bytes());
+            out.extend_from_slice(&[0, 0]);
         }
         out.extend_from_slice(&self.rom);
         out.extend_from_slice(&self.code);
@@ -168,16 +178,21 @@ impl Module {
         let n_funcs = rd16(b, 8) as usize;
         let n_natives = rd16(b, 10) as usize;
         let n_exports = rd16(b, 12) as usize;
-        let rom_size = rd16(b, 16) as usize;
-        let n_gexports = rd16(b, 18) as usize;
-        let code_size = rd32(b, 20) as usize;
+        let n_gexports = rd16(b, 14) as usize;
+        let rom_size = rd32(b, 20) as usize;
+        let code_size = rd32(b, 24) as usize;
         let mut m = Module {
             version: rd16(b, 4),
             flags: rd16(b, 6),
-            globals_size: rd16(b, 14),
+            globals_size: rd32(b, 16),
             ..Default::default()
         };
-        let need = HEADER_SIZE + ENTRY_SIZE * (n_funcs + n_natives + n_exports + n_gexports) + rom_size + code_size;
+        let need = HEADER_SIZE
+            + ENTRY_SIZE * (n_natives + n_exports)
+            + GEXP_SIZE * n_gexports
+            + FUNC_SIZE * n_funcs
+            + rom_size
+            + code_size;
         if need > b.len() {
             return Err(format!("sections end at {need}, beyond module size {}", b.len()));
         }
@@ -191,8 +206,8 @@ impl Module {
             o += ENTRY_SIZE;
         }
         for _ in 0..n_gexports {
-            m.gexports.push(GExport { name_hash: rd32(b, o), off: rd16(b, o + 4), size: rd16(b, o + 6) });
-            o += ENTRY_SIZE;
+            m.gexports.push(GExport { name_hash: rd32(b, o), off: rd32(b, o + 4), size: rd32(b, o + 8) });
+            o += GEXP_SIZE;
         }
         for _ in 0..n_funcs {
             m.funcs.push(Func {
@@ -201,8 +216,9 @@ impl Module {
                 n_locals: b[o + 5],
                 max_stack: b[o + 6],
                 n_ret: b[o + 7],
+                frame_size: rd16(b, o + 8),
             });
-            o += ENTRY_SIZE;
+            o += FUNC_SIZE;
         }
         m.rom = b[o..o + rom_size].to_vec();
         o += rom_size;
@@ -251,13 +267,14 @@ mod tests {
             globals_size: 8,
             natives: vec![Native { name_hash: 1, n_args: 2, n_ret: 1, sig: 0x1234 }],
             exports: vec![Export { name_hash: 7, func: 0 }],
-            funcs: vec![Func { code_off: 0, n_args: 0, n_locals: 1, max_stack: 2, n_ret: 0 }],
+            gexports: vec![GExport { name_hash: 9, off: 0x12345, size: 0x10004 }],
+            funcs: vec![Func { code_off: 0, n_args: 0, n_locals: 1, max_stack: 2, n_ret: 0, frame_size: 0x1234 }],
             rom: vec![1, 0, b'x', 0],
             code: vec![0x4A],
             ..Default::default()
         };
         let b = m.to_bytes();
-        assert_eq!(b.len(), HEADER_SIZE + 3 * ENTRY_SIZE + 4 + 1);
+        assert_eq!(b.len(), HEADER_SIZE + 2 * ENTRY_SIZE + GEXP_SIZE + FUNC_SIZE + 4 + 1);
         assert_eq!(Module::parse(&b).unwrap(), m);
     }
 }
