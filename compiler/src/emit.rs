@@ -116,7 +116,7 @@ impl Emitter {
             }
         }
         self.items.push(Item::Ins(o, opnd));
-        if matches!(o, op::RET | op::RET1 | op::JMP | op::TRAP) {
+        if matches!(o, op::RET | op::RET1 | op::RET2 | op::JMP | op::TRAP) {
             self.reachable = false;
         }
     }

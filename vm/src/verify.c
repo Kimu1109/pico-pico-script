@@ -122,7 +122,7 @@ static int operand_ok(const pps_vm *vm, const uint8_t *f, const uint8_t *p)
     case PPS_OP_CALLN:
         return p[1] < vm->n_mod_natives;
     case PPS_OP_CALLI:
-        return p[2] <= 1u;
+        return p[2] <= 2u;
     case PPS_OP_PUSH_ROM:
         return pps_rd16(p + 1) < vm->rom_size;
     default:
@@ -200,8 +200,8 @@ static pps_status verify_func(const pps_vm *vm, const uint8_t *f)
         buf[pc] = 1u;
         last = c[pc];
     }
-    /* 関数の末尾を素通りしないこと（最後の命令が RET・RET1・JMP・JMP_S・TRAP） */
-    if (last != PPS_OP_RET && last != PPS_OP_RET1 && last != PPS_OP_JMP &&
+    /* 関数の末尾を素通りしないこと（最後の命令が RET・RET1・RET2・JMP・JMP_S・TRAP） */
+    if (last != PPS_OP_RET && last != PPS_OP_RET1 && last != PPS_OP_RET2 && last != PPS_OP_JMP &&
         last != PPS_OP_JMP_S && last != PPS_OP_TRAP) {
         return PPS_E_BADMOD;
     }
@@ -258,8 +258,9 @@ static pps_status verify_func(const pps_vm *vm, const uint8_t *f)
                 }
                 continue;
             }
-            if (op == PPS_OP_RET1) {
-                if (d != 1u || n_ret != 1u) {
+            if (op == PPS_OP_RET1 || op == PPS_OP_RET2) {
+                uint32_t want = op == PPS_OP_RET1 ? 1u : 2u;
+                if (d != want || n_ret != want) {
                     return PPS_E_BADMOD;
                 }
                 continue;

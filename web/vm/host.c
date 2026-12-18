@@ -80,7 +80,7 @@ WEB_EXPORT("web_call") int32_t web_call(uint32_t func)
     if (!g_ready || func > 0xFFFFu) {
         return PPS_E_BADMOD;
     }
-    return pps_call(&g_vm, (uint16_t)func, NULL, 0, NULL);
+    return pps_call(&g_vm, (uint16_t)func, NULL, 0, NULL, 0);
 }
 
 WEB_EXPORT("web_trap_pc") uint32_t web_trap_pc(void) { return pps_trap_pc(&g_vm); }

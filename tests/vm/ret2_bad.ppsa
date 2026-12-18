@@ -1,0 +1,56 @@
+; requires: !trusted
+; RET2 の検証（手順3・5・6）：n_ret は 2 まで、RET2 は深さ 2 で n_ret = 2 の関数だけ
+; 関数：0 = __init, 1 = two, 2 = main
+.native print_i32 1 0
+
+.func two 0 0 2
+p1:
+    PUSH_1
+p2:
+    PUSH_1
+r:
+    RET2
+
+.func main 0 0 0 export
+    CALL two
+    ADD
+    CALLN print_i32
+    PUSH_0
+    PUSH_1
+    PUSH_I8 1
+at:
+    CALLI 0, 2          ; two を関数の値で呼ぶ
+    ADD
+    ADD
+    ADD
+    CALLN print_i32
+    RET
+
+; entry: main
+; expect: 2
+; expect: 3
+
+; 関数表：n_ret = 3 は拒否
+; entry: main
+; patch: funcs+8+7 3
+; load: BADMOD
+
+; RET2 の時点で深さが 2 でない（2 つ目の PUSH_1 を NOP に）
+; entry: main
+; patch: p2 0x00
+; load: BADMOD
+
+; RET2 は n_ret = 2 の関数だけ（two の n_ret を 1 に）
+; entry: main
+; patch: funcs+8+7 1
+; load: BADMOD
+
+; RET1 は n_ret = 2 の関数には使えない（RET2 を RET1 にして深さを 1 に）
+; entry: main
+; patch: p1 0x00 0x09 0x4B
+; load: BADMOD
+
+; CALLI の n_ret = 3 は拒否
+; entry: main
+; patch: at+2 3
+; load: BADMOD

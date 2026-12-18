@@ -68,7 +68,7 @@ static pps_status n_reenter(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)args;
     (void)ret;
-    return pps_call(vm, 0, NULL, 0, NULL) == PPS_E_BADMOD ? PPS_OK : PPS_E_TRAP;
+    return pps_call(vm, 0, NULL, 0, NULL, 0) == PPS_E_BADMOD ? PPS_OK : PPS_E_TRAP;
 }
 
 static pps_native_def natives[] = {
@@ -127,7 +127,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     /* 全関数を呼ぶ（引数の数はモジュールの関数表から）。トラップしてもよい。 */
     for (f = 0; f < vm.n_funcs; f++) {
         uint8_t n_args = vm.funcs[(uint32_t)f * 8u + 4u];
-        (void)pps_call(&vm, f, zeros, n_args, &ret);
+        (void)pps_call(&vm, f, zeros, n_args, &ret, 1);
         pps_arena_reset(&vm);
     }
     (void)pps_find_export(&vm, "main");

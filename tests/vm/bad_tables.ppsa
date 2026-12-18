@@ -39,9 +39,9 @@
 ; patch: funcs+8+5 0
 ; load: BADMOD
 
-; 関数表：n_ret > 1
+; 関数表：n_ret > 2
 ; entry: main
-; patch: funcs+8+7 2
+; patch: funcs+8+7 3
 ; load: BADMOD
 
 ; 関数表：関数0の n_args と n_ret は 0

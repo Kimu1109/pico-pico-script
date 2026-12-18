@@ -1,4 +1,4 @@
-; ppb version=1 flags=0x0001 globals=16 rom=0 code=187
+; ppb version=2 flags=0x0001 globals=16 rom=0 code=187
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET

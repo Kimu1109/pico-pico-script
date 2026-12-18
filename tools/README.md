@@ -51,7 +51,7 @@ loop:                          ; コードラベル（関数内で有効）
 | --- | --- |
 | `.flags N` | ヘッダの flags を指定する。省略時は f32 命令を使っていれば bit0 を立てる |
 | `.globals N` | globals_size |
-| `.version N` | ヘッダの version（省略時 1。古い版を拒否するテスト用） |
+| `.version N` | ヘッダの version（省略時 2。古い版を拒否するテスト用） |
 | `.gexport NAME OFF SIZE` | グローバルのエクスポート表のエントリ（`export var`。RAM 領域内の位置とバイト数） |
 | `.native NAME NARGS NRET [SIG]` | ネイティブ表のエントリ。名前は FNV-1a でハッシュする。SIG は型シグネチャ（spec/bytecode.md §6、省略時 0 = 照合しない）。逆アセンブラは 0 でないときだけ出す |
 | `.str LABEL "..."` | ROM 文字列。エスケープは `\n \t \r \\ \" \0 \xHH`。各項目は 2 バイト境界から置く |

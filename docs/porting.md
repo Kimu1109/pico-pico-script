@@ -105,13 +105,13 @@ st = pps_load(&g_vm, module, module_size);   /* 検証 → ネイティブの解
 int32_t on_tick = pps_find_export(&g_vm, "on_tick");
 
 for (;;) {                                   /* 例：周期的に呼ぶ */
-    st = pps_call(&g_vm, (uint16_t)on_tick, NULL, 0, NULL);
+    st = pps_call(&g_vm, (uint16_t)on_tick, NULL, 0, NULL, 0);
     if (st != PPS_OK) { /* §6 */ }
     wait_for_tick();
 }
 ```
 
-- `pps_call(vm, func, args, n_args, &ret)` の引数・戻り値は 32bit のセルです。符号付きの値は `pps_bind.h` の
+- `pps_call(vm, func, args, n_args, ret, n_ret)` の引数・戻り値は 32bit のセルです（`ret` には先頭から `n_ret` 個までを書く）。符号付きの値は `pps_bind.h` の
   `pps_ret_i32()`（int32_t → セル）・`pps_arg_i32()`（セル → int32_t）で変換します。`n_args` が関数と合わなければ `PPS_E_BADMOD` です。
 - 1 回の `pps_call` は最後まで走ります（途中で止めて再開する仕組みはない）。長い処理はスクリプト側で分けて、何回かに分けて呼びます。
 - 割り込みの中から `pps_call` を呼ばないでください。割り込みではフラグを立て、メインループやタスクから呼びます。

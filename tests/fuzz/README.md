@@ -25,6 +25,7 @@ build-fuzz/tests/fuzz_load -fork=3 -max_total_time=1800 /tmp/fz
 `corpus/` は、`tests/vm/*.ppsa` から作ったモジュールを種にファジングし、`-merge=1` で小さくしたものです。
 `ctest` の `fuzz.replay` が、libFuzzer なしでこれを全部再生します（gcc を含むどの構成でも回帰テストになる）。
 クラッシュが見つかったら、その入力を `corpus/` に加えてから直してください。
+モジュールの version を上げたときは、コーパスのヘッダの version も書き換えます（P12 で 1 → 2）。
 
 ## 結果の記録
 

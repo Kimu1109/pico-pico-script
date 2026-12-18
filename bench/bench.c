@@ -126,12 +126,12 @@ static void bench_pps(const struct bench_workload *w, const struct bench_clock *
     s->run_us = UINT32_MAX;
     for (i = 0; i < repeat; i++) {
         uint32_t us;
-        if (f_setup >= 0 && pps_call(&vm, (uint16_t)f_setup, NULL, 0u, NULL) != PPS_OK) {
+        if (f_setup >= 0 && pps_call(&vm, (uint16_t)f_setup, NULL, 0u, NULL, 0u) != PPS_OK) {
             return;
         }
         args[0] = (uint32_t)n;
         t0 = clk->now();
-        if (pps_call(&vm, (uint16_t)f_run, args, 1u, &ret) != PPS_OK) {
+        if (pps_call(&vm, (uint16_t)f_run, args, 1u, &ret, 1u) != PPS_OK) {
             return;
         }
         us = elapsed_us(clk, t0);

@@ -21,13 +21,17 @@
 ; patch: hdr+3 0x31
 ; load: BADMOD
 
-; version は 1 だけ（v0 は受け付けない）
+; version は 2 だけ（v0・v1 は受け付けない）
 ; entry: main
 ; patch: hdr+4 0
 ; load: BADMOD
 
 ; entry: main
-; patch: hdr+4 2
+; patch: hdr+4 1
+; load: BADMOD
+
+; entry: main
+; patch: hdr+4 3
 ; load: BADMOD
 
 ; entry: main

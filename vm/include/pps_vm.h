@@ -96,8 +96,11 @@ pps_status   pps_load(pps_vm *vm, const uint8_t *module, uint32_t size);
 int32_t     pps_find_export(const pps_vm *vm, const char *name);
 
 /* スクリプト関数を呼ぶ。n_args が関数表と一致しなければ PPS_E_BADMOD。
+   ret は n_ret 個のセルを受け取る配列。関数の戻り値（0〜2 セル）のうち、先頭から n_ret 個までを書き、
+   残りは捨てる（ret が NULL か n_ret が 0 なら書かない）。
    ネイティブ関数の中からの再入は v0 ではエラー（PPS_E_BADMOD）。 */
-pps_status   pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_args, uint32_t *ret);
+pps_status   pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_args,
+                      uint32_t *ret, uint8_t n_ret);
 
 /* アリーナを一括解放する。 */
 void        pps_arena_reset(pps_vm *vm);

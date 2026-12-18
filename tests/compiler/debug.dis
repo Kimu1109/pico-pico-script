@@ -1,4 +1,4 @@
-; ppb version=1 flags=0x0000 globals=8 rom=0 code=54
+; ppb version=2 flags=0x0000 globals=8 rom=0 code=54
 
 .func 0 args=0 locals=0 max_stack=1 ret=0    ; __init
   0000  PUSH_I8 7

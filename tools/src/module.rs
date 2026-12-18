@@ -6,7 +6,7 @@ pub const ENTRY_SIZE: usize = 8;
 /// ヘッダ flags bit0：f32 命令を使う
 pub const FLAG_F32: u16 = 0x0001;
 /// モジュール形式の版（spec/bytecode.md §6。VM は この版だけを受け付ける）
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 
 /// FNV-1a 32bit（offset basis 2166136261、prime 16777619）
 /// 型コード（spec/bytecode.md §6 の sig）

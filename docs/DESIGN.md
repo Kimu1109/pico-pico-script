@@ -490,7 +490,7 @@ fn write_u32(v: u32) { ... }
 
 - モジュールの version を 1 → 2 にします（VM は 2 だけを受け付ける）。
 - 関数表の `n_ret` は 2 まで（`CALLI` の n_ret も 2 まで）。
-- opcode `RET2`（0x4D、`( a b -- )`）：2 セルを返す。検証では、`RET2` の時点で深さ 2、n_ret = 2 の関数にだけ使える。コア 88 → 89 個。
+- opcode `RET2`（0x4D、`( a b -- )`）：2 セルを返す。検証では、`RET2` の時点で深さ 2、n_ret = 2 の関数にだけ使える。コア 89 → 90 個。
 - ROM の文字列の形を「本体のバイト列だけ」にする（上記）。
 - C の API の `pps_rom_str` をなくします（`str` の引数も `pps_mem_ro` で読む。§6.2）。`pps_bind.h` の `pps_arg_str` は、ref と長さから読むものに置き換えます。
 - 見込み：VM の Flash は `RET2` で増え、`pps_rom_str` で減るので、ほぼ変わらない（測って記録する）。
@@ -593,7 +593,8 @@ typedef struct {
 pps_status   pps_vm_init(pps_vm *vm, const pps_config *cfg);
 pps_status   pps_load(pps_vm *vm, const uint8_t *module, uint32_t size); /* 検証→ネイティブ解決→RAM を0埋め→__init 実行 */
 int32_t     pps_find_export(const pps_vm *vm, const char *name);      /* 見つからなければ -1 */
-pps_status   pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_args, uint32_t *ret);
+pps_status   pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_args,
+                      uint32_t *ret, uint8_t n_ret);
 void        pps_arena_reset(pps_vm *vm);
 uint32_t    pps_trap_pc(const pps_vm *vm);   /* 直近のトラップ位置（コード領域内のオフセット） */
 uint8_t     pps_trap_arg(const pps_vm *vm);  /* TRAP 命令のオペランド */
@@ -603,7 +604,7 @@ uint32_t    pps_fnv1a(const char *s);
 
 - `natives_sorted` が 1 のとき、`pps_vm_init` は表が name_hash の狭義の昇順になっていることを確かめ（O(n)）、なっていなければ `PPS_E_BADMOD` を返します。0 のときは今までどおり線形探索です。
 
-- `pps_call` は、`n_args` が関数表と一致しない場合に `PPS_E_BADMOD` を返します。
+- `pps_call` は、`n_args` が関数表と一致しない場合に `PPS_E_BADMOD` を返します。`ret` は `n_ret` 個のセルを受け取る配列で、関数の戻り値（0〜2 セル。2 はスライスと `str`、§4.8）の先頭から `n_ret` 個までを書き、残りは捨てます（P12 で `n_ret` を足した。モジュールが何セル返しても、ホストの配列の外には書かない）。
 - `pps_call` はネイティブ関数の中から再入しないものとします（v0 では検出してエラーにする）。
 - モジュールのバイト列は、`pps_vm` が使っている間は有効でなければなりません（XIP でそのまま読むため）。
 
@@ -774,9 +775,10 @@ P11 は完了条件を満たしました（2026-12-18）。VM は変えていま
 
 P12 は次の順で進めます。
 
-1. VM とモジュール形式：version 2、`RET2`、n_ret = 2、ROM の文字列の形、`pps_rom_str` をなくす。spec/bytecode.md と `pps_opcodes.h` を同じコミットで直し、`ppsasm` で VM テストを書く。
+1. VM とモジュール形式：version 2、`RET2`、n_ret = 2、`pps_call` の `n_ret`。spec/bytecode.md と `pps_opcodes.h` を同じコミットで直し、`ppsasm` で VM テストを書く。
+   （済み。VM の Flash は §1 の条件で 4,767 B（+42 B）。ファジングで、2 セルを返すエクスポートがホストの 1 セルの `ret` の外に書く問題が見つかり、`pps_call` に `ret` の大きさ `n_ret` を足した）
 2. コンパイラ：`str` を `&[u8]` に、スライスと `str` のフィールド・要素・戻り値・空の初期値、範囲、`==`、`match`、使われない関数を入れない。
-3. 出力：`print`・`println`・`f"..."`、`std/std.pico`（`write_str`・`millis`・`write_i32`・`write_u32`）、各ポート（posix・NuttX・template・ブラウザ）と3言語のバインド。e2e・ベンチ・埋め込みのテストを `println` に移す。
+3. 出力：ROM の文字列の形と `str` の引数の形（`pps_rom_str` をなくす）、`print`・`println`・`f"..."`、`std/std.pico`（`write_str`・`millis`・`write_i32`・`write_u32`）、各ポート（posix・NuttX・template・ブラウザ）と3言語のバインド。e2e・ベンチ・埋め込みのテストを `println` に移す。
 4. 資料（言語ガイド・移植ガイド・bind/README）、VS Code の文法、言語サーバー、プレイグラウンド、サイズの計測。
 
 テスト用のネイティブ関数として、posix ポートは標準の4つ（`print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`millis() -> u32`。§4.7）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。

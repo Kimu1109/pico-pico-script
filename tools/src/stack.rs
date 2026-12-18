@@ -30,10 +30,10 @@ pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
     }
     let index_of = |pc: usize| instrs.binary_search_by_key(&pc, |(p, _)| *p).ok();
 
-    // 関数の末尾を素通りしないこと（最後の命令が RET/RET1/JMP*/TRAP）
+    // 関数の末尾を素通りしないこと（最後の命令が RET/RET1/RET2/JMP*/TRAP）
     let (last_pc, last) = instrs.last().unwrap();
-    if !matches!(last.info.code, op::RET | op::RET1 | op::JMP | op::JMP_S | op::TRAP) {
-        return Err(format!("{last_pc:#06x}: function must end with RET, RET1, JMP, JMP_S or TRAP (found {})", last.info.name));
+    if !matches!(last.info.code, op::RET | op::RET1 | op::RET2 | op::JMP | op::JMP_S | op::TRAP) {
+        return Err(format!("{last_pc:#06x}: function must end with RET, RET1, RET2, JMP, JMP_S or TRAP (found {})", last.info.name));
     }
 
     for (pc, ins) in &instrs {
@@ -86,8 +86,8 @@ pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
             }
             op::CALLI => {
                 let Operand::LocalOff(n, r) = ins.operand else { unreachable!() };
-                if r > 1 {
-                    return Err(format!("{pc:#06x}: CALLI n_ret {r} > 1"));
+                if r > 2 {
+                    return Err(format!("{pc:#06x}: CALLI n_ret {r} > 2"));
                 }
                 (n as i32 + 1, r as i32)
             }
@@ -117,12 +117,13 @@ pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
                     return Err(format!("{pc:#06x}: RET in a function that returns a value"));
                 }
             }
-            op::RET1 => {
-                if d != 1 {
-                    return Err(format!("{pc:#06x}: RET1 with stack depth {d} (must be 1)"));
+            op::RET1 | op::RET2 => {
+                let want = if code == op::RET1 { 1 } else { 2 };
+                if d != want {
+                    return Err(format!("{pc:#06x}: {} with stack depth {d} (must be {want})", ins.info.name));
                 }
-                if f.n_ret != 1 {
-                    return Err(format!("{pc:#06x}: RET1 in a function that returns no value"));
+                if f.n_ret as i32 != want {
+                    return Err(format!("{pc:#06x}: {} in a function that returns {} value(s)", ins.info.name, f.n_ret));
                 }
             }
             op::TRAP => {}

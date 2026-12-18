@@ -1,5 +1,5 @@
 ; requires: !trusted
-; CALLI の検証：n_ret は 1 まで（手順5）、スタックは n_args + 1 を降ろして n_ret を積む（手順6）
+; CALLI の検証：n_ret は 2 まで（手順5）、スタックは n_args + 1 を降ろして n_ret を積む（手順6）
 .func f 0 0 0
     RET
 
@@ -11,7 +11,12 @@ at:
 
 ; entry: main
 
-; n_ret = 2 は拒否
+; n_ret = 3 は拒否
+; entry: main
+; patch: at+2 3
+; load: BADMOD
+
+; n_ret = 2 だと RET の時点で深さ 2
 ; entry: main
 ; patch: at+2 2
 ; load: BADMOD

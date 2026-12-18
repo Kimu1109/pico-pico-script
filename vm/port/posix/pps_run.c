@@ -303,7 +303,7 @@ int main(int argc, char **argv)
         free(mod);
         return 1;
     }
-    st = pps_call(&vm, (uint16_t)func, NULL, 0, &ret);
+    st = pps_call(&vm, (uint16_t)func, NULL, 0, &ret, 1);
     fflush(stdout);
     if (st != PPS_OK) {
         fprintf(stderr, "trap: %s at pc=%" PRIu32, status_name(st), pps_trap_pc(&vm));

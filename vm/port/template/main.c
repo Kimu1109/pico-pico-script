@@ -127,7 +127,7 @@ int main(int argc, char **argv)
         printf("export not found: %s\n", entry);
         return 1;
     }
-    st = pps_call(&g_vm, (uint16_t)func, NULL, 0, NULL);
+    st = pps_call(&g_vm, (uint16_t)func, NULL, 0, NULL, 0);
     if (st != PPS_OK) {
         report("trap", st);
         return 1;

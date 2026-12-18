@@ -99,6 +99,7 @@ typedef enum {
     X(RET,      0x4A, PPS_OPD_NONE,   0, 0)         \
     X(RET1,     0x4B, PPS_OPD_NONE,   1, 0)         \
     X(CALLI,    0x4C, PPS_OPD_U8_U8, -1, -1)        \
+    X(RET2,     0x4D, PPS_OPD_NONE,   2, 0)         \
     /* 0x50 メモリ（ref + off, 毎回範囲検査） */   \
     X(LD8_U,    0x50, PPS_OPD_U8,     1, 1)         \
     X(LD8_S,    0x51, PPS_OPD_U8,     1, 1)         \

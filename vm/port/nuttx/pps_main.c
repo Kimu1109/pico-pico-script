@@ -209,7 +209,7 @@ static struct run_result run(const uint8_t *module, uint32_t size, const char *e
         r.no_entry = 1;
         return r;
     }
-    r.call = pps_call(&g_vm, (uint16_t)func, NULL, 0, &ret);
+    r.call = pps_call(&g_vm, (uint16_t)func, NULL, 0, &ret, 1);
     t2 = now_stamp();
     r.call_us = elapsed_us(t1, t2);
     return r;

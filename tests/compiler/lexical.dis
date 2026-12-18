@@ -1,4 +1,4 @@
-; ppb version=1 flags=0x0000 globals=0 rom=12 code=47
+; ppb version=2 flags=0x0000 globals=0 rom=12 code=47
 .native print_i32 1 0 0x852d    ; #0
 .native print_str 1 0 0x81d4    ; #1
 .export main -> func 1

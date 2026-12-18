@@ -1,4 +1,4 @@
-; ppb version=1 flags=0x0000 globals=12 rom=8 code=97
+; ppb version=2 flags=0x0000 globals=12 rom=8 code=97
 .export step -> func 6
 ; rom 0000: 01 00 02 00 01 02 03 00                          ........
 

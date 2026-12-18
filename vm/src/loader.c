@@ -79,7 +79,7 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
     /* 手順1：magic・version・flags・各サイズ */
     if (m == NULL || size < PPS_HEADER_SIZE ||
         m[0] != 'P' || m[1] != 'P' || m[2] != 'B' || m[3] != '0' ||
-        pps_rd16(m + 4) != 1u) {
+        pps_rd16(m + 4) != 2u) {
         return PPS_E_BADMOD;
     }
     flags = pps_rd16(m + 6);
@@ -139,7 +139,7 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
     /* 手順3：関数表 */
     for (i = 0; i < n_funcs; i++) {
         const uint8_t *f = pps_func_entry(vm, i);
-        if (pps_rd32(f) >= code_size || f[5] < f[4] || f[7] > 1u) {
+        if (pps_rd32(f) >= code_size || f[5] < f[4] || f[7] > 2u) {
             return PPS_E_BADMOD;
         }
         if (i == 0u && (f[4] != 0u || f[7] != 0u)) {
@@ -193,7 +193,7 @@ pps_status pps_load(pps_vm *vm, const uint8_t *m, uint32_t size)
     pps_arena_reset(vm);
 
     /* 関数0（__init）でグローバルを初期化する */
-    st = pps_call(vm, 0u, NULL, 0u, NULL);
+    st = pps_call(vm, 0u, NULL, 0u, NULL, 0u);
     if (st != PPS_OK) {
         vm->state = 0u;
         vm->mod = NULL;
