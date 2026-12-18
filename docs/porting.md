@@ -141,7 +141,7 @@ if (p != NULL) {
 | 状態 | 意味 |
 | --- | --- |
 | `PPS_E_BADMOD` | モジュールの検証に失敗した・ネイティブ関数がない／型が違う・バッファが足りない・`pps_call` の使い方の誤り |
-| `PPS_E_BOUNDS` `PPS_E_DIV0` `PPS_E_MEM` `PPS_E_STACK` `PPS_E_OOM` | 実行中のトラップ（[言語ガイド](language.md) §13） |
+| `PPS_E_BOUNDS` `PPS_E_DIV0` `PPS_E_MEM` `PPS_E_STACK` `PPS_E_OOM` | 実行中のトラップ（[言語ガイド](language.md) §14） |
 | `PPS_E_TRAP` | スクリプトの `trap(n)`・`assert`、またはネイティブ関数が返したエラー。`pps_trap_arg()` で n |
 
 表示の例（テンプレートの `report()`）：

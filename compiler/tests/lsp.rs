@@ -344,3 +344,29 @@ fn stdio() {
     drop(stdin);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn print_and_fstrings() {
+    // print・println（DESIGN.md §4.8）：f"..." の { } の中の名前にもホバーでき、補完に println が出る
+    let mut f = Fixture::new("print");
+    let lib = format!("{LIB}extern fn write_str(s: str)\nfn write_i32(v: i32) {{\n    write_str(\"0\")\n}}\n");
+    f.open("lib.pico", &lib);
+    let t = MAIN.replace("origin.y = k", "var s: str = \"ab\"\n    println(f\"k={k} s={s[1..]}\")");
+    let out = f.open("main.pico", &t);
+    assert_eq!(diags_for(&out, &f.uri("main.pico")), &[] as &[Json], "{out:?}");
+    assert_eq!(f.hover("main.pico", &t, "{k}", 1), code("var k: i32"));
+    assert_eq!(f.hover("main.pico", &t, "{s[1..]}", 1), code("var s: str"));
+    let (l, _) = find(&t, "println(f");
+    let all = f.labels("main.pico", l, 4);
+    for want in ["print", "println", "write_str", "write_i32"] {
+        assert!(all.iter().any(|x| x == want), "missing {want} in {all:?}");
+    }
+    // f"..." の中のエラーは、その式の位置
+    let bad = t.replace("{k}", "{nope}");
+    let out = f.change("main.pico", &bad);
+    let d = diags_for(&out, &f.uri("main.pico"));
+    assert_eq!(d.len(), 1, "{out:?}");
+    let (l, c) = find(&bad, "nope");
+    assert_eq!(d[0].at("range.start.line").as_i64(), Some(l as i64));
+    assert_eq!(d[0].at("range.start.character").as_i64(), Some(c as i64));
+}
