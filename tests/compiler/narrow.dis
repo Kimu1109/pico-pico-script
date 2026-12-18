@@ -1,9 +1,14 @@
 ; ppb version=2 flags=0x0000 globals=0 rom=0 code=96
+.export wrap8 -> func 1
+.export wrap_s -> func 2
+.export bits -> func 3
+.export neg -> func 4
+.export casts -> func 5
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=2 locals=2 max_stack=3 ret=1    ; wrap8
+.func 1 args=2 locals=2 max_stack=3 ret=1    ; wrap8 (export)
   0001  LDL0
   0002  LDL1
   0003  LDL1
@@ -16,7 +21,7 @@
   000a  ZEXT8
   000b  RET1
 
-.func 2 args=2 locals=5 max_stack=4 ret=1    ; wrap_s
+.func 2 args=2 locals=5 max_stack=4 ret=1    ; wrap_s (export)
   000c  LDL0
   000d  LDL0
   000e  DIV_S
@@ -51,19 +56,19 @@
   002f  SHR_S
   0030  RET1
 
-.func 3 args=1 locals=1 max_stack=1 ret=1    ; bits
+.func 3 args=1 locals=1 max_stack=1 ret=1    ; bits (export)
   0031  LDL0
   0032  BNOT
   0033  ZEXT16
   0034  RET1
 
-.func 4 args=1 locals=1 max_stack=1 ret=1    ; neg
+.func 4 args=1 locals=1 max_stack=1 ret=1    ; neg (export)
   0035  LDL0
   0036  NEG
   0037  SEXT8
   0038  RET1
 
-.func 5 args=4 locals=10 max_stack=2 ret=1    ; casts
+.func 5 args=4 locals=10 max_stack=2 ret=1    ; casts (export)
   0039  LDL0
   003a  ZEXT8
   003b  STL 4

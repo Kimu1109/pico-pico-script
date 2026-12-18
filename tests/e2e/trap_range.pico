@@ -1,0 +1,18 @@
+// 範囲の検査（DESIGN.md §4.8）：0 <= a <= b <= len でなければ PPS_E_BOUNDS で止まる（BCHKV を 2 回）
+// expect: 2
+// expect: 0
+// expect: 4
+// trap: BOUNDS
+
+extern fn print_i32(v: i32)
+var a: [u8; 4]
+
+fn sub(s: &[u8], lo: i32, hi: i32) -> i32 { return s[lo..hi].len }
+
+export fn main() {
+    print_i32(sub(&a, 1, 3))
+    print_i32(sub(&a, 4, 4))           // 空でも範囲内なら止まらない
+    print_i32(sub(&a, 0, 4))
+    print_i32(sub(&a, 3, 2))           // a > b
+    print_i32(99)
+}

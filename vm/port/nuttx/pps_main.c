@@ -85,9 +85,9 @@ void host_print_u32(uint32_t v)
     out(buf, (size_t)n);
 }
 
-void host_print_str(const char *s)
+void host_print_str(const char *s, uint32_t len)
 {
-    out(s, strlen(s));
+    out(s, len);
     out("\n", 1);
 }
 

@@ -1,3 +1,4 @@
-// 参照の型のグローバルにも初期値が要る
-// error: 3:5: a variable of type &[u8] needs an initial value
-var s: &[u8]
+// 1 セルの参照の型のグローバルには初期値が要る（スライスと str は空で始まる。DESIGN.md §4.8）
+// error: 4:5: a variable of type &[u8; 4] needs an initial value
+var a: [u8; 4]
+var s: &[u8; 4]

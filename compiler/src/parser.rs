@@ -639,7 +639,15 @@ impl Parser {
         loop {
             if self.is_p("[") {
                 let pos = self.next().pos;
-                let idx = self.inner_expr()?;
+                // 範囲 x[a..b]・x[a..]・x[..b]（DESIGN.md §4.8）
+                let lo = if self.is_p("..") { None } else { Some(self.inner_expr()?) };
+                if self.eat_p("..") {
+                    let hi = if self.is_p("]") { None } else { Some(Box::new(self.inner_expr()?)) };
+                    self.expect_p("]")?;
+                    e = Expr { kind: ExprKind::Range(Box::new(e), lo.map(Box::new), hi), pos };
+                    continue;
+                }
+                let Some(idx) = lo else { unreachable!() };
                 self.expect_p("]")?;
                 e = Expr { kind: ExprKind::Index(Box::new(e), Box::new(idx)), pos };
             } else if self.is_p(".") {

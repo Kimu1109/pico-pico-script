@@ -103,6 +103,17 @@ pub fn disassemble_with(m: &Module, names: &Names, func_names: &[String]) -> Str
     s
 }
 
+/// pc の命令が定数を積む命令（PUSH_0・PUSH_1・PUSH_I8・PUSH_I16・PUSH_I32）なら、その値
+fn push_const_at(m: &Module, pc: usize) -> Option<u32> {
+    let ins = decode(&m.code, pc, m.code.len()).ok()?;
+    match (ins.info.code, &ins.operand) {
+        (op::PUSH_0, _) => Some(0),
+        (op::PUSH_1, _) => Some(1),
+        (op::PUSH_I8 | op::PUSH_I16 | op::PUSH_I32, Operand::Int(v)) => Some(*v as u32),
+        _ => None,
+    }
+}
+
 fn format_instr(m: &Module, names: &Names, func_names: &[String], pc: usize, ins: &crate::decode::Instr) -> String {
     let name = ins.info.name;
     let next = (pc + ins.len) as i64;
@@ -126,7 +137,8 @@ fn format_instr(m: &Module, names: &Names, func_names: &[String], pc: usize, ins
                 Some(n) => format!("{name} {v}    ; {}", names.show(n.name_hash)),
                 None => format!("{name} {v}"),
             },
-            op::PUSH_ROM => match rom_str(&m.rom, *v as usize) {
+            // 直後に長さの定数を積んでいれば、str として中身を添える
+            op::PUSH_ROM => match push_const_at(m, next as usize).and_then(|n| rom_str(&m.rom, *v as usize, n as usize)) {
                 Some(txt) => format!("{name} {v}    ; {txt:?}"),
                 None => format!("{name} {v}"),
             },
@@ -144,16 +156,13 @@ fn format_instr(m: &Module, names: &Names, func_names: &[String], pc: usize, ins
     }
 }
 
-/// ROM 上の「u16 長さ＋本体＋NUL」を文字列として読めれば返す。
-/// 定数の表（DESIGN.md §4.7）を文字列と見誤らないよう、制御文字（NUL・タブ・改行を除く）を含むものは文字列としない
-fn rom_str(rom: &[u8], off: usize) -> Option<String> {
-    let len = u16::from_le_bytes([*rom.get(off)?, *rom.get(off + 1)?]) as usize;
-    let body = rom.get(off + 2..off + 2 + len)?;
-    if *rom.get(off + 2 + len)? != 0 {
-        return None;
-    }
-    if body.iter().any(|&c| (c < 0x20 && !matches!(c, 0 | b'\t' | b'\n' | b'\r')) || c == 0x7F)
-        || (!body.is_empty() && body.iter().all(|&c| c == 0))
+/// ROM の off から len バイトを文字列として読めれば返す（str は本体と長さ。DESIGN.md §4.8）。
+/// 定数の表（DESIGN.md §4.7）を文字列と見誤らないよう、制御文字（NUL・タブ・改行を除く）を含むものと、NUL だけのものは文字列としない
+fn rom_str(rom: &[u8], off: usize, len: usize) -> Option<String> {
+    let body = rom.get(off..off.checked_add(len)?)?;
+    if len == 0
+        || body.iter().all(|&c| c == 0)
+        || body.iter().any(|&c| (c < 0x20 && !matches!(c, 0 | b'\t' | b'\n' | b'\r')) || c == 0x7F)
     {
         return None;
     }

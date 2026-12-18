@@ -1,0 +1,5 @@
+// 定数の範囲は始まりが終わり以下
+// error: 4:13: range start 3 is greater than its end 1
+fn f(s: str) -> str {
+    return s[3..1]
+}

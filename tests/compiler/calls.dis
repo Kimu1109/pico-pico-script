@@ -2,12 +2,13 @@
 .native read_u8 0 1 0x58be    ; #0
 .native read_i16 0 1 0x57df    ; #1
 .native log2 2 0 0x720c    ; #2
+.export fib -> func 1
 .export main -> func 2
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=1 locals=1 max_stack=2 ret=1    ; fib
+.func 1 args=1 locals=1 max_stack=2 ret=1    ; fib (export)
   0001  LDL0
   0002  PUSH_I8 2
   0004  BR_GE_S 0008

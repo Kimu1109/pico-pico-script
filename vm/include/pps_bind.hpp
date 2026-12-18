@@ -10,11 +10,12 @@
  *   // cfg.natives = natives.data(); cfg.n_natives = natives.size(); cfg.natives_sorted = 1;
  *
  * サンク（pps_native_fn の形）は関数の型からテンプレートで作り、name_hash と sig は constexpr で計算する。
- * 表の name は NULL（名前の文字列を Flash に置かない）。標準ライブラリのヘッダは使わない（フリースタンディング向け）。
+ * 表の name は NULL（名前の文字列を Flash に置かない）。標準ライブラリのヘッダは、あれば <string_view> だけを使う（フリースタンディング向け）。
  * 例外・RTTI は使わない（-fno-exceptions -fno-rtti で使える）。
  *
  * 型の対応：bool、8/16/32 ビットの整数（int・long などの別名も幅と符号で決まる）、float、
- * const char *（str、引数のみ。不正な ref ならサンクが PPS_E_MEM を返す）。戻り値は void、上の型（str を除く）、
+ * str（引数のみ）：pps::str（data()・size()）か、<string_view> があれば std::string_view。NUL 終端はない
+ * （DESIGN.md §4.8。不正な ref ならサンクが PPS_E_MEM を返す）。戻り値は void、上の型（str を除く）、
  * または pps_status（戻り値なしのネイティブとして扱い、PPS_OK 以外でスクリプトを止める）。
  * スライス：&[T] は pps::slice<T>、&mut [T] は pps::slice_mut<T>（T は bool・int8_t〜uint32_t・float）。
  * 中身は整列していないリトルエンディアンなので、要素は s[i]・s.set(i, v) で読み書きする（uint8_t なら data() も使える）。
@@ -29,7 +30,32 @@
 
 #include "pps_bind.h"
 
+#if defined(__has_include)
+#if __has_include(<string_view>)
+#include <string_view>
+#define PPS_BIND_STRING_VIEW 1
+#endif
+#endif
+
 namespace pps {
+
+/* str の引数（ポインタと長さ。NUL 終端はない） */
+class str {
+public:
+    constexpr str(const char *p, uint32_t n) : p_(p), n_(n) {}
+    constexpr const char *data() const { return p_; }
+    constexpr uint32_t size() const { return n_; }
+    constexpr bool empty() const { return n_ == 0u; }
+    /* i < size() であること（範囲は検査しない） */
+    constexpr char operator[](uint32_t i) const { return p_[i]; }
+    constexpr const char *begin() const { return p_; }
+    constexpr const char *end() const { return p_ + n_; }
+
+private:
+    const char *p_;
+    uint32_t n_;
+};
+
 namespace detail {
 
 template <class A, class B> struct same { static constexpr bool value = false; };
@@ -108,11 +134,20 @@ template <> struct conv<float> {
     static float arg(pps_vm *, const uint32_t *a) { return pps_arg_f32(a[0]); }
     static uint32_t ret(float f) { return pps_ret_f32(f); }
 };
-template <> struct conv<const char *> {
-    static constexpr uint8_t code = PPS_T_STR;
-    /* 呼び出しの前に ok で確かめてあるので NULL にはならない */
-    static const char *arg(pps_vm *vm, const uint32_t *a) { return pps_arg_str(vm, a[0]); }
+/* str は &[u8] と同じ型コード、ref と長さの 2 セル。呼び出しの前に check で確かめてあるので NULL にはならない */
+template <> struct conv<str> {
+    static constexpr uint8_t code = static_cast<uint8_t>(PPS_T_SLICE + PPS_T_U8);
+    static str arg(pps_vm *vm, const uint32_t *a) { return str(pps_arg_str(vm, a[0], a[1]), a[1]); }
 };
+#ifdef PPS_BIND_STRING_VIEW
+template <> struct conv<std::string_view> {
+    static constexpr uint8_t code = static_cast<uint8_t>(PPS_T_SLICE + PPS_T_U8);
+    static std::string_view arg(pps_vm *vm, const uint32_t *a)
+    {
+        return std::string_view(pps_arg_str(vm, a[0], a[1]), a[1]);
+    }
+};
+#endif
 /* 値渡しの const（f(const int x)）は関数の型に現れないので扱わなくてよい */
 
 /* スライスの要素の読み書き（リトルエンディアン、整列していない） */
@@ -194,7 +229,12 @@ template <class T> struct conv<slice_mut<T>> {
 
 template <class T> struct cells { static constexpr unsigned long value = 1; };
 template <class T> constexpr bool ok(pps_vm *, const uint32_t *) { return true; }
-template <> inline bool ok<const char *>(pps_vm *vm, const uint32_t *a) { return pps_arg_str(vm, a[0]) != nullptr; }
+template <> inline bool ok<str>(pps_vm *vm, const uint32_t *a) { return pps_arg_str(vm, a[0], a[1]) != nullptr; }
+template <> struct cells<str> { static constexpr unsigned long value = 2; };
+#ifdef PPS_BIND_STRING_VIEW
+template <> inline bool ok<std::string_view>(pps_vm *vm, const uint32_t *a) { return pps_arg_str(vm, a[0], a[1]) != nullptr; }
+template <> struct cells<std::string_view> { static constexpr unsigned long value = 2; };
+#endif
 
 template <class T> struct cells<slice<T>> { static constexpr unsigned long value = 2; };
 template <class T> struct cells<slice_mut<T>> { static constexpr unsigned long value = 2; };

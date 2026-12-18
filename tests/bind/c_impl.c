@@ -1,6 +1,4 @@
 /* tests/bind/c.pico の関数の実装（動作は c.pico の説明のとおり） */
-#include <string.h>
-
 #include "c_impl.h"
 #include "pps_bind.h"
 
@@ -14,11 +12,21 @@ uint16_t c_u16(uint16_t x) { return (uint16_t)(x + 1u); }
 int32_t c_sub(int32_t a, int32_t b) { return a - b; }
 uint32_t c_inv(uint32_t x) { return ~x; }
 float c_mul(float a, float b) { return a * b; }
-uint32_t c_len(const char *s) { return (uint32_t)strlen(s); }
-
-int32_t c_mix(int8_t a, uint8_t b, int16_t c, uint16_t d, int32_t e, uint32_t f, bool g, const char *s)
+/* str：ポインタと長さ（NUL 終端はない）。中身の 'a' の数を長さに足して、中身が届いていることも見る */
+static uint32_t count_a(const char *s, uint32_t len)
 {
-    return a + b + c + d + e + (int32_t)(f >> 16) + (g ? 7 : 0) + (int32_t)strlen(s);
+    uint32_t n = 0, i;
+    for (i = 0; i < len; i++) {
+        n += s[i] == 'a' ? 1u : 0u;
+    }
+    return n;
+}
+uint32_t c_len(const char *s, uint32_t len) { return len + 100u * count_a(s, len); }
+
+int32_t c_mix(int8_t a, uint8_t b, int16_t c, int32_t e, uint32_t f, bool g, const char *s, uint32_t len)
+{
+    (void)s;
+    return a + b + c + e + (int32_t)(f >> 16) + (g ? 7 : 0) + (int32_t)len;
 }
 
 void c_store_impl(int32_t v) { stored = v; }

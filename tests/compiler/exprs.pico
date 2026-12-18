@@ -1,28 +1,28 @@
 // 式（§4.5）：優先順位、単項演算子、比較（符号付き・符号なし）、&& と || の短絡評価、評価順
-fn prec(a: i32, b: i32, c: i32) -> i32 {
+export fn prec(a: i32, b: i32, c: i32) -> i32 {
     return a + b * c - (a - b) / c % 3 << 1 & 0xF0 ^ a | b
 }
 
-fn unary(a: i32, u: u32) -> i32 {
+export fn unary(a: i32, u: u32) -> i32 {
     return -a + ~a + (~u) as i32
 }
 
-fn cmp_s(a: i32, b: i32) -> bool {
+export fn cmp_s(a: i32, b: i32) -> bool {
     return a < b || a <= b && a > b || a >= b && a == b || a != b
 }
 
-fn cmp_u(a: u32, b: u32) -> bool {
+export fn cmp_u(a: u32, b: u32) -> bool {
     return a < b || a <= b || a > b || a >= b
 }
 
-fn logic(a: bool, b: bool) -> bool {
+export fn logic(a: bool, b: bool) -> bool {
     return !a && b || a
 }
 
-fn is_zero(a: i32) -> bool {
+export fn is_zero(a: i32) -> bool {
     return a == 0               // EQZ
 }
 
-fn add_imm(a: i32) -> i32 {
+export fn add_imm(a: i32) -> i32 {
     return a + 5 - 3            // ADDI8 を2回
 }

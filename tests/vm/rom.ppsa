@@ -1,20 +1,22 @@
-; PUSH_ROM と ROM からの読み出し、print_str
+; PUSH_ROM と ROM からの読み出し、print_str（str は ROM の本体と長さ。DESIGN.md §4.8）
 .native print_i32 1 0
-.native print_str 1 0
+.native print_str 2 0
 .str hello "hello"
 .str world "w\x6frld\t!"
 .bytes data 0x01 0x02 0x80 0xFF
 
 .func main 0 0 0 export
     PUSH_ROM hello
+    PUSH_I8 5
     CALLN print_str
     PUSH_ROM world
+    PUSH_I8 7
     CALLN print_str
     PUSH_ROM hello
-    LD16_U 0            ; 長さフィールド
-    CALLN print_i32
+    PUSH_I8 3
+    CALLN print_str     ; 先頭の 3 バイトだけ
     PUSH_ROM hello
-    LD8_U 2             ; 'h'
+    LD8_U 0             ; 'h'
     CALLN print_i32
     PUSH_ROM data
     LD8_S 2             ; 0x80 → -128
@@ -29,7 +31,7 @@
 
 ; expect: hello
 ; expect: world	!
-; expect: 5
+; expect: hel
 ; expect: 104
 ; expect: -128
 ; expect: 513

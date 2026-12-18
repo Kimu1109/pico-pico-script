@@ -1,0 +1,8 @@
+// str の match で同じ文字列を 2 回書けない
+// error: 6:14: this pattern repeats an earlier pattern
+fn f(s: str) {
+    match s {
+        "a", "b" => {}
+        "c", "a" => {}
+    }
+}

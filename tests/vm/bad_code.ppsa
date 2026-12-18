@@ -3,7 +3,7 @@
 ; 関数：0 = __init, 1 = helper, 2 = main
 .native print_i32 1 0
 .globals 8
-.str s "x"                  ; ROM は 4 バイト
+.bytes s 1 0 0x78 0           ; ROM は 4 バイト
 
 .func helper 1 1 1
     LDL0

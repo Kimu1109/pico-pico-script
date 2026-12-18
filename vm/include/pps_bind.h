@@ -31,7 +31,6 @@ extern "C" {
 #define PPS_T_I32  6u
 #define PPS_T_U32  7u
 #define PPS_T_F32  8u
-#define PPS_T_STR  9u
 #define PPS_T_SLICE     0x40u /* &[T] は PPS_T_SLICE + T */
 #define PPS_T_SLICE_MUT 0x80u /* &mut [T] は PPS_T_SLICE_MUT + T */
 
@@ -58,10 +57,11 @@ static inline float pps_arg_f32(uint32_t v)
     return f;
 }
 
-/* str：NUL 終端つきの本体を返す。不正な ref なら NULL（サンクは PPS_E_MEM を返す） */
-static inline const char *pps_arg_str(const pps_vm *vm, uint32_t v)
+/* str：ref と長さ len の 2 セルで届く。本体の先頭を返す（NUL 終端はない。DESIGN.md §4.8）。
+ * 範囲外なら NULL（サンクは PPS_E_MEM を返す）。len が 0 でも範囲内なら NULL ではない。 */
+static inline const char *pps_arg_str(const pps_vm *vm, uint32_t ref, uint32_t len)
 {
-    return pps_rom_str(vm, v, NULL);
+    return (const char *)pps_mem_ro(vm, ref, len);
 }
 
 /* ---- スライスの引数（DESIGN.md §4.7） ----

@@ -1,9 +1,11 @@
 ; ppb version=2 flags=0x0000 globals=44 rom=0 code=127
+.export f -> func 1
+.export unsigned -> func 2
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=2 locals=4 max_stack=2 ret=0    ; f
+.func 1 args=2 locals=4 max_stack=2 ret=0    ; f (export)
   0001  LDL0
   0002  STL 2
   0004  LDL2
@@ -72,7 +74,7 @@
   0065  MCOPY 8
   0068  RET
 
-.func 2 args=1 locals=2 max_stack=2 ret=1    ; unsigned
+.func 2 args=1 locals=2 max_stack=2 ret=1    ; unsigned (export)
   0069  LDL0
   006a  STL 1
   006c  LDL1

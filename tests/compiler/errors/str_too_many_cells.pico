@@ -1,0 +1,3 @@
+// str は 2 セルなので、ネイティブ関数の引数の上限 8 セルに数える
+// error: 3:11: native function 'f' has more than 8 parameter cells
+extern fn f(a: str, b: str, c: str, d: str, e: i32)

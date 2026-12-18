@@ -6,7 +6,7 @@ extern fn set_mode(m: Mode, l: Led) -> Led   // sig は中身の型（i16・u8�
 
 var leds: [Led; 4]
 
-fn sparse(m: Mode) -> i32 {
+export fn sparse(m: Mode) -> i32 {
     match m {
         Mode.Off => return 0
         Mode.Slow => return 1
@@ -15,7 +15,7 @@ fn sparse(m: Mode) -> i32 {
     return -1
 }
 
-fn dense(x: u16) -> u8 {
+export fn dense(x: u16) -> u8 {
     var r: u8 = 0
     match x {
         10 => r = 1
@@ -27,7 +27,7 @@ fn dense(x: u16) -> u8 {
     return r
 }
 
-fn range(x: i8) -> bool {
+export fn range(x: i8) -> bool {
     match x {
         -10..=-1 => return true
         100..=127 => return true
@@ -35,7 +35,7 @@ fn range(x: i8) -> bool {
     return false
 }
 
-fn conv(n: i32) {
+export fn conv(n: i32) {
     leds[n] = set_mode(n as Mode, leds[0])
     leds[1] = n as Led
 }

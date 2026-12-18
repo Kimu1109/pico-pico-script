@@ -1,0 +1,5 @@
+// str（&[u8]）の中身には書けない
+// error: 4:6: cannot assign through a '&' reference (it is read-only; use '&mut')
+fn f(s: str) {
+    s[0] = 65
+}

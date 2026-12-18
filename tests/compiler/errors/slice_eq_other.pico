@@ -1,0 +1,5 @@
+// == は str（&[u8]）どうしだけ。ほかの要素型のスライスは比べられない
+// error: 4:14: operator '==' cannot be applied to type &[i32]
+fn f(a: &[i32], b: &[i32]) -> bool {
+    return a == b
+}

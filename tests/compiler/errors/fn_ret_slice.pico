@@ -1,3 +1,0 @@
-// 関数の値の型でもスライスは返せない
-// error: 3:16: a slice cannot be returned (a return value is one cell)
-var g: fn() -> &[u8]

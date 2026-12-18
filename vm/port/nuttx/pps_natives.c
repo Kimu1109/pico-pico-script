@@ -42,11 +42,11 @@ static pps_status ppsb_pps_nuttx_natives_millis(pps_vm *vm, const uint32_t *args
 static pps_status ppsb_pps_nuttx_natives_print_str(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)ret;
-    const char *s0 = pps_arg_str(vm, args[0]);
+    const char *s0 = pps_arg_str(vm, args[0], args[1]);
     if (s0 == NULL) {
         return PPS_E_MEM;
     }
-    host_print_str(s0);
+    host_print_str(s0, args[1]);
     return PPS_OK;
 }
 
@@ -56,6 +56,6 @@ const pps_native_def pps_nuttx_natives[] = {
     { NULL, 0x17C9CBF5u, 1u, 0u, 0x852Du, ppsb_pps_nuttx_natives_print_i32 }, /* print_i32 */
     { NULL, 0x36DDE1A1u, 1u, 0u, 0x86BEu, ppsb_pps_nuttx_natives_print_u32 }, /* print_u32 */
     { NULL, 0x48668817u, 0u, 1u, 0x5A6Au, ppsb_pps_nuttx_natives_millis }, /* millis */
-    { NULL, 0x70BB0C00u, 1u, 0u, 0x81D4u, ppsb_pps_nuttx_natives_print_str }, /* print_str */
+    { NULL, 0x70BB0C00u, 2u, 0u, 0xB9A2u, ppsb_pps_nuttx_natives_print_str }, /* print_str */
 };
 const uint16_t pps_nuttx_natives_count = 5u;

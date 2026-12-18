@@ -40,8 +40,8 @@ static pps_status n_print_u32(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 
 static pps_status n_print_str(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
-    uint16_t len;
-    const char *s = pps_rom_str(vm, args[0], &len);
+    uint32_t len = args[1];
+    const char *s = pps_arg_str(vm, args[0], len); /* NUL 終端はない（DESIGN.md §4.8） */
     (void)ret;
     if (s == NULL) {
         return PPS_E_MEM;
@@ -93,16 +93,16 @@ static pps_status n_test_add(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 /* 手書きの表。name_hash と sig は起動時に計算する（types[0] は戻り値、残りは引数の型コード）。 */
 static const struct {
     const char *name;
-    uint8_t n_args, n_ret;
+    uint8_t n_args, n_ret, n_types; /* n_types：types の個数（str は 2 セルで型コードは 1 つ） */
     uint8_t types[3];
     pps_native_fn fn;
 } base[] = {
-    { "print_i32", 1, 0, { PPS_T_VOID, PPS_T_I32 },           n_print_i32 },
-    { "print_u32", 1, 0, { PPS_T_VOID, PPS_T_U32 },           n_print_u32 },
-    { "print_str", 1, 0, { PPS_T_VOID, PPS_T_STR },           n_print_str },
-    { "millis",    0, 1, { PPS_T_U32 },                       n_millis    },
-    { "check",     1, 0, { PPS_T_VOID, PPS_T_BOOL },          n_check     },
-    { "test_add",  2, 1, { PPS_T_I32, PPS_T_I32, PPS_T_I32 }, n_test_add  },
+    { "print_i32", 1, 0, 2, { PPS_T_VOID, PPS_T_I32 },           n_print_i32 },
+    { "print_u32", 1, 0, 2, { PPS_T_VOID, PPS_T_U32 },           n_print_u32 },
+    { "print_str", 2, 0, 2, { PPS_T_VOID, PPS_T_SLICE + PPS_T_U8 }, n_print_str },
+    { "millis",    0, 1, 1, { PPS_T_U32 },                       n_millis    },
+    { "check",     1, 0, 2, { PPS_T_VOID, PPS_T_BOOL },          n_check     },
+    { "test_add",  2, 1, 3, { PPS_T_I32, PPS_T_I32, PPS_T_I32 }, n_test_add  },
 };
 
 #define N_BASE (sizeof(base) / sizeof(base[0]))
@@ -152,7 +152,7 @@ const pps_native_def *pps_posix_natives(uint16_t *n)
         d.name_hash = pps_fnv1a(base[i].name);
         d.n_args = base[i].n_args;
         d.n_ret = base[i].n_ret;
-        d.sig = pps_sig(base[i].types, (size_t)base[i].n_args + 1u);
+        d.sig = pps_sig(base[i].types, base[i].n_types);
         d.fn = base[i].fn;
         merged[n_merged++] = d;
     }

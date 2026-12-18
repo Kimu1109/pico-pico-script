@@ -1,0 +1,5 @@
+// 範囲の a・b は i32（DESIGN.md §4.8）
+// error: 4:17: range bounds must be i32, found u8
+fn f(s: str, n: u8) -> str {
+    return s[0..n]
+}

@@ -1,0 +1,13 @@
+// 範囲の終わりが長さを超えると PPS_E_BOUNDS（符号なしで比べるので、負の値も止まる）
+// expect: 1
+// trap: BOUNDS
+
+extern fn print_i32(v: i32)
+
+fn tail(s: str, n: i32) -> str { return s[n..] }
+
+export fn main() {
+    print_i32(tail("ab", 1).len)
+    print_i32(tail("ab", 3).len)
+    print_i32(99)
+}

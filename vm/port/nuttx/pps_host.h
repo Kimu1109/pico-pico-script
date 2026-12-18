@@ -9,7 +9,7 @@
 
 void host_print_i32(int32_t v);
 void host_print_u32(uint32_t v);
-void host_print_str(const char *s);
+void host_print_str(const char *s, uint32_t len);
 uint32_t host_millis(void);
 int32_t host_test_add(int32_t a, int32_t b);
 

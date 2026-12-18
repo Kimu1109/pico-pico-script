@@ -1,9 +1,10 @@
 ; ppb version=2 flags=0x0000 globals=4 rom=0 code=345
+.export f -> func 1
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=1 locals=2 max_stack=2 ret=0    ; f
+.func 1 args=1 locals=2 max_stack=2 ret=0    ; f (export)
   0001  PUSH_0
   0002  STL 1
   0004  JMP 014a

@@ -1,0 +1,8 @@
+// str の match のパターンは文字列リテラルだけ（DESIGN.md §4.8）
+// error: 6:9: a match pattern for str must be a string literal
+const ON = "ON"
+fn f(s: str) {
+    match s {
+        ON => {}
+    }
+}

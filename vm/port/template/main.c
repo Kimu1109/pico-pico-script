@@ -37,7 +37,7 @@ static pps_vm        g_vm;
 /* ---- 1. ネイティブ関数（natives.pico の宣言に対応） ---- */
 void port_print_i32(int32_t v) { printf("%" PRId32 "\n", v); }
 void port_print_u32(uint32_t v) { printf("%" PRIu32 "\n", v); }
-void port_print_str(const char *s) { printf("%s\n", s); }
+void port_print_str(const char *s, uint32_t len) { printf("%.*s\n", (int)len, s); }
 uint32_t port_millis(void)
 {
     /* ボードの起動からのミリ秒に置き換える（SysTick など）。ここでは標準 C の clock() で代用する */

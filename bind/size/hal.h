@@ -10,7 +10,7 @@ extern "C" {
 void gpio_write(uint8_t pin, bool on);
 uint32_t millis(void);
 int32_t add(int32_t a, int32_t b);
-uint32_t slen(const char *s);
+uint32_t slen(const char *s, uint32_t len);
 pps_status check(int32_t v);
 #ifdef __cplusplus
 }

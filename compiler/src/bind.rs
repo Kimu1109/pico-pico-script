@@ -80,7 +80,6 @@ fn suffix(t: &Ty) -> &'static str {
         Ty::I32 => "i32",
         Ty::U32 => "u32",
         Ty::F32 => "f32",
-        Ty::Str => "str",
         _ => unreachable!("not a native type"),
     }
 }
@@ -190,7 +189,7 @@ pub fn generate(inputs: &[Input], opt: &Options) -> Result<Generated, String> {
     for b in &binds {
         let e = &b.ext;
         let _ = write!(c, "\n/* {} */\nstatic pps_status ppsb_{t}_{}(pps_vm *vm, const uint32_t *args, uint32_t *ret)\n{{\n", sig_text(e), e.name);
-        let uses_vm = e.params.iter().any(|p| matches!(p, Ty::Str | Ty::Slice(..)));
+        let uses_vm = e.params.iter().any(|p| matches!(p, Ty::Slice(..)));
         if !uses_vm {
             c += "    (void)vm;\n";
         }
@@ -204,10 +203,12 @@ pub fn generate(inputs: &[Input], opt: &Options) -> Result<Generated, String> {
         let mut k = 0; // セルの位置（スライスは ref と要素数の 2 セル）
         for (i, p) in e.params.iter().enumerate() {
             match p {
-                Ty::Str => {
-                    let _ = writeln!(c, "    const char *s{i} = pps_arg_str(vm, args[{k}]);");
+                Ty::Slice(_, _) if e.strs[i] => {
+                    // str：NUL 終端のない「ポインタと長さ」（DESIGN.md §4.8）
+                    let _ = writeln!(c, "    const char *s{i} = pps_arg_str(vm, args[{k}], args[{}]);", k + 1);
                     let _ = writeln!(c, "    if (s{i} == NULL) {{\n        return PPS_E_MEM;\n    }}");
                     args.push(format!("s{i}"));
+                    args.push(format!("args[{}]", k + 1));
                 }
                 Ty::Slice(el, m) => {
                     let size = el.repr().scalar_size();
@@ -278,7 +279,9 @@ fn sig_text(e: &ExternDecl) -> String {
     let ps: Vec<String> = e
         .params
         .iter()
-        .map(|p| match p {
+        .zip(&e.strs)
+        .map(|(p, &s)| match p {
+            Ty::Slice(..) if s => "str".to_string(),
             Ty::Slice(el, m) => format!("&{}[{}]", if *m { "mut " } else { "" }, suffix(el)),
             p => suffix(p).to_string(),
         })

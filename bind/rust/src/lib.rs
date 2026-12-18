@@ -13,7 +13,7 @@
 //! - 左の名前がスクリプトの `extern fn` の名前、`=>` の右が呼ぶ Rust の関数（パス）です。
 //! - `extern "C"` のサンクと、name_hash の昇順に並べた `static` の登録表をコンパイル時に作ります。
 //!   name_hash と sig は `const fn` で計算し、`name` は NULL です。名前のハッシュが重なるとコンパイルエラーです。
-//! - 引数の型：`bool` `i8` `u8` `i16` `u16` `i32` `u32` `f32` と [`PpsStr`]（str）、
+//! - 引数の型：`bool` `i8` `u8` `i16` `u16` `i32` `u32` `f32` と、str の `&[u8]` か [`PpsStr`]（NUL 終端はない）、
 //!   スライスの `&[T]`・`&mut [T]`（T は上の数値型と `bool`。ref と要素数の 2 セル）。
 //!   2・4 バイトの要素のスライスはリトルエンディアンのターゲットだけで使え、要素が整列していなければ
 //!   （VM の RAM やモジュールを整列していない場所に置いたとき）サンクは `Status::Mem` を返します。
@@ -23,7 +23,7 @@
 //!   個数は `NAME.len()` です。
 //!
 //! VM の型（`pps_vm`・`pps_native_def`・`pps_status`）は `#[repr(C)]` で写したものを持ちます。
-//! リンクには VM（`ppsvm`）の `pps_rom_str`（`PpsStr`）・`pps_mem_ro`・`pps_mem_rw`（スライス）が要ります。
+//! リンクには VM（`ppsvm`）の `pps_mem_ro`・`pps_mem_rw`（スライスと str）が要ります。
 
 #![no_std]
 
@@ -70,7 +70,6 @@ pub struct NativeDef {
 unsafe impl Sync for NativeDef {}
 
 extern "C" {
-    fn pps_rom_str(vm: *const Vm, r: u32, len: *mut u16) -> *const u8;
     fn pps_mem_ro(vm: *const Vm, r: u32, len: u32) -> *const u8;
     fn pps_mem_rw(vm: *mut Vm, r: u32, len: u32) -> *mut u8;
 }
@@ -86,7 +85,6 @@ pub mod tcode {
     pub const I32: u8 = 6;
     pub const U32: u8 = 7;
     pub const F32: u8 = 8;
-    pub const STR: u8 = 9;
     /// `&[T]` は `SLICE + T`
     pub const SLICE: u8 = 0x40;
     /// `&mut [T]` は `SLICE_MUT + T`
@@ -116,27 +114,18 @@ pub const fn sig(codes: &[u8]) -> u16 {
     }
 }
 
-/// str の引数。ROM の文字列（NUL 終端つき）を指す
+/// str の引数（`&[u8]` と同じ形。ref と長さの 2 セルで、NUL 終端はない。DESIGN.md §4.8）
 #[derive(Clone, Copy)]
-pub struct PpsStr<'a> {
-    ptr: *const u8,
-    len: u16,
-    _l: PhantomData<&'a [u8]>,
-}
+pub struct PpsStr<'a>(pub &'a [u8]);
 
 impl<'a> PpsStr<'a> {
-    /// 本体（NUL を含まない）
+    /// 本体のバイト列
     pub fn as_bytes(&self) -> &'a [u8] {
-        // SAFETY: pps_rom_str が返した、len バイトが読める ROM 上の領域
-        unsafe { core::slice::from_raw_parts(self.ptr, self.len as usize) }
-    }
-    /// NUL 終端つきの先頭（C の関数に渡すとき）
-    pub fn as_ptr(&self) -> *const c_char {
-        self.ptr.cast()
+        self.0
     }
     /// UTF-8 として読めれば &str
     pub fn to_str(&self) -> Option<&'a str> {
-        core::str::from_utf8(self.as_bytes()).ok()
+        core::str::from_utf8(self.0).ok()
     }
 }
 
@@ -271,16 +260,11 @@ scalar!(u32, U32, |v| v, |x| x);
 scalar!(f32, F32, |v| f32::from_bits(v), |x| x.to_bits());
 
 impl Arg for PpsStr<'_> {
-    const CODE: u8 = tcode::STR;
+    const CODE: u8 = tcode::SLICE + tcode::U8;
+    const CELLS: u8 = 2;
     #[inline(always)]
     unsafe fn from_cells(vm: *mut Vm, a: *const u32) -> Option<Self> {
-        let mut len = 0u16;
-        let p = pps_rom_str(vm, *a, &mut len);
-        if p.is_null() {
-            None
-        } else {
-            Some(PpsStr { ptr: p, len, _l: PhantomData })
-        }
+        <&[u8] as Arg>::from_cells(vm, a).map(PpsStr)
     }
 }
 

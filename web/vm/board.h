@@ -8,7 +8,7 @@
 
 PPS_WEB_IMPORT("print_i32") void web_print_i32(int32_t v);
 PPS_WEB_IMPORT("print_u32") void web_print_u32(uint32_t v);
-PPS_WEB_IMPORT("print_str") void web_print_str(const char *s);
+PPS_WEB_IMPORT("print_str") void web_print_str(const char *s, uint32_t len);
 PPS_WEB_IMPORT("millis") uint32_t web_millis(void);
 PPS_WEB_IMPORT("led_set") void web_led_set(uint8_t n, bool on);
 PPS_WEB_IMPORT("button_read") bool web_button_read(uint8_t n);

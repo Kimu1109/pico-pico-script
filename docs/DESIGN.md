@@ -132,7 +132,7 @@ pico-pico-script/
 | `i16` `u16` | 2B | |
 | `i32` `u32` | 4B | |
 | `f32` | 4B | `PPS_ENABLE_F32` 有効時のみ |
-| `str` | 4B（ROM ref） | 文字列リテラルの型。ネイティブ関数の引数にだけ使える（P12 で `&[u8]` の別名になる。§4.8） |
+| `str` | 8B（ref と長さ） | `&[u8]` の別名。文字列リテラルの型（P12 から。§4.8） |
 | `[T; N]` | size(T)×N | N はコンパイル時定数。N >= 1 |
 | `struct S` | 下記 | |
 
@@ -598,7 +598,6 @@ pps_status   pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n
 void        pps_arena_reset(pps_vm *vm);
 uint32_t    pps_trap_pc(const pps_vm *vm);   /* 直近のトラップ位置（コード領域内のオフセット） */
 uint8_t     pps_trap_arg(const pps_vm *vm);  /* TRAP 命令のオペランド */
-const char *pps_rom_str(const pps_vm *vm, uint32_t ref, uint16_t *len); /* str 引数の取得。不正なら NULL */
 uint32_t    pps_fnv1a(const char *s);
 ```
 
@@ -628,7 +627,7 @@ C・C++・Rust の関数をスクリプトから呼べるようにする仕組�
 | `i8` `i16` `i32` | `int8_t` `int16_t` `int32_t` | 同左 | `i8` `i16` `i32` | 拡張済みの値を符号付きに（実装定義の変換を避けるヘルパーを使う） |
 | `u8` `u16` `u32` | `uint8_t` `uint16_t` `uint32_t` | 同左 | `u8` `u16` `u32` | そのまま切り詰め |
 | `f32` | `float` | `float` | `f32` | ビット列を `memcpy` / `from_bits` |
-| `str`（引数のみ） | `const char *` | `const char *` | `PpsStr`（`&[u8]` を返す） | `pps_rom_str` で取り出す。不正な ref なら `PPS_E_MEM` を返す。NUL 終端つき（P12 で §4.8 の形に変わる） |
+| `str`（引数のみ） | `const char *s, uint32_t len` | `std::string_view`（なければ `pps::str`） | `&[u8]` か `PpsStr` | 2 セル（ref と長さ）。`pps_mem_ro` で取り出し、不正なら `PPS_E_MEM` を返す。NUL 終端はない（§4.8） |
 
 戻り値は `void` か上の型のどれか1つ（`str` を除く）です。サンクが `PPS_OK` 以外を返す手段として、関数が
 `pps_status` を返す形（戻り値なし）も使えます。C++・Rust のオブジェクトは、生のポインタをスクリプトに渡さず、
@@ -778,6 +777,7 @@ P12 は次の順で進めます。
 1. VM とモジュール形式：version 2、`RET2`、n_ret = 2、`pps_call` の `n_ret`。spec/bytecode.md と `pps_opcodes.h` を同じコミットで直し、`ppsasm` で VM テストを書く。
    （済み。VM の Flash は §1 の条件で 4,767 B（+42 B）。ファジングで、2 セルを返すエクスポートがホストの 1 セルの `ret` の外に書く問題が見つかり、`pps_call` に `ret` の大きさ `n_ret` を足した）
 2. コンパイラ：`str` を `&[u8]` に、スライスと `str` のフィールド・要素・戻り値・空の初期値、範囲、`==`、`match`、使われない関数を入れない。
+   （済み。3 のうち ROM の文字列の形（本体だけ）と `str` の引数の形（2 セル、`pps_rom_str` をなくす）、3言語のバインドもここで済ませた。VM の Flash は §1 の条件で 4,705 B（−62 B）。標準のネイティブ関数はまだ `print_*` のまま（`print_str` は 2 セルの引数）。テストは `tests/compiler/str_values.pico`・`dce.pico` のゴールデン、範囲と `match` の型エラー 18 件、e2e の `strings.pico`・`trap_range*.pico`、バインドの e2e の `str` の引数）
 3. 出力：ROM の文字列の形と `str` の引数の形（`pps_rom_str` をなくす）、`print`・`println`・`f"..."`、`std/std.pico`（`write_str`・`millis`・`write_i32`・`write_u32`）、各ポート（posix・NuttX・template・ブラウザ）と3言語のバインド。e2e・ベンチ・埋め込みのテストを `println` に移す。
 4. 資料（言語ガイド・移植ガイド・bind/README）、VS Code の文法、言語サーバー、プレイグラウンド、サイズの計測。
 

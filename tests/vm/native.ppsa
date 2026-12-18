@@ -1,7 +1,7 @@
 ; 0x40 CALLN：引数と戻り値のあるネイティブ呼び出し
 .native test_add 2 1
 .native print_i32 1 0
-.native print_str 1 0
+.native print_str 2 0
 .native check 1 0
 .str s "native ok"
 
@@ -17,6 +17,7 @@
     PUSH_1
     CALLN check
     PUSH_ROM s
+    PUSH_I8 9           ; str は ref と長さ（DESIGN.md §4.8）
     CALLN print_str
     RET
 

@@ -1,10 +1,13 @@
 ; ppb version=2 flags=0x0000 globals=0 rom=0 code=61
 .native tick 0 1 0x5f80    ; #0
+.export branch -> func 1
+.export loops -> func 2
+.export forever -> func 3
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=1 locals=1 max_stack=2 ret=1    ; branch
+.func 1 args=1 locals=1 max_stack=2 ret=1    ; branch (export)
   0001  LDL0
   0002  PUSH_0
   0003  BR_GE_S 0008
@@ -17,7 +20,7 @@
   000d  PUSH_1
   000e  RET1
 
-.func 2 args=0 locals=1 max_stack=2 ret=0    ; loops
+.func 2 args=0 locals=1 max_stack=2 ret=0    ; loops (export)
   000f  PUSH_0
   0010  STL 0
   0012  JMP_S 0027
@@ -42,5 +45,5 @@
   0038  RET
   0039  JMP_S 0034
 
-.func 3 args=0 locals=0 max_stack=0 ret=1    ; forever
+.func 3 args=0 locals=0 max_stack=0 ret=1    ; forever (export)
   003b  JMP_S 003b

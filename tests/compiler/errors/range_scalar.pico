@@ -1,0 +1,5 @@
+// スカラーの範囲は取れない
+// error: 4:13: cannot take a range of a value of type i32
+fn f(x: i32) {
+    var y = x[0..1]
+}

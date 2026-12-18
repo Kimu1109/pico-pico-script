@@ -1,9 +1,11 @@
 ; ppb version=2 flags=0x0000 globals=388 rom=0 code=137
+.export read -> func 1
+.export write -> func 2
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=2 locals=3 max_stack=3 ret=1    ; read
+.func 1 args=2 locals=3 max_stack=3 ret=1    ; read (export)
   0001  GADDR 24
   0004  LDL0
   0005  BCHK 3
@@ -51,7 +53,7 @@
   005e  LDL2
   005f  RET1
 
-.func 2 args=1 locals=1 max_stack=2 ret=0    ; write
+.func 2 args=1 locals=1 max_stack=2 ret=0    ; write (export)
   0060  GADDR 60
   0063  LDL0
   0064  BCHK 300

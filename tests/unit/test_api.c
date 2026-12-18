@@ -88,7 +88,7 @@ static void test_init(void)
     /* ロード前 */
     CHECK(pps_find_export(&vm, "main") == -1);
     CHECK(pps_call(&vm, 0, NULL, 0, NULL, 0) == PPS_E_BADMOD);
-    CHECK(pps_rom_str(&vm, PPS_REF_ROM, NULL) == NULL);
+    CHECK(pps_mem_ro(&vm, PPS_REF_ROM, 0u) == NULL);
     CHECK(pps_trap_pc(&vm) == 0);
     CHECK(pps_trap_arg(&vm) == 0);
 }

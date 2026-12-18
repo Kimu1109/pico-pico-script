@@ -31,12 +31,12 @@ fn inv(x: u32) -> u32 {
 fn mul(a: f32, b: f32) -> f32 {
     a * b
 }
-fn len(s: PpsStr) -> u32 {
-    s.as_bytes().len() as u32
+fn len(s: &[u8]) -> u32 {
+    s.len() as u32 + 100 * s.iter().filter(|&&c| c == b'a').count() as u32
 }
 #[allow(clippy::too_many_arguments)]
-fn mix(a: i8, b: u8, c: i16, d: u16, e: i32, f: u32, g: bool, s: PpsStr) -> i32 {
-    a as i32 + b as i32 + c as i32 + d as i32 + e + (f >> 16) as i32 + if g { 7 } else { 0 } + s.as_bytes().len() as i32
+fn mix(a: i8, b: u8, c: i16, e: i32, f: u32, g: bool, s: PpsStr) -> i32 {
+    a as i32 + b as i32 + c as i32 + e + (f >> 16) as i32 + if g { 7 } else { 0 } + s.as_bytes().len() as i32
 }
 fn store(v: i32) {
     STORED.store(v, Ordering::Relaxed);
@@ -79,8 +79,8 @@ natives! {
         rs_sub(a: i32, b: i32) -> i32 => sub,
         rs_inv(x: u32) -> u32 => inv,
         rs_mul(a: f32, b: f32) -> f32 => mul,
-        rs_len(s: PpsStr) -> u32 => len,
-        rs_mix(a: i8, b: u8, c: i16, d: u16, e: i32, f: u32, g: bool, s: PpsStr) -> i32 => mix,
+        rs_len(s: &[u8]) -> u32 => len,
+        rs_mix(a: i8, b: u8, c: i16, e: i32, f: u32, g: bool, s: PpsStr) -> i32 => mix,
         rs_store(v: i32) => store,
         rs_load() -> i32 => load,
         rs_check(v: i32) -> Result<(), Status> => check,

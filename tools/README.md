@@ -30,7 +30,7 @@ cargo run -q -p ppstools --bin ppsdis -- /tmp/call.ppb
 ```
 .native print_i32 1 0          ; ネイティブ関数（名前 引数の数 戻り値の数 [sig]）。宣言順に番号 0, 1, ...
 .globals 16                    ; globals_size（バイト、4 の倍数）
-.str msg "hi\n"                ; ROM 文字列（u16 長さ＋本体＋NUL）。msg は長さフィールドの位置
+.str msg "hi\n"                ; ROM 文字列（本体のバイト列だけ）。str の値は PUSH_ROM msg と長さ（PUSH_I8 3）
 .bytes tbl 1 2 0xFF            ; ROM の生バイト列
 
 .func main 0 1 0 export        ; 関数（名前 引数 ローカル(引数を含む) 戻り値 [export]）
@@ -54,7 +54,7 @@ loop:                          ; コードラベル（関数内で有効）
 | `.version N` | ヘッダの version（省略時 2。古い版を拒否するテスト用） |
 | `.gexport NAME OFF SIZE` | グローバルのエクスポート表のエントリ（`export var`。RAM 領域内の位置とバイト数） |
 | `.native NAME NARGS NRET [SIG]` | ネイティブ表のエントリ。名前は FNV-1a でハッシュする。SIG は型シグネチャ（spec/bytecode.md §6、省略時 0 = 照合しない）。逆アセンブラは 0 でないときだけ出す |
-| `.str LABEL "..."` | ROM 文字列。エスケープは `\n \t \r \\ \" \0 \xHH`。各項目は 2 バイト境界から置く |
+| `.str LABEL "..."` | ROM 文字列（本体のバイト列だけ。長さ・NUL は置かない。DESIGN.md §4.8）。エスケープは `\n \t \r \\ \" \0 \xHH`。各項目は前の項目のすぐ後ろに置く |
 | `.bytes LABEL B...` | ROM の生バイト列 |
 | `.func NAME NARGS NLOCALS NRET [export]` | 関数を始める。`export` を付けると同名でエクスポートする |
 | `.export NAME [FUNC]` | エクスポート（FUNC を省略すると NAME と同じ関数） |

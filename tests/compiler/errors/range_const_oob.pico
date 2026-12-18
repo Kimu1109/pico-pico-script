@@ -1,0 +1,6 @@
+// 定数の範囲は長さを超えられない
+// error: 5:13: range end 5 is out of bounds for length 4
+var a: [u8; 4]
+fn f() -> str {
+    return a[1..5]
+}

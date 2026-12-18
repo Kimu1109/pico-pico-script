@@ -1,0 +1,24 @@
+// 使われない関数はモジュールに入れない（DESIGN.md §4.8）。残すのはエクスポート・__init・定数の式から
+// 使う関数と、そこから呼ぶ・関数の値として使う関数。番号は残した順に詰める
+extern fn print_i32(v: i32)
+extern fn print_str(s: str)
+
+fn unused() { print_str("never") }      // 使われない：ネイティブ print_str と ROM の "never" も入らない
+fn only_from_unused() -> i32 { return 1 }
+fn dead_loop() { dead_loop() }           // 自分を呼ぶだけ
+
+fn helper(x: i32) -> i32 { return x + 1 }
+fn by_value(x: i32) -> i32 { return x * 2 }
+fn from_init() -> i32 { return 7 }
+fn in_table() {}
+
+var g = from_init()                      // __init から呼ぶ
+const T: [fn(); 1] = [in_table]          // 定数の表から使う
+
+export fn main() {
+    var f: fn(i32) -> i32 = by_value
+    print_i32(helper(f(3)))
+    T[0]()
+}
+
+fn unused_too() -> i32 { return only_from_unused() }

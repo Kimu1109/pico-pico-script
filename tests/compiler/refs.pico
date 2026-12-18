@@ -10,10 +10,10 @@ var cur: &mut P = &mut ps[1]                   // GADDR
 
 extern fn send(data: &[u8]) -> i32             // sig のスライス：0x43
 
-fn get(s: &[u8], i: i32) -> u8 { return s[i] } // BCHKV
-fn move(p: &mut P, d: i16) { p.x += d }        // LDL0; DUP; LD16_S 0; …; ST16 0
-fn at(i: i32) -> &mut P { return &mut ps[i] }  // 参照を返す
-fn len(s: &[u8]) -> i32 { return s.len }       // 2 セル目
+export fn get(s: &[u8], i: i32) -> u8 { return s[i] } // BCHKV
+export fn move(p: &mut P, d: i16) { p.x += d }        // LDL0; DUP; LD16_S 0; …; ST16 0
+export fn at(i: i32) -> &mut P { return &mut ps[i] }  // 参照を返す
+export fn len(s: &[u8]) -> i32 { return s.len }       // 2 セル目
 
 export fn main() -> i32 {
     var n = send(&buf)                         // &[u8; 8] → &[u8]：GADDR; PUSH_I8 8

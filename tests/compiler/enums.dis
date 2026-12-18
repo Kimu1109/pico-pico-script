@@ -1,10 +1,14 @@
 ; ppb version=2 flags=0x0000 globals=4 rom=0 code=129
 .native set_mode 2 1 0xb3b2    ; #0
+.export sparse -> func 1
+.export dense -> func 2
+.export range -> func 3
+.export conv -> func 4
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=1 locals=1 max_stack=2 ret=1    ; sparse
+.func 1 args=1 locals=1 max_stack=2 ret=1    ; sparse (export)
   0001  LDL0
   0002  PUSH_I8 -1
   0004  BR_EQ 0010
@@ -23,7 +27,7 @@
   0017  PUSH_I8 -1
   0019  RET1
 
-.func 2 args=1 locals=2 max_stack=1 ret=1    ; dense
+.func 2 args=1 locals=2 max_stack=1 ret=1    ; dense (export)
   001a  PUSH_0
   001b  STL 1
   001d  LDL0
@@ -46,7 +50,7 @@
   004b  LDL1
   004c  RET1
 
-.func 3 args=1 locals=1 max_stack=2 ret=1    ; range
+.func 3 args=1 locals=1 max_stack=2 ret=1    ; range (export)
   004d  LDL0
   004e  ADDI8 10
   0050  PUSH_I8 9
@@ -63,7 +67,7 @@
   0061  PUSH_0
   0062  RET1
 
-.func 4 args=1 locals=1 max_stack=3 ret=0    ; conv
+.func 4 args=1 locals=1 max_stack=3 ret=0    ; conv (export)
   0063  GADDR 0
   0066  LDL0
   0067  BCHK 4

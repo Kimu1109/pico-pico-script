@@ -1,0 +1,5 @@
+// str の大小は比べられない
+// error: 4:14: operator '<' cannot be applied to type str
+fn f(a: str, b: str) -> bool {
+    return a < b
+}

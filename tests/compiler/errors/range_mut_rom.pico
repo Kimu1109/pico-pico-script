@@ -1,0 +1,6 @@
+// ROM の表から &mut の範囲は作れない
+// error: 5:12: cannot make a '&mut' range: the data is read-only (a constant in ROM, or behind '&')
+const T: [u8; 2] = [1, 2]
+fn f() -> &mut [u8] {
+    return &mut T[0..1]
+}

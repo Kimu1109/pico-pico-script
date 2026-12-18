@@ -1,0 +1,130 @@
+; ppb version=2 flags=0x0000 globals=32 rom=28 code=169
+.native print_str 2 0 0xb9a2    ; #0
+.export name -> func 1
+.export set -> func 2
+.export ranges -> func 3
+.export eq -> func 4
+.export drop2 -> func 5
+; rom 0000: 54 55 52 4e 20 4f 4e 00 00 00 00 80 07 00 00 00  TURN ON.........
+; rom 0010: 05 00 00 80 02 00 00 00 4f 46 46 00              ........OFF.
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=1 locals=1 max_stack=2 ret=2    ; name (export)
+  0001  GADDR 8
+  0004  LDL0
+  0005  BCHK 2
+  0008  IDX 12
+  000b  DUP
+  000c  LD32 0
+  000e  SWAP
+  000f  LD32 4
+  0011  RET2
+
+.func 2 args=3 locals=5 max_stack=3 ret=0    ; set (export)
+  0012  GADDR 8
+  0015  LDL0
+  0016  BCHK 2
+  0019  IDX 12
+  001c  DUP
+  001d  LDL1
+  001e  ST32 0
+  0020  LDL2
+  0021  ST32 4
+  0023  LDL3
+  0024  LDL 4
+  0026  STG 1
+  0029  STG 0
+  002c  RET
+
+.func 3 args=4 locals=4 max_stack=3 ret=0    ; ranges (export)
+  002d  PUSH_ROM 5    ; "ON"
+  0030  PUSH_I8 2
+  0032  CALLN 0    ; print_str
+  0034  LDL3
+  0035  LDL1
+  0036  ADDI8 1
+  0038  BCHKV
+  0039  DROP
+  003a  LDL2
+  003b  LDL3
+  003c  ADDI8 1
+  003e  BCHKV
+  003f  DROP
+  0040  LDL0
+  0041  LDL2
+  0042  IDX 1
+  0045  LDL3
+  0046  LDL2
+  0047  SUB
+  0048  CALLN 0    ; print_str
+  004a  PUSH_1
+  004b  LDL1
+  004c  ADDI8 1
+  004e  BCHKV
+  004f  DROP
+  0050  LDL0
+  0051  ADDI8 1
+  0053  LDL1
+  0054  ADDI8 -1
+  0056  CALLN 0    ; print_str
+  0058  LDL3
+  0059  LDL1
+  005a  ADDI8 1
+  005c  BCHKV
+  005d  DROP
+  005e  LDL0
+  005f  LDL3
+  0060  CALLN 0    ; print_str
+  0062  RET
+
+.func 4 args=2 locals=2 max_stack=4 ret=1    ; eq (export)
+  0063  LDL0
+  0064  LDL1
+  0065  PUSH_ROM 5    ; "ON"
+  0068  PUSH_I8 2
+  006a  CALL 6    ; __str_eq
+  006d  JNZ_S 0071
+  006f  JMP_S 0073
+  0071  PUSH_1
+  0072  RET1
+  0073  LDL0
+  0074  LDL1
+  0075  PUSH_ROM 24    ; "OFF"
+  0078  PUSH_I8 3
+  007a  CALL 6    ; __str_eq
+  007d  EQZ
+  007e  RET1
+
+.func 5 args=0 locals=0 max_stack=2 ret=0    ; drop2 (export)
+  007f  PUSH_0
+  0080  CALL 1    ; name
+  0083  DROP
+  0084  DROP
+  0085  RET
+
+.func 6 args=4 locals=5 max_stack=3 ret=1    ; __str_eq
+  0086  LDL1
+  0087  LDL3
+  0088  BR_NE 00a7
+  008a  PUSH_0
+  008b  STL 4
+  008d  JMP_S 00a0
+  008f  LDL0
+  0090  LDL 4
+  0092  ADD
+  0093  LD8_U 0
+  0095  LDL2
+  0096  LDL 4
+  0098  ADD
+  0099  LD8_U 0
+  009b  BR_NE 00a7
+  009d  INCL 4, 1
+  00a0  LDL 4
+  00a2  LDL1
+  00a3  BR_LT_U 008f
+  00a5  PUSH_1
+  00a6  RET1
+  00a7  PUSH_0
+  00a8  RET1

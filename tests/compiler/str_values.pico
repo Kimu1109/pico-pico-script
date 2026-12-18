@@ -1,0 +1,37 @@
+// P12（DESIGN.md §4.8）：str・スライスの値のコード。ROM の文字列は本体だけで、同じ内容や一部はまとめる
+extern fn print_str(s: str)
+
+const MENU: [str; 2] = ["TURN ON", "ON"]  // "ON" は "TURN ON" の後ろ 2 バイトを指す
+struct Item { name: str, id: u8 }
+var items: [Item; 2]
+var g: str
+
+// 戻り値は RET2、フィールドの読み出しは DUP; LD32; SWAP; LD32
+export fn name(i: i32) -> str { return items[i].name }
+
+// フィールドへの書き込み（DUP; ref; ST32; 長さ; ST32）と空の初期値
+export fn set(i: i32, s: str) {
+    items[i].name = s
+    var e: str
+    g = e
+}
+
+// 範囲：定数の範囲はコンパイル時に計算、実行時は BCHKV を 2 回
+export fn ranges(s: str, a: i32, b: i32) {
+    print_str(MENU[0][5..])
+    print_str(s[a..b])
+    print_str(s[1..])
+    print_str(s[..b])
+}
+
+// == は隠れた関数 __str_eq を呼ぶ。match も同じ
+export fn eq(s: str) -> bool {
+    match s {
+        "ON" => { return true }
+        else => {}
+    }
+    return s != "OFF"
+}
+
+// 2 セルを返す呼び出しの結果を捨てる文は DROP 2 回
+export fn drop2() { name(0) }

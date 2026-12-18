@@ -1,7 +1,7 @@
 // ジャンプの短縮（§5）：rel8 で届くものは *_S、届かないものは rel16
 var g: i32
 
-fn f(n: i32) {
+export fn f(n: i32) {
     var i = 0
     while i < n {
         g = g + 0

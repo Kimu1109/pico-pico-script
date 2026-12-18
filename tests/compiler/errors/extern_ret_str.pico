@@ -1,0 +1,3 @@
+// ネイティブ関数は str を返せない（戻り値は 1 セル）
+// error: 3:21: a native function cannot return a slice or str (a native returns one cell)
+extern fn name() -> str

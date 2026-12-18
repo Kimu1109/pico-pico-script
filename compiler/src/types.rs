@@ -17,7 +17,6 @@ pub enum Ty {
     I32,
     U32,
     F32,
-    Str,
     Arr(Box<Ty>, u32),
     Struct(usize),
     /// enum（番号と中身の整数型。DESIGN.md §4.7）
@@ -43,7 +42,8 @@ impl Ty {
             "i32" => Ty::I32,
             "u32" => Ty::U32,
             "f32" => Ty::F32,
-            "str" => Ty::Str,
+            // str は &[u8] の別名（DESIGN.md §4.8）
+            "str" => Ty::Slice(Box::new(Ty::U8), false),
             _ => return None,
         })
     }
@@ -63,7 +63,6 @@ impl Ty {
             Ty::I32 => tcode::I32,
             Ty::U32 => tcode::U32,
             Ty::F32 => tcode::F32,
-            Ty::Str => tcode::STR,
             _ => unreachable!("aggregate in native signature"),
         }
     }
@@ -93,6 +92,11 @@ impl Ty {
     /// 引数・ローカル・戻り値・スカラーのグローバルに置ける型（スカラー・参照・スライス）
     pub fn is_value(&self) -> bool {
         self.is_scalar() || matches!(self, Ty::Ref(..) | Ty::Slice(..))
+    }
+
+    /// str（&[u8]・&mut [u8]）か
+    pub fn is_bytes(&self) -> bool {
+        matches!(self, Ty::Slice(e, _) if **e == Ty::U8)
     }
 
     /// 値のセル数（スライスは 2）

@@ -1,0 +1,5 @@
+// str と整数は比べられない
+// error: 4:14: mismatched types in '==': str and i32
+fn f(a: str) -> bool {
+    return a == 1
+}

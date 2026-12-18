@@ -4,7 +4,7 @@
 var k: i32 = 7                                 // __init の line（宣言の位置）
 var z: i32                                     // 初期値なし：命令を出さないので line もない
 
-fn loops(n: i32) -> i32 {
+export fn loops(n: i32) -> i32 {
     var s = 0
     for i in 0..n {                            // 末尾の INCL と条件に変数 i の位置
         s += i

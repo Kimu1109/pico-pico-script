@@ -1,6 +1,0 @@
-// str 型の変数は作れない（ネイティブ関数の引数のみ）
-// error: 5:13: local variable of type str is not allowed
-
-fn f() {
-    var s = "hello"
-}

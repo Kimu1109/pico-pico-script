@@ -1,0 +1,5 @@
+// 範囲の定数は負にできない
+// error: 4:14: range bound -1 is negative
+fn f(s: str) -> str {
+    return s[-1..]
+}

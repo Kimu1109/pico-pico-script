@@ -1,5 +1,5 @@
 // tests/bind/cxx.pico の関数を pps_bind.hpp でバインドする（動作は cxx.pico の説明のとおり）
-#include <cstring>
+#include <string_view>
 
 #include "pps_bind.hpp"
 
@@ -14,11 +14,19 @@ short cxx_i16(short x) { return static_cast<short>(~x); } // int16_t の別名�
 uint16_t cxx_u16(uint16_t x) { return static_cast<uint16_t>(x + 1u); }
 int32_t cxx_sub(int32_t a, int32_t b) { return a - b; }
 float cxx_mul(float a, float b) { return a * b; }
-uint32_t cxx_len(const char *s) { return static_cast<uint32_t>(std::strlen(s)); }
-
-int32_t cxx_mix(int8_t a, uint8_t b, int16_t c, uint16_t d, int32_t e, uint32_t f, bool g, const char *s)
+// str は std::string_view（<string_view> がなければ pps::str）。NUL 終端はない
+uint32_t cxx_len(std::string_view s)
 {
-    return a + b + c + d + e + static_cast<int32_t>(f >> 16) + (g ? 7 : 0) + static_cast<int32_t>(std::strlen(s));
+    uint32_t n = 0;
+    for (char ch : s) {
+        n += ch == 'a' ? 1u : 0u;
+    }
+    return static_cast<uint32_t>(s.size()) + 100u * n;
+}
+
+int32_t cxx_mix(int8_t a, uint8_t b, int16_t c, int32_t e, uint32_t f, bool g, pps::str s)
+{
+    return a + b + c + e + static_cast<int32_t>(f >> 16) + (g ? 7 : 0) + static_cast<int32_t>(s.size());
 }
 
 struct Store {

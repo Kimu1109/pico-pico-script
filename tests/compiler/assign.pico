@@ -4,7 +4,7 @@ var g: i32
 var ps: [P; 4]
 var q: P
 
-fn f(v: i32, i: i32) {
+export fn f(v: i32, i: i32) {
     var x = v
     x += v
     x -= v
@@ -24,7 +24,7 @@ fn f(v: i32, i: i32) {
     q = ps[i]                   // MCOPY
 }
 
-fn unsigned(a: u32) -> u32 {
+export fn unsigned(a: u32) -> u32 {
     var x = a
     x /= 3
     x %= 3

@@ -1,0 +1,5 @@
+// & スライスから &mut の範囲は作れない
+// error: 4:12: cannot make a '&mut' range: the data is read-only (a constant in ROM, or behind '&')
+fn f(s: &[u8]) -> &mut [u8] {
+    return &mut s[1..]
+}

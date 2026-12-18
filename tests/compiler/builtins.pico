@@ -1,13 +1,13 @@
 // P7（DESIGN.md §4.7）の for・.len・min・max・abs・assert・trap・文字リテラルのコード
 var a: [i16; 8]
 
-fn sum() -> i32 {
+export fn sum() -> i32 {
     var s = 0
     for i in 0..a.len { s += a[i] as i32 }      // 終わりが定数：一時ローカルなし
     return s
 }
 
-fn upto(n: u8) -> u32 {
+export fn upto(n: u8) -> u32 {
     var c: u32 = 0
     for i in 1..=n { c += i as u32 }            // 終わりを一時ローカルに 1 回だけ置く
     for j in 0 as u8..=255 { c += 1 }          // 型の最大値：i == end で抜ける
@@ -15,13 +15,13 @@ fn upto(n: u8) -> u32 {
     return c
 }
 
-fn mm(x: i32, y: i32) -> i32 {
+export fn mm(x: i32, y: i32) -> i32 {
     return min(x, y) + max(x * 2, 5) + abs(x - y) + min(3, 9)
 }
 
-fn fm(x: f32, y: f32) -> f32 { return max(x, y) + abs(x) }
+export fn fm(x: f32, y: f32) -> f32 { return max(x, y) + abs(x) }
 
-fn chk(x: i32) -> u8 {
+export fn chk(x: i32) -> u8 {
     assert(x >= 0)
     if x > 10 { return 'x' }
     trap(3)

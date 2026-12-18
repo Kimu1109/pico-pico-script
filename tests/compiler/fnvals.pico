@@ -1,15 +1,15 @@
 // P8（DESIGN.md §4.7）の関数の値のコード
-fn idle(ev: u8) { }
-fn run(ev: u8) { st = 0 }
+export fn idle(ev: u8) { }
+export fn run(ev: u8) { st = 0 }
 const HANDLERS: [fn(u8); 2] = [idle, run]      // ROM の表（u16 の関数番号：01 00 02 00。0 は __init）
 var st: i32
 var on_tick: fn(u8) = idle                     // グローバルのセル：PUSH_1; STG
 struct S { k: u8, f: fn(i32, i32) -> i32 }
 var s: S                                       // フィールドは 2 バイト（オフセット 2、LD16_U）
 
-fn add(a: i32, b: i32) -> i32 { return a + b }
-fn sum(v: &[u8]) -> i32 { return v.len }
-fn get() -> fn(u8) { return on_tick }
+export fn add(a: i32, b: i32) -> i32 { return a + b }
+export fn sum(v: &[u8]) -> i32 { return v.len }
+export fn get() -> fn(u8) { return on_tick }
 
 export fn step(ev: u8) -> i32 {
     HANDLERS[st](ev)                           // 引数、関数の値の順に積む：…; LD16_U 0; CALLI 1, 0

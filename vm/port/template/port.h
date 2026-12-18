@@ -8,7 +8,7 @@
 
 void port_print_i32(int32_t v);
 void port_print_u32(uint32_t v);
-void port_print_str(const char *s);
+void port_print_str(const char *s, uint32_t len);
 uint32_t port_millis(void);
 
 #endif

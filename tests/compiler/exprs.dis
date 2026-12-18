@@ -1,9 +1,16 @@
 ; ppb version=2 flags=0x0000 globals=0 rom=0 code=121
+.export prec -> func 1
+.export unary -> func 2
+.export cmp_s -> func 3
+.export cmp_u -> func 4
+.export logic -> func 5
+.export is_zero -> func 6
+.export add_imm -> func 7
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=3 locals=3 max_stack=3 ret=1    ; prec
+.func 1 args=3 locals=3 max_stack=3 ret=1    ; prec (export)
   0001  LDL0
   0002  LDL1
   0003  LDL2
@@ -27,7 +34,7 @@
   0018  OR
   0019  RET1
 
-.func 2 args=2 locals=2 max_stack=2 ret=1    ; unary
+.func 2 args=2 locals=2 max_stack=2 ret=1    ; unary (export)
   001a  LDL0
   001b  NEG
   001c  LDL0
@@ -38,7 +45,7 @@
   0021  ADD
   0022  RET1
 
-.func 3 args=2 locals=2 max_stack=2 ret=1    ; cmp_s
+.func 3 args=2 locals=2 max_stack=2 ret=1    ; cmp_s (export)
   0023  LDL0
   0024  LDL1
   0025  LT_S
@@ -74,7 +81,7 @@
   0048  NE
   0049  RET1
 
-.func 4 args=2 locals=2 max_stack=2 ret=1    ; cmp_u
+.func 4 args=2 locals=2 max_stack=2 ret=1    ; cmp_u (export)
   004a  LDL0
   004b  LDL1
   004c  LT_U
@@ -98,7 +105,7 @@
   0061  GE_U
   0062  RET1
 
-.func 5 args=2 locals=2 max_stack=2 ret=1    ; logic
+.func 5 args=2 locals=2 max_stack=2 ret=1    ; logic (export)
   0063  LDL0
   0064  EQZ
   0065  DUP
@@ -111,12 +118,12 @@
   006e  LDL0
   006f  RET1
 
-.func 6 args=1 locals=1 max_stack=1 ret=1    ; is_zero
+.func 6 args=1 locals=1 max_stack=1 ret=1    ; is_zero (export)
   0070  LDL0
   0071  EQZ
   0072  RET1
 
-.func 7 args=1 locals=1 max_stack=1 ret=1    ; add_imm
+.func 7 args=1 locals=1 max_stack=1 ret=1    ; add_imm (export)
   0073  LDL0
   0074  ADDI8 5
   0076  ADDI8 -3

@@ -1,4 +1,4 @@
-// Rust（pps-native） でバインドした関数を呼ぶ（DESIGN.md §6.1）：全型の引数・戻り値、8 引数、str、戻り値なし、
+// Rust（pps-native） でバインドした関数を呼ぶ（DESIGN.md §6.1）：全型の引数・戻り値、8 セルの引数、str、戻り値なし、
 // 狭い整数型の戻り値の拡張。f32 は bind_f32.pico、エラーを返す関数は bind_trap_rs.pico。
 // requires: bind
 // with: ../bind/rs.pico
@@ -11,8 +11,9 @@
 // expect: 0
 // expect: -2
 // expect: 4294967295
-// expect: 5
-// expect: 159912
+// expect: 306
+// expect: 203
+// expect: 99912
 // expect: -42
 // expect: -2
 
@@ -31,8 +32,9 @@ export fn main() {
     print_i32(rs_u16(65535) as i32)
     print_i32(rs_sub(5, 7))
     print_u32(rs_inv(0))
-    print_u32(rs_len("hello"))
-    print_i32(rs_mix(-1, 200, -300, 60000, 100000, 0x30000, true, "abc"))
+    print_u32(rs_len("banana"))
+    print_u32(rs_len("banana"[1..4]))   // NUL 終端のない部分（"ana"）
+    print_i32(rs_mix(-1, 200, -300, 100000, 0x30000, true, "abc"))
     rs_store(-42)
     rs_check(1)
     print_i32(rs_load())

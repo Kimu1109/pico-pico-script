@@ -3,7 +3,7 @@ extern fn read_u8() -> u8
 extern fn read_i16() -> i16
 extern fn log2(a: i32, b: bool)
 
-fn fib(n: i32) -> i32 {
+export fn fib(n: i32) -> i32 {
     if n < 2 { return n }
     return fib(n - 1) + fib(n - 2)
 }

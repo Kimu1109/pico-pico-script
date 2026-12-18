@@ -100,6 +100,8 @@ pub enum ExprKind {
     /// 名前でない式の呼び出し（関数の値。`T[i](x)`・`f()(x)`）
     CallV(Box<Expr>, Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
+    /// x[a..b]・x[a..]・x[..b]（範囲で取り出す。DESIGN.md §4.8）
+    Range(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
     Field(Box<Expr>, String),
     Paren(Box<Expr>),
     /// &e・&mut e

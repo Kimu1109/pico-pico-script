@@ -22,7 +22,7 @@ if(PPS_BUILD_TOOLS)
     endif()
     add_custom_target(ppstools ALL
         COMMAND ${CARGO} build --quiet ${PPS_CARGO_PACKAGES} --target-dir ${PPS_CARGO_DIR}
-        BYPRODUCTS ${PPS_BIND_RUST_LIB}
+        BYPRODUCTS ${PPS_BIND_RUST_LIB} ${PPS_CARGO_DIR}/debug/ppsbind
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
         COMMENT "Building Rust tools (ppsasm, ppsdis, ppstest, ppsc, ppsctest, ppsbind)"
         USES_TERMINAL)
@@ -39,7 +39,7 @@ if(PPS_BUILD_TOOLS)
             COMMAND ${CMAKE_COMMAND} -E make_directory ${PPS_BIND_GEN}
             COMMAND ${PPSBIND} ${CMAKE_CURRENT_SOURCE_DIR}/bind/c.pico -o ${PPS_BIND_GEN}/c_bind.c
                     --header ${PPS_BIND_GEN}/c_bind.h --table pps_test_c_natives
-            DEPENDS ppstools ${CMAKE_CURRENT_SOURCE_DIR}/bind/c.pico
+            DEPENDS ppstools ${PPSBIND} ${CMAKE_CURRENT_SOURCE_DIR}/bind/c.pico
             COMMENT "ppsbind tests/bind/c.pico")
         add_library(pps_bind_tests STATIC
             ${PPS_BIND_GEN}/c_bind.c
@@ -94,7 +94,7 @@ if(PPS_BUILD_TOOLS)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${PPS_TPL_GEN}
         COMMAND ${PPSBIND} ${PPS_TPL}/natives.pico -o ${PPS_TPL_GEN}/natives_bind.c
                 --header ${PPS_TPL_GEN}/natives_bind.h --table port_natives
-        DEPENDS ppstools ${PPS_TPL}/natives.pico
+        DEPENDS ppstools ${PPSBIND} ${PPS_TPL}/natives.pico
         COMMENT "ppsbind vm/port/template/natives.pico")
     add_executable(pps_template ${PPS_TPL}/main.c ${PPS_TPL_GEN}/natives_bind.c)
     target_include_directories(pps_template PRIVATE ${PPS_TPL} ${PPS_TPL_GEN})

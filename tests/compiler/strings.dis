@@ -1,19 +1,22 @@
-; ppb version=2 flags=0x0000 globals=0 rom=20 code=22
-.native print_str 1 0 0x81d4    ; #0
+; ppb version=2 flags=0x0000 globals=0 rom=8 code=27
+.native print_str 2 0 0xb9a2    ; #0
 .export main -> func 1
-; rom 0000: 05 00 68 65 6c 6c 6f 00 03 00 6f 64 64 00 00 00  ..hello...odd...
-; rom 0010: 00 00 00 00                                      ....
+; rom 0000: 68 65 6c 6c 6f 6f 64 64                          helloodd
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=0 locals=0 max_stack=1 ret=0    ; main (export)
+.func 1 args=0 locals=0 max_stack=2 ret=0    ; main (export)
   0001  PUSH_ROM 0    ; "hello"
-  0004  CALLN 0    ; print_str
-  0006  PUSH_ROM 8    ; "odd"
-  0009  CALLN 0    ; print_str
-  000b  PUSH_ROM 0    ; "hello"
-  000e  CALLN 0    ; print_str
-  0010  PUSH_ROM 14    ; ""
-  0013  CALLN 0    ; print_str
-  0015  RET
+  0004  PUSH_I8 5
+  0006  CALLN 0    ; print_str
+  0008  PUSH_ROM 5    ; "odd"
+  000b  PUSH_I8 3
+  000d  CALLN 0    ; print_str
+  000f  PUSH_ROM 0    ; "hello"
+  0012  PUSH_I8 5
+  0014  CALLN 0    ; print_str
+  0016  PUSH_0
+  0017  PUSH_0
+  0018  CALLN 0    ; print_str
+  001a  RET

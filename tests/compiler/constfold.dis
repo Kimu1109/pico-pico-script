@@ -1,9 +1,11 @@
 ; ppb version=2 flags=0x0000 globals=0 rom=0 code=29
+.export f -> func 1
+.export const_if -> func 2
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=1 locals=3 max_stack=3 ret=1    ; f
+.func 1 args=1 locals=3 max_stack=3 ret=1    ; f (export)
   0001  PUSH_I8 -85
   0003  STL 1
   0005  PUSH_I8 2
@@ -21,6 +23,6 @@
   0019  ADD
   001a  RET1
 
-.func 2 args=1 locals=1 max_stack=1 ret=1    ; const_if
+.func 2 args=1 locals=1 max_stack=1 ret=1    ; const_if (export)
   001b  LDL0
   001c  RET1

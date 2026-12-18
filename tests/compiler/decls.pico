@@ -22,6 +22,6 @@ export fn on_tick() {
     count = helper(LIMIT, millis() as i32)
 }
 
-fn helper(a: i32, b: i32) -> i32 {
+export fn helper(a: i32, b: i32) -> i32 {
     return a + b
 }

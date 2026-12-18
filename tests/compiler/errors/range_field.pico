@@ -1,0 +1,7 @@
+// 構造体の範囲は取れない
+// error: 6:13: cannot take a range of a value of type P
+struct P { x: i32 }
+var p: P
+fn f() {
+    var r = p[0..1]
+}

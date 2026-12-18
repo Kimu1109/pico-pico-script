@@ -21,12 +21,17 @@ VM の呼び出し規約（`pps_native_fn`）はそのままで、その形の�
 | `bool` | `bool` | `bool` |
 | `i8` `u8` `i16` `u16` `i32` `u32` | `int8_t` … `uint32_t`（C++ は `int` `short` なども幅と符号で決まる） | `i8` … `u32` |
 | `f32` | `float` | `f32` |
-| `str`（引数のみ） | `const char *`（NUL 終端） | `PpsStr`（`as_bytes()` / `as_ptr()` / `to_str()`） |
+| `str`（引数のみ） | C：`const char *s, uint32_t len` の 2 引数／C++：`std::string_view`（`<string_view>` がなければ `pps::str`）。**NUL 終端はない** | `&[u8]`、または `PpsStr`（`as_bytes()` / `to_str()`） |
 | `&[T]`（引数のみ） | C：`const uint8_t *p, uint32_t n` の 2 引数／C++：`pps::slice<T>` | `&[T]` |
 | `&mut [T]`（引数のみ） | C：`uint8_t *p, uint32_t n` の 2 引数／C++：`pps::slice_mut<T>` | `&mut [T]` |
 | 戻り値なし | `void`、または `pps_status`（`PPS_OK` 以外でスクリプトを止める） | `()`、または `Result<(), Status>` |
 
 `str` やスライスの ref が不正なら、サンクは関数を呼ばずに `PPS_E_MEM` を返します。
+
+`str` は `&[u8]` と同じ型で（DESIGN.md §4.8）、ref と長さの 2 セルで届き、sig の型コードも同じ 0x43 です。
+宣言で `str` と書いた引数だけを、C では `const char *` と長さ、C++ では文字列の型として渡します（`&[u8]` と書けば
+今までどおり `const uint8_t *` と要素数、`pps::slice<uint8_t>`）。中身は ROM・RAM の文字列そのもので、末尾に NUL は
+ありません。C の文字列関数に渡すときは長さを使ってください（`printf("%.*s", (int)len, s)` など）。
 
 ### スライス（DESIGN.md §4.7）
 
@@ -106,7 +111,9 @@ cfg.n_natives = natives.size();
 cfg.natives_sorted = 1;
 ```
 
-- 標準ライブラリのヘッダを使わず、例外・RTTI も使いません（`-fno-exceptions -fno-rtti`、フリースタンディングで使える）。
+- 標準ライブラリのヘッダは、あれば `<string_view>` だけを使い（`__has_include` で調べる）、例外・RTTI も使いません
+  （`-fno-exceptions -fno-rtti`、フリースタンディングで使える）。`<string_view>` がない環境では、`str` の引数に `pps::str`
+  （`data()`・`size()`・範囲 for）を使います。
 - 名前のハッシュが重なると、`pps::sorted` がコンパイルエラーになります。
 - 対応しない型（64 ビット整数、`double`、plain `char`、ポインタなど）はコンパイルエラーです。
   plain `char` は符号が処理系で違うので、`int8_t` / `uint8_t` を使ってください。
@@ -127,12 +134,12 @@ pps_native::natives! {
 
 左の名前がスクリプトの `extern fn` の名前、`=>` の右が呼ぶ Rust の関数です。宣言の型と関数の型が違えば
 Rust のコンパイルエラーになります。名前のハッシュが重なると、`static` の初期化（const 評価）でコンパイルエラーになります。
-`PpsStr` を使うときは VM（`ppsvm`）の `pps_rom_str` を、スライスを使うときは `pps_mem_ro`・`pps_mem_rw` をリンクします。
+str・スライスを使うときは VM（`ppsvm`）の `pps_mem_ro`・`pps_mem_rw` をリンクします。
 
 ## テスト
 
-`tests/bind/` に、3つの言語で同じ動作の関数（全型の引数・戻り値、8 引数、str、スライス、戻り値なし、`pps_status`）を
-バインドしたものがあります。CMake（`PPS_BIND_TESTS`、既定 ON）はこれらを pps_run に入れ、`tests/e2e/bind_*.pico` が呼びます。
+`tests/bind/` に、3つの言語で同じ動作の関数（全型の引数・戻り値、8 セルの引数、str、スライス、戻り値なし、`pps_status`）を
+バインドしたものがあります（str は範囲で取り出した NUL 終端のない部分も渡す）。CMake（`PPS_BIND_TESTS`、既定 ON）はこれらを pps_run に入れ、`tests/e2e/bind_*.pico` が呼びます。
 
 | テスト | 内容 |
 | --- | --- |
@@ -154,9 +161,9 @@ Cortex-M33、`-Os`（clang 18、rustc 1.97）：
 
 | バインド | サンク（.text） | 表（.rodata） | 合計 | 1関数あたり |
 | --- | ---: | ---: | ---: | ---: |
-| C（ppsbind） | 100 B | 82 B | 182 B | 36.4 B |
-| C++（pps_bind.hpp） | 128 B | 84 B | 212 B | 42.4 B |
-| Rust（pps-native） | 124 B | 80 B | 204 B | 40.8 B |
+| C（ppsbind） | 104 B | 82 B | 186 B | 37.2 B |
+| C++（pps_bind.hpp） | 124 B | 84 B | 208 B | 41.6 B |
+| Rust（pps-native） | 116 B | 80 B | 196 B | 39.2 B |
 
 表は1関数 16 B（C は個数の定数 2 B、C++ の測定用ファイルは表を指すポインタ 4 B を含む）で、サンクは1関数あたり
 20〜26 B ほどです。呼ばれる関数が同じ翻訳単位にあって展開されれば、サンクの分は関数本体とほぼ同じになります。

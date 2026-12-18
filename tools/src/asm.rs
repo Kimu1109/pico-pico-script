@@ -242,9 +242,6 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                     return err(ln, format!("{head} needs a label"));
                 }
                 let label = word(&args[0], ln)?.to_string();
-                if rom.len() % 2 == 1 {
-                    rom.push(0);
-                }
                 let off = u16::try_from(rom.len()).map_err(|_| AsmError { line: ln, msg: "ROM too large".into() })?;
                 if rom_labels.insert(label.clone(), off).is_some() {
                     return err(ln, format!("ROM label `{label}` defined twice"));
@@ -252,10 +249,8 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                 if head == ".str" {
                     nargs(2)?;
                     let Tok::Str(s) = &args[1] else { return err(ln, ".str needs a string literal") };
-                    let len = u16::try_from(s.len()).map_err(|_| AsmError { line: ln, msg: "string too long".into() })?;
-                    rom.extend_from_slice(&len.to_le_bytes());
+                    // 本体のバイト列だけ（長さと NUL は置かない。DESIGN.md §4.8）
                     rom.extend_from_slice(s);
-                    rom.push(0);
                 } else {
                     for a in &args[1..] {
                         rom.push(int_in(a, ln, -128, 255, ".bytes")? as u8);
@@ -577,7 +572,7 @@ mod tests {
         assert_eq!(m.code[0], op::RET);
         assert_eq!(m.funcs[1].max_stack, 1);
         assert_eq!(m.exports[0].func, 1);
-        assert_eq!(m.rom, vec![2, 0, b'h', b'i', 0, 0, 0, 0]);
+        assert_eq!(m.rom, vec![b'h', b'i', 0, 0]);
         assert_eq!(m.flags, 0);
         assert_eq!(a.labels["loop"], Some(1 + 2 + 2));
     }

@@ -1,6 +1,6 @@
 // ローカル変数（§4.4・§4.6）：引数がローカル0から、型の推論、初期化なしは0、スコープを抜けた番号の再利用、
 // LDL0〜LDL3 と LDL、INCL
-fn f(a: i32, b: i32, c: i32) -> i32 {
+export fn f(a: i32, b: i32, c: i32) -> i32 {
     var d: i32                  // 初めて使う番号なので 0 の書き込みは省く
     var e = a                   // 型は初期化式から（i32）
     d = e + b + c + d
@@ -18,7 +18,7 @@ fn f(a: i32, b: i32, c: i32) -> i32 {
     return d
 }
 
-fn loopvar() {
+export fn loopvar() {
     var i = 0
     while i < 3 {
         var x: i32              // ループの中は毎回 0 に戻す

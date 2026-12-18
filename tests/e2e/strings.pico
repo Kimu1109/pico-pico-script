@@ -1,0 +1,127 @@
+// P12（DESIGN.md §4.8）：str（&[u8] の別名、ref と長さの 2 セル）のフィールド・要素・ROM の表・戻り値・
+// 空の初期値・範囲・==・match・"abc".len・str の const
+// expect: hello
+// expect: 5
+// expect: Config
+// expect: 6
+// expect: Exit
+// expect: 3
+// expect: 0
+// expect: ell
+// expect: llo
+// expect: he
+// expect: hello
+// expect: 1
+// expect: 1
+// expect: 0
+// expect: 1
+// expect: led on
+// expect: get
+// expect: unknown
+// expect: unknown
+// expect: 4
+// expect: OK
+// expect: busy
+// expect: pico
+// expect: 4
+// expect: 2
+// expect: ON
+// expect: cd
+// expect: 42
+// expect: 7
+// expect: icoO
+// expect: 3
+// expect: 99
+
+extern fn print_i32(v: i32)
+extern fn print_str(s: str)
+
+const MENU: [str; 3] = ["Start", "Config", "Exit"]
+const NAME = "pico"
+const N = "abcd".len                     // 型の付いていない定数 4
+const TAIL: str = MENU[1][3..]           // "fig"（ROM の表の範囲も const にできる）
+
+struct Item { name: str, id: u8 }
+var items: [Item; 2] = [Item { name: "alpha", id: 1 }, Item { name: "beta", id: 2 }]
+var empty_g: str
+var arr: [i32; N]
+var buf: [u8; 8] = [97, 98, 99, 100, 101, 102, 103, 104]   // "abcdefgh"
+
+enum State { Idle, Busy }
+fn state_name(s: State) -> str {
+    if s == State.Idle { return "OK" }
+    return "busy"
+}
+
+fn cmd(c: str) {
+    match c {
+        "LED ON" => print_str("led on")
+        "GET", "PUT" => print_str("get")
+        else => print_str("unknown")
+    }
+}
+
+fn pb(b: bool) { if b { print_i32(1) } else { print_i32(0) } }
+fn pick(i: i32) -> str { return MENU[i] }
+fn twice(s: str) -> &[u8] { return s }
+
+export fn main() {
+    var s = "hello"
+    print_str(s)
+    print_i32(s.len)
+    print_str(MENU[1])
+    print_i32(MENU[1].len)
+    print_str(pick(2))
+    print_i32(MENU.len)
+
+    var e: str                         // 空（ref 0、長さ 0）
+    print_i32(e.len + empty_g.len)
+
+    print_str(s[1..4])
+    print_str(s[2..])
+    print_str(s[..2])
+    print_str(s[0..5])
+
+    pb("abc" == "abc")
+    pb(s[..2] == "he")
+    pb(s == "help")
+    pb(e == "")
+
+    cmd("LED ON")
+    cmd("PUT")
+    cmd("LED")
+    cmd("")
+
+    print_i32(arr.len)
+
+    print_str(state_name(State.Idle))
+    print_str(state_name(State.Busy))
+    print_str(NAME)
+    print_i32(NAME.len)
+
+    // フィールドとしての str：読み書き・範囲
+    print_i32(items[1].name.len - 2)
+    items[0].name = "TURN ON"[5..]
+    print_str(items[0].name)
+
+    // 配列の範囲（&[u8]）を str として
+    var part: str = buf[2..4]
+    print_str(part)
+
+    // 関数の値で 2 セルを返す（CALLI n_ret = 2）
+    var f: fn(str) -> &[u8] = twice
+    var t = f(TAIL)
+    print_i32(t.len * 14)
+    print_i32(f(s)[1..].len + 3)
+
+    // &mut の範囲に書いて、別の範囲として読む
+    var w: &mut [u8] = &mut buf[0..4]
+    w[0] = 105                          // 'i'
+    w[1] = 99                           // 'c'
+    w[2] = 111                          // 'o'
+    w[3] = 79                           // 'O'
+    print_str(buf[0..4])
+    var i = 2
+    print_i32(buf[i..].len - i - 1)
+    print_i32(99)
+}

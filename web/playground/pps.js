@@ -34,17 +34,13 @@ export async function loadCompiler(bytes) {
  */
 export async function loadVM(bytes, board) {
     let mem = null;
-    const cstr = (p) => {
-        const b = new Uint8Array(mem.buffer);
-        let e = p;
-        while (b[e] !== 0) e++;
-        return dec.decode(b.subarray(p, e));
-    };
+    // str はポインタと長さ（NUL 終端はない）
+    const str = (p, n) => dec.decode(new Uint8Array(mem.buffer, p, n >>> 0));
     const imports = {
         board: {
             print_i32: (v) => board.print(String(v | 0)),
             print_u32: (v) => board.print(String(v >>> 0)),
-            print_str: (p) => board.print(cstr(p)),
+            print_str: (p, n) => board.print(str(p, n)),
             millis: () => board.millis() >>> 0,
             led_set: (n, on) => board.led(n, !!on),
             button_read: (n) => (board.button(n) ? 1 : 0),

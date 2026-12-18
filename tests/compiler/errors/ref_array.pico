@@ -1,4 +1,4 @@
-// 配列の要素に参照は置けない
-// error: 4:9: arrays of references are not allowed
+// 配列の要素に参照は置けない（スライスと str は置ける。DESIGN.md §4.8）
+// error: 4:9: arrays of references are not allowed (slices and str are allowed)
 struct Q { x: i32 }
 var a: [&Q; 2]

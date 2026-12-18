@@ -7,7 +7,7 @@ const E: bool = B < A && !(C == 0) || false
 const G: i8 = 0x7F as i8 + 1 as i8
 const H: f32 = 2.0 * 0.25
 
-fn f(x: i32) -> i32 {
+export fn f(x: i32) -> i32 {
     var a = B as i32 + D + G as i32
     var b = (H * 4.0) as i32
     if E { a += C }
@@ -16,7 +16,7 @@ fn f(x: i32) -> i32 {
 
 const DEBUG = false
 
-fn const_if(x: i32) -> i32 {
+export fn const_if(x: i32) -> i32 {
     if DEBUG {
         return x * 100          // 型検査はするがコードは出さない
     } else if E {

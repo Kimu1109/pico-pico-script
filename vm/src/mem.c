@@ -1,5 +1,5 @@
 /*
- * mem.c — ref の範囲検査・アリーナ・ROM 文字列
+ * mem.c — ref の範囲検査・アリーナ
  */
 #include "pps_internal.h"
 
@@ -11,33 +11,6 @@ typedef char pps_vm_size_check[(sizeof(pps_vm) <= 128u) ? 1 : -1];
 void pps_arena_reset(pps_vm *vm)
 {
     vm->arena_top = pps_align4(vm->globals_size);
-}
-
-const char *pps_rom_str(const pps_vm *vm, uint32_t ref, uint16_t *len)
-{
-    uint32_t off;
-    uint16_t n;
-
-    if (vm->rom == NULL || (ref & PPS_REF_ROM) == 0u) {
-        return NULL;
-    }
-    off = ref & ~PPS_REF_ROM;
-    /* 長さフィールド（2B） */
-    if (vm->rom_size < 2u || off > (uint32_t)vm->rom_size - 2u) {
-        return NULL;
-    }
-    n = pps_rd16(vm->rom + off);
-    /* 本体 n バイト＋NUL */
-    if ((uint32_t)n + 1u > (uint32_t)vm->rom_size - 2u - off) {
-        return NULL;
-    }
-    if (vm->rom[off + 2u + n] != 0u) {
-        return NULL;
-    }
-    if (len != NULL) {
-        *len = n;
-    }
-    return (const char *)(vm->rom + off + 2u);
 }
 
 const uint8_t *pps_mem_ro(const pps_vm *vm, uint32_t ref, uint32_t len)

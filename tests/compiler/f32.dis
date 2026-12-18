@@ -1,9 +1,12 @@
 ; ppb version=2 flags=0x0001 globals=0 rom=0 code=97
+.export arith -> func 1
+.export cmp -> func 2
+.export conv -> func 3
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=2 locals=2 max_stack=3 ret=1    ; arith
+.func 1 args=2 locals=2 max_stack=3 ret=1    ; arith (export)
   0001  LDL0
   0002  FNEG
   0003  LDL1
@@ -16,7 +19,7 @@
   000e  FSUB
   000f  RET1
 
-.func 2 args=2 locals=2 max_stack=2 ret=1    ; cmp
+.func 2 args=2 locals=2 max_stack=2 ret=1    ; cmp (export)
   0010  LDL0
   0011  LDL1
   0012  FLT
@@ -55,7 +58,7 @@
   0038  EQZ
   0039  RET1
 
-.func 3 args=3 locals=6 max_stack=3 ret=1    ; conv
+.func 3 args=3 locals=6 max_stack=3 ret=1    ; conv (export)
   003a  LDL0
   003b  I2F
   003c  STL 3

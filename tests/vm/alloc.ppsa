@@ -1,6 +1,6 @@
 ; 0x50 アリーナと MCOPY：ALLOC（4バイト境界・0初期化）、MCOPY（ROM→RAM、重なり）
 .native print_i32 1 0
-.native print_str 1 0
+.native print_str 2 0
 .globals 16
 .str msg "abcdef"
 
@@ -15,25 +15,24 @@
     LD32 0              ; 0 で初期化されている
     CALLN print_i32
 
-    ; ROM の文字列（長さ＋本体＋NUL の 9 バイト）を RAM に写して読む
+    ; ROM の文字列（本体の 6 バイト＋詰め物）を RAM に写して読む
     LDL0
     PUSH_ROM msg
     MCOPY 8
     LDL0
-    LD8_U 2             ; 'a'
+    LD8_U 0             ; 'a'
     CALLN print_i32
     LDL0
-    LD8_U 7             ; 'f'
+    LD8_U 5             ; 'f'
     CALLN print_i32
 
     ; 重なりのあるコピー（memmove と同じ）："abcdef" の先頭を 2 バイト後ろへ
     LDL0
-    ADDI8 4             ; dst = 本体 + 2
-    LDL0
-    ADDI8 2             ; src = 本体
+    ADDI8 2             ; dst = 本体 + 2
+    LDL0                ; src = 本体
     MCOPY 4
     LDL0
-    LD32 4              ; memmove なら "abcd"（前から 1 バイトずつ写すと "abab" になる）
+    LD32 2              ; memmove なら "abcd"（前から 1 バイトずつ写すと "abab" になる）
     CALLN print_i32
 
     ; 長さ0のコピーは何もしない

@@ -1,4 +1,7 @@
 ; ppb version=2 flags=0x0000 globals=56 rom=80 code=180
+.export rd -> func 1
+.export wr -> func 2
+.export cp -> func 3
 ; rom 0000: 01 02 04 08 ff ff 02 00 03 00 fc ff 00 00 00 00  ................
 ; rom 0010: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
 ; rom 0020: 00 00 00 00 00 00 00 00 00 00 00 00 05 00 00 00  ................
@@ -14,7 +17,7 @@
   000f  MCOPY 12
   0012  RET
 
-.func 1 args=1 locals=1 max_stack=3 ret=1    ; rd
+.func 1 args=1 locals=1 max_stack=3 ret=1    ; rd (export)
   0013  PUSH_ROM 0
   0016  LDL0
   0017  BCHK 4
@@ -24,7 +27,7 @@
   0022  LD16_S 0
   0024  ADD
   0025  ADDI8 4
-  0027  PUSH_ROM 12    ; ""
+  0027  PUSH_ROM 12
   002a  LDL0
   002b  BCHK 8
   002e  IDX 4
@@ -32,7 +35,7 @@
   0033  ADD
   0034  RET1
 
-.func 2 args=2 locals=3 max_stack=2 ret=0    ; wr
+.func 2 args=2 locals=3 max_stack=2 ret=0    ; wr (export)
   0035  GADDR 40
   0038  LDL0
   0039  BCHK 4
@@ -90,7 +93,7 @@
   00a7  ST32 0
   00a9  RET
 
-.func 3 args=0 locals=0 max_stack=2 ret=0    ; cp
+.func 3 args=0 locals=0 max_stack=2 ret=0    ; cp (export)
   00aa  GADDR 12
   00ad  PUSH_ROM 68
   00b0  MCOPY 12

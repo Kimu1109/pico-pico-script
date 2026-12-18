@@ -1,9 +1,14 @@
 ; ppb version=2 flags=0x0001 globals=16 rom=0 code=187
+.export sum -> func 1
+.export upto -> func 2
+.export mm -> func 3
+.export fm -> func 4
+.export chk -> func 5
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=0 locals=2 max_stack=3 ret=1    ; sum
+.func 1 args=0 locals=2 max_stack=3 ret=1    ; sum (export)
   0001  PUSH_0
   0002  STL 0
   0004  PUSH_0
@@ -24,7 +29,7 @@
   0021  LDL0
   0022  RET1
 
-.func 2 args=1 locals=4 max_stack=2 ret=1    ; upto
+.func 2 args=1 locals=4 max_stack=2 ret=1    ; upto (export)
   0023  PUSH_0
   0024  STL 1
   0026  PUSH_1
@@ -65,7 +70,7 @@
   0065  LDL1
   0066  RET1
 
-.func 3 args=2 locals=3 max_stack=3 ret=1    ; mm
+.func 3 args=2 locals=3 max_stack=3 ret=1    ; mm (export)
   0067  LDL0
   0068  LDL1
   0069  BR_GT_S 006e
@@ -98,7 +103,7 @@
   008f  ADDI8 3
   0091  RET1
 
-.func 4 args=2 locals=2 max_stack=3 ret=1    ; fm
+.func 4 args=2 locals=2 max_stack=3 ret=1    ; fm (export)
   0092  LDL1
   0093  LDL0
   0094  SWAP
@@ -118,7 +123,7 @@
   00a9  FADD
   00aa  RET1
 
-.func 5 args=1 locals=1 max_stack=2 ret=1    ; chk
+.func 5 args=1 locals=1 max_stack=2 ret=1    ; chk (export)
   00ab  LDL0
   00ac  PUSH_0
   00ad  BR_GE_S 00b1

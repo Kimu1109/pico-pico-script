@@ -1,0 +1,4 @@
+// str の const は定数の式だけ
+// error: 4:16: function calls are not allowed in constant expressions
+fn g() -> str { return "x" }
+const X: str = g()

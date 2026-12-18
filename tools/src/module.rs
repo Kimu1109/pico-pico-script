@@ -20,7 +20,7 @@ pub mod tcode {
     pub const I32: u8 = 6;
     pub const U32: u8 = 7;
     pub const F32: u8 = 8;
-    pub const STR: u8 = 9;
+    // 9 は P11 までの str（ROM の文字列の ref 1 セル）。P12 で str は &[u8]（0x43）になった
 }
 
 /// 型シグネチャ：codes[0] が戻り値の型コード、残りが引数の型コード。0 にはならない。

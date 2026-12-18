@@ -3,7 +3,7 @@
 ;         14 globals_size, 16 rom_size, 18 n_gexports, 20 code_size
 .native print_i32 1 0
 .globals 8
-.str s "x"
+.bytes s 1 0 0x78 0
 
 .func main 0 0 0 export
     PUSH_1

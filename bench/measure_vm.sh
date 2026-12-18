@@ -39,7 +39,7 @@ cat > "$out/use.c" <<'C'
 #include "pps_vm.h"
 void *const pps_use[] = {
     (void *)pps_vm_init, (void *)pps_load, (void *)pps_find_export, (void *)pps_call,
-    (void *)pps_arena_reset, (void *)pps_trap_pc, (void *)pps_trap_arg, (void *)pps_rom_str, (void *)pps_fnv1a,
+    (void *)pps_arena_reset, (void *)pps_trap_pc, (void *)pps_trap_arg, (void *)pps_fnv1a,
 };
 C
 

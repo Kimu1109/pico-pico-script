@@ -1,9 +1,11 @@
 ; ppb version=2 flags=0x0000 globals=0 rom=0 code=70
+.export f -> func 1
+.export loopvar -> func 2
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
-.func 1 args=3 locals=6 max_stack=2 ret=1    ; f
+.func 1 args=3 locals=6 max_stack=2 ret=1    ; f (export)
   0001  LDL0
   0002  STL 4
   0004  LDL 4
@@ -35,7 +37,7 @@
   002e  LDL3
   002f  RET1
 
-.func 2 args=0 locals=2 max_stack=2 ret=0    ; loopvar
+.func 2 args=0 locals=2 max_stack=2 ret=0    ; loopvar (export)
   0030  PUSH_0
   0031  STL 0
   0033  JMP_S 0040

@@ -1,6 +1,6 @@
 ; ref の範囲外と ROM への書き込みは MEM（posix の pps_run は RAM 64KB）
 .globals 8
-.str s "ab"                 ; ROM は 8 バイト（長さ2＋"ab"＋NUL＋詰め物）
+.bytes s 2 0 0x61 0x62 0   ; ROM は 8 バイト（5 バイト＋詰め物）
 
 ; RAM の末尾ちょうどは読めるが、1 バイトでもはみ出すとトラップ
 .func ld8_u 0 0 0 export
