@@ -433,6 +433,26 @@ PC の道具を1つのコマンド `pps`（Rust、クレート `ppsc` のバイ�
 UF2：CI の NuttX のジョブで picotool（2.3.1、libusb なし）をビルドし、RP2350 向けの UF2（`usbnsh` で `pps bench` 入り、`nsh`）を
 成果物 `pps-rp2350-uf2` として残します（`vm/port/nuttx/README.md`）。
 
+### 5.2 プレイグラウンド（P11）
+
+コンパイラと VM を WebAssembly にして、ブラウザだけで pico-pico-script を書いて動かせるページ（`web/`）を作り、
+GitHub Pages（https://kimu1109.github.io/pico-pico-script/）に置きます。main に push するたびに CI がビルドして公開します。
+
+- **コンパイラ**：クレート `ppsc-wasm`（`web/ppsc-wasm`、`wasm32-unknown-unknown`、外部の依存なし）。`ppsc` をそのまま使い、
+  入力（ファイル名とソースの組）を JSON で受け、`.ppb`・`.ppd`・逆アセンブル・エラー（最初の1件）を JSON で返す。
+  スレッドを作らずに今のスレッドでコンパイルするので、wasm のスタックを大きく取る。
+- **VM**：`vm/src` をそのまま clang（`--target=wasm32`、libc なし）でビルドし、ブラウザ用のポート `web/vm/host.c` を載せる。
+  `memcpy` などはポート側に置く。ネイティブ関数は `web/vm/board.pico` から `ppsbind` で作り、中身は JavaScript から import する。
+  バッファは posix ポートと同じ考え方で静的に取る。
+- **ボード**（ブラウザの中のネイティブ関数、`web/vm/board.pico`）：標準の4つ（`print_i32`・`print_u32`・`print_str`・`millis`）、
+  仮想の LED `led_set(n: u8, on: bool)`（8 個）、ボタン `button_read(n: u8) -> bool`（2 個）、`delay_ms(ms: u32)`。
+  スクリプトはいつも `board.pico` と一緒にコンパイルする。
+- **実行**：Web Worker の中で動かす。`export fn main` があれば1回呼び、`export fn tick` があれば 10 ms ごとに呼び続ける
+  （ボタンの状態は呼ぶ前に更新する）。「停止」で Worker ごと止める（無限ループでもページは固まらない）。
+  トラップは、`.ppd` を使ってソースの位置とバックトレースで表示する。
+- **画面**：自前の軽いエディタ（textarea に色付けを重ねる。行番号、エラーの行の印。外部のライブラリと CDN は使わない）、
+  出力、LED とボタン、逆アセンブル、例（言語ガイドの例など）、URL でのソースの共有。
+
 ## 6. VM の C API（`vm/include/pps_vm.h`）
 
 ホストが静的にメモリを確保できるよう、`pps_vm` 構造体の定義はヘッダで公開します。
@@ -612,6 +632,7 @@ uint32_t pps_trap_caller_pc(const pps_vm *vm, uint16_t level); /* level 段上�
 | P8 | 言語仕様 v1 の残り（§4.7 の関数の値と標準のネイティブ関数） | 関数の値にゴールデン・e2e・型エラーのテストがあり、`CALLI` に `tests/vm/` のテスト（0・範囲外・型の合わない番号のトラップ、n_ret > 1 の拒否）がある。`std/std.pico` を使う e2e テストが posix と NuttX（sim）で通る。VM の Flash の増分を `bench/README.md` に記録 |
 | P9 | デバッグ情報とバックトレース（§6.3、spec/debug.md） | `ppsc -g` の `.ppd` にゴールデンのテストがあり、`-g` で `.ppb` が変わらないことを確かめる。`ppsdis --ppd`・`--pc` のテストがある。トラップの位置とバックトレース（`CALL`・`CALLI` を通る、3段以上）を `pps_run` で表示する e2e テストがあり、`pps_trap_depth`・`pps_trap_caller_pc` に C のテストがある。NuttX の `pps` がトラップで呼び出し元の pc を表示する。VM の Flash の増分を `bench/README.md` に記録 |
 | P10 | ツールチェーン（§5.1） | CI が RP2350 向けの UF2 を成果物として残す。`pps` の各サブコマンドにテストがある（`// with:`、`pps_run` が見つからないときを含む）。言語サーバーの診断・ホバー・定義へ移動・補完に、JSON-RPC のやりとりで確かめるテストがある。VS Code の拡張に、文法が `.pico` の例を色付けできることのテストがあり、CI でパッケージ（`.vsix`）を作る |
+| P11 | プレイグラウンド（§5.2） | wasm のコンパイラと VM で、言語ガイドの例と e2e テストの一部をコンパイル・実行して出力を確かめるテスト（Node）がある。トラップのバックトレースがソースの位置で出るテストがある。CI がページをビルドし、main で GitHub Pages に公開する |
 
 P6 は2段階で進め、段階ごとに実機で測ります（測り方と結果は `bench/README.md`）。P5 で、遅い理由が命令の数（レジスタ型の Lua の約2倍）と、`-Os` で振り分けが1か所にまとめられることだと分かったためです。
 
@@ -664,6 +685,8 @@ P10 は完了条件を満たしました（2026-12-17）。VM は変えていま
 8. **デバッグ情報**（2026-12-17）：`.ppb` とは別のテキストのファイル `.ppd`（文ごとの行と列）。トラップしたときのバックトレースを、呼び出しスタックの深さを残す方法で取れるようにする（§6.3、P9）。
 
 9. **ツールチェーン**（2026-12-17）：§5.1 のとおり。PC の道具を `pps` にまとめ、Rust のクレートは外部の依存を持たない。`pps run` は `pps_run` を呼ぶ（VM を組み込まない）。言語サーバーの診断はエラー1件のまま（複数のエラーは後で決める）。CI で UF2 を成果物にする（P10）。
+
+10. **プレイグラウンド**（2026-12-18）：§5.2 のとおり。GitHub Pages に自動で公開する。エディタは自前（外部のライブラリなし）。ボードは標準の4つと仮想の LED・ボタン・`delay_ms`（P11）。
 
 後で決めるもの（v1 では見送る）：
 

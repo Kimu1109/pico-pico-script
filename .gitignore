@@ -2,3 +2,4 @@
 /target/
 *.ppb
 !/tests/fuzz/corpus/**
+/web/dist/

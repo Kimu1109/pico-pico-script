@@ -1,0 +1,15 @@
+// プレイグラウンドのボード（DESIGN.md §5.2）：ブラウザの中のネイティブ関数。スクリプトはいつもこのファイルと一緒にコンパイルする。
+// ppsbind が host.c から呼ぶグルーコードを作り、中身は JavaScript（web/playground/worker.js）が用意する。
+// ppsbind-include: "board.h"
+
+// 標準の 4 つ（std/std.pico と同じ）
+extern fn print_i32(v: i32)          // ppsbind: web_print_i32
+extern fn print_u32(v: u32)          // ppsbind: web_print_u32
+extern fn print_str(s: str)          // ppsbind: web_print_str
+extern fn millis() -> u32            // ppsbind: web_millis
+
+// 画面の LED（0〜7）とボタン（0〜1）
+extern fn led_set(n: u8, on: bool)   // ppsbind: web_led_set
+extern fn button_read(n: u8) -> bool // ppsbind: web_button_read
+// 指定したミリ秒だけ待つ（その間は画面のボタンの変化を読めない）
+extern fn delay_ms(ms: u32)          // ppsbind: web_delay_ms

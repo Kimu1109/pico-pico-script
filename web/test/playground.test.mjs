@@ -1,0 +1,161 @@
+// プレイグラウンドの wasm（コンパイラと VM）のテスト（DESIGN.md §5.2、§8 P11）。先に sh web/build.sh で web/dist を作る。
+//   node web/test/playground.test.mjs [DIST]
+// - tests/e2e の .pico（ボードにあるネイティブだけを使うもの）を wasm でコンパイル・実行し、// expect:・// trap:・// where: と比べる
+// - docs/language.md の例が board.pico と一緒にコンパイルでき、トラップの例以外はトラップせずに動く
+// - ページの例（web/playground/examples.js）がすべてコンパイルでき、LED とボタンの例が tick で動く
+// - コンパイルエラーの位置
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, '..', '..');
+const dist = process.argv[2] ?? path.join(root, 'web', 'dist');
+const { loadCompiler, loadVM, parsePpd, describeTrap } = await import(path.join(dist, 'pps.js'));
+const { EXAMPLES } = await import(path.join(dist, 'examples.js'));
+
+const compiler = await loadCompiler(fs.readFileSync(path.join(dist, 'ppsc.wasm')));
+const boardSrc = fs.readFileSync(path.join(dist, 'board.pico'), 'utf8');
+const vmBytes = fs.readFileSync(path.join(dist, 'pps_vm.wasm'));
+const BOARD_NATIVES = new Set([...boardSrc.matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
+
+// ボード：出力を集め、LED を覚え、ボタンは buttons の値
+function makeBoard() {
+    const b = { out: [], leds: Array(8).fill(false), buttons: [false, false], t0: performance.now() };
+    b.print = (s) => b.out.push(s);
+    b.millis = () => Math.floor(performance.now() - b.t0);
+    b.led = (n, on) => {
+        if (n < 8) b.leds[n] = on;
+    };
+    b.button = (n) => !!b.buttons[n];
+    b.delay = (ms) => {
+        const end = performance.now() + ms;
+        while (performance.now() < end);
+    };
+    return b;
+}
+
+function directives(src, key) {
+    return [...src.matchAll(new RegExp(`^// ${key}: ?(.*)$`, 'gm'))].map((m) => m[1].trimEnd());
+}
+
+let checked = 0;
+
+// ---- tests/e2e ----
+const e2eDir = path.join(root, 'tests', 'e2e');
+let e2eRun = 0;
+for (const name of fs.readdirSync(e2eDir).filter((f) => f.endsWith('.pico')).sort()) {
+    const src = fs.readFileSync(path.join(e2eDir, name), 'utf8');
+    if (['requires', 'args', 'load'].some((k) => directives(src, k).length)) continue;
+    // // with: の std/std.pico はボードに置き換える（ボードは std の 4 つを含む）
+    const files = [{ name, src }];
+    let usesStd = false;
+    for (const w of directives(src, 'with')) {
+        if (w.endsWith('std/std.pico')) usesStd = true;
+        else files.push({ name: w, src: fs.readFileSync(path.join(e2eDir, w), 'utf8') });
+    }
+    if (usesStd) files.push({ name: 'board.pico', src: boardSrc });
+    const externs = files.flatMap((f) => [...f.src.matchAll(/^\s*extern fn (\w+)/gm)].map((m) => m[1]));
+    if (externs.some((e) => !BOARD_NATIVES.has(e))) continue;
+
+    const r = compiler.compile(files);
+    assert.ok(r.ok, `${name}: ${JSON.stringify(r.error)}`);
+    const board = makeBoard();
+    const vm = await loadVM(vmBytes, board);
+    const ppd = parsePpd(r.ppd);
+    let st = vm.load(r.ppb);
+    if (st === 'OK') {
+        const f = vm.find('main');
+        assert.ok(f >= 0, `${name}: no main`);
+        st = vm.call(f);
+    }
+    assert.deepEqual(board.out, directives(src, 'expect'), `${name}: output`);
+    const wantTrap = directives(src, 'trap')[0] ?? 'OK';
+    assert.equal(st, wantTrap, `${name}: status`);
+    const where = directives(src, 'where');
+    if (where.length) {
+        assert.deepEqual(describeTrap(st, vm.trap(), ppd).slice(1).map((l) => l.trim()), where, `${name}: where`);
+    }
+    e2eRun++;
+}
+assert.ok(e2eRun >= 15, `only ${e2eRun} e2e tests ran`);
+checked += e2eRun;
+
+// ---- docs/language.md の例 ----
+function picoBlocks(md) {
+    const blocks = [];
+    let cur = null;
+    for (const line of md.split('\n')) {
+        if (cur === null && line.trimEnd() === '```pico') cur = [];
+        else if (cur !== null && line.trimEnd() === '```') {
+            blocks.push(cur.join('\n'));
+            cur = null;
+        } else if (cur !== null) cur.push(line);
+    }
+    return blocks;
+}
+const guide = picoBlocks(fs.readFileSync(path.join(root, 'docs', 'language.md'), 'utf8'));
+let guideRun = 0;
+for (const [i, src] of guide.entries()) {
+    const r = compiler.compile([{ name: 'example.pico', src }, { name: 'board.pico', src: boardSrc }]);
+    assert.ok(r.ok, `docs/language.md example ${i + 1}: ${JSON.stringify(r.error)}`);
+    const externs = [...src.matchAll(/^\s*extern fn (\w+)/gm)].map((m) => m[1]);
+    if (externs.some((e) => !BOARD_NATIVES.has(e))) continue; // ボードにないネイティブの例（gpio_write など）
+    const board = makeBoard();
+    const vm = await loadVM(vmBytes, board);
+    let st = vm.load(r.ppb);
+    const f = vm.find('main');
+    if (st === 'OK' && f >= 0) st = vm.call(f);
+    if (!/trap|assert|\[5\]/.test(src)) assert.equal(st, 'OK', `docs/language.md example ${i + 1}: ${st}`);
+    guideRun++;
+}
+assert.ok(guideRun >= 8, `only ${guideRun} guide examples ran`);
+checked += guideRun;
+
+// ---- ページの例 ----
+for (const ex of EXAMPLES) {
+    const r = compiler.compile([{ name: 'main.pico', src: ex.src }, { name: 'board.pico', src: boardSrc }]);
+    assert.ok(r.ok, `example '${ex.name}': ${JSON.stringify(r.error)}`);
+    const board = makeBoard();
+    const vm = await loadVM(vmBytes, board);
+    assert.equal(vm.load(r.ppb), 'OK', ex.name);
+    const main = vm.find('main');
+    const tick = vm.find('tick');
+    assert.ok(main >= 0 || tick >= 0, `example '${ex.name}': no main or tick`);
+    let st = main >= 0 ? vm.call(main) : 'OK';
+    for (let k = 0; st === 'OK' && tick >= 0 && k < 50; k++) {
+        if (k === 20) board.buttons[0] = true;
+        st = vm.call(tick);
+    }
+    assert.equal(st, ex.trap ?? 'OK', `example '${ex.name}': ${st} ${board.out.join('|')}`);
+    if (ex.expect) assert.deepEqual(board.out.slice(0, ex.expect.length), ex.expect, `example '${ex.name}': output`);
+    if (ex.leds) assert.ok(board.leds.some((x) => x), `example '${ex.name}': no LED turned on`);
+    checked++;
+}
+
+// ---- コンパイルエラーの位置とトラップの表示 ----
+{
+    const r = compiler.compile([{ name: 'main.pico', src: 'export fn main() {\n    led_set(9, 1)\n}\n' }, { name: 'board.pico', src: boardSrc }]);
+    assert.equal(r.ok, false);
+    assert.equal(r.error.file, 'main.pico');
+    assert.equal(r.error.line, 2);
+    assert.match(r.error.message, /mismatched types|expected bool/);
+    const t = compiler.compile([
+        { name: 'main.pico', src: 'var a: [u8; 2]\n\nfn f(i: u8) -> u8 {\n    return a[i]\n}\n\nexport fn main() {\n    print_i32(f(3) as i32)\n}\n' },
+        { name: 'board.pico', src: boardSrc },
+    ]);
+    assert.ok(t.ok);
+    const board = makeBoard();
+    const vm = await loadVM(vmBytes, board);
+    assert.equal(vm.load(t.ppb), 'OK');
+    const st = vm.call(vm.find('main'));
+    assert.deepEqual(describeTrap(st, vm.trap(), parsePpd(t.ppd)).slice(1), [
+        '  at f (main.pico:4:5)',
+        '  called from main (main.pico:8:5)',
+    ]);
+    assert.equal(vm.find('nope'), -1);
+    checked += 2;
+}
+
+console.log(`playground ok (${checked} checks: ${e2eRun} e2e, ${guideRun} guide examples, ${EXAMPLES.length} page examples)`);

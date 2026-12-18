@@ -1,3 +1,3 @@
 [workspace]
-members = ["compiler", "tools", "bind/rust", "tests/bind/rust"]
+members = ["compiler", "tools", "bind/rust", "tests/bind/rust", "web/ppsc-wasm"]
 resolver = "2"

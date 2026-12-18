@@ -1,0 +1,135 @@
+// pps.js — wasm のコンパイラ（ppsc.wasm）と VM（pps_vm.wasm）を JavaScript から使う（DESIGN.md §5.2）。
+// ブラウザ（worker.js）と Node（web/test/playground.test.mjs）の両方から使う ES モジュール。
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+// pps_status（vm/include/pps_opcodes.h）の名前
+export const STATUS = ['OK', 'TRAP', 'DIV0', 'MEM', 'BOUNDS', 'OOM', 'STACK', 'BADMOD'];
+export const NO_PC = 0xffffffff;
+
+/** ppsc.wasm を読み、compile(files) を返す。files は [{name, src}] */
+export async function loadCompiler(bytes) {
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    const x = instance.exports;
+    return {
+        compile(files) {
+            const input = enc.encode(JSON.stringify({ files }));
+            const p = x.alloc(input.length);
+            new Uint8Array(x.memory.buffer, p, input.length).set(input);
+            const n = x.compile(p, input.length);
+            x.dealloc(p, input.length);
+            const out = JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, x.result_ptr(), n)));
+            if (out.ok) {
+                out.ppb = Uint8Array.from(atob(out.ppb), (c) => c.charCodeAt(0));
+            }
+            return out;
+        },
+    };
+}
+
+/**
+ * pps_vm.wasm を読む。board はネイティブ関数の中身：
+ *   { print(text), millis() -> number, led(n, on), button(n) -> bool, delay(ms) }
+ */
+export async function loadVM(bytes, board) {
+    let mem = null;
+    const cstr = (p) => {
+        const b = new Uint8Array(mem.buffer);
+        let e = p;
+        while (b[e] !== 0) e++;
+        return dec.decode(b.subarray(p, e));
+    };
+    const imports = {
+        board: {
+            print_i32: (v) => board.print(String(v | 0)),
+            print_u32: (v) => board.print(String(v >>> 0)),
+            print_str: (p) => board.print(cstr(p)),
+            millis: () => board.millis() >>> 0,
+            led_set: (n, on) => board.led(n, !!on),
+            button_read: (n) => (board.button(n) ? 1 : 0),
+            delay_ms: (ms) => board.delay(ms >>> 0),
+        },
+    };
+    const { instance } = await WebAssembly.instantiate(bytes, imports);
+    const x = instance.exports;
+    mem = x.memory;
+    return {
+        /** モジュールをロードして __init を実行する。戻り値は状態の名前 */
+        load(ppb) {
+            if (ppb.length > x.web_module_max()) return 'BADMOD';
+            new Uint8Array(mem.buffer, x.web_module_buf(), ppb.length).set(ppb);
+            return STATUS[x.web_load(ppb.length)] ?? '?';
+        },
+        /** export fn の番号（なければ -1） */
+        find(name) {
+            const b = enc.encode(name + '\0');
+            if (b.length > x.web_name_max()) return -1;
+            new Uint8Array(mem.buffer, x.web_name_buf(), b.length).set(b);
+            return x.web_find();
+        },
+        call(func) {
+            return STATUS[x.web_call(func)] ?? '?';
+        },
+        /** 直近のトラップ：{pc, arg, callers: [pc...]}（callers は近い順） */
+        trap() {
+            const callers = [];
+            const depth = x.web_trap_depth();
+            for (let lv = 1; lv < depth; lv++) {
+                const pc = x.web_trap_caller_pc(lv) >>> 0;
+                if (pc === NO_PC) break;
+                callers.push(pc);
+            }
+            return { pc: x.web_trap_pc() >>> 0, arg: x.web_trap_arg(), callers };
+        },
+    };
+}
+
+/** .ppd（spec/debug.md）を読み、pc → "関数 (ファイル:行:列)" を引けるようにする */
+export function parsePpd(text) {
+    const files = [];
+    const funcs = [];
+    const lines = [];
+    for (const l of text.split('\n')) {
+        const w = l.split(' ');
+        if (w[0] === 'file') files[Number(w[1])] = w.slice(2).join(' ');
+        else if (w[0] === 'func') funcs.push({ pc: parseInt(w[2], 16), name: w.slice(3).join(' ') });
+        else if (w[0] === 'line') lines.push({ pc: parseInt(w[1], 16), file: Number(w[2]), line: Number(w[3]), col: Number(w[4]) });
+    }
+    const last = (arr, pc) => {
+        let r = null;
+        for (const e of arr) if (e.pc <= pc) r = e;
+        return r;
+    };
+    return {
+        files,
+        /** pc の場所：{func, file, line, col}（分からなければ null の項目） */
+        lookup(pc) {
+            const f = last(funcs, pc);
+            const l = last(lines, pc);
+            return {
+                func: f ? f.name : null,
+                file: l ? files[l.file] : null,
+                line: l ? l.line : null,
+                col: l ? l.col : null,
+            };
+        },
+        describe(pc) {
+            const w = this.lookup(pc);
+            const where = w.file ? ` (${w.file}:${w.line}:${w.col})` : '';
+            return (w.func ?? `pc=${pc}`) + where;
+        },
+    };
+}
+
+/** トラップの説明（pps_run と同じ形）：["trap: BOUNDS at pc=52", "  at get (a.pico:5:5)", "  called from ..."] */
+export function describeTrap(status, trap, ppd) {
+    const out = [`trap: ${status} at pc=${trap.pc}` + (status === 'TRAP' ? ` arg=${trap.arg}` : '')];
+    if (ppd) {
+        out.push(`  at ${ppd.describe(trap.pc)}`);
+        for (const pc of trap.callers) out.push(`  called from ${ppd.describe(pc)}`);
+    } else {
+        for (const pc of trap.callers) out.push(`  called from pc=${pc}`);
+    }
+    return out;
+}

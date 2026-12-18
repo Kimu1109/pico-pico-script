@@ -21,5 +21,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ppsc-wasm"
+version = "0.0.0"
+dependencies = [
+ "ppsc",
+]
+
+[[package]]
 name = "ppstools"
 version = "0.0.0"

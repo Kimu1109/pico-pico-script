@@ -1,0 +1,12 @@
+[package]
+name = "ppsc-wasm"
+version = "0.0.0"
+edition = "2021"
+description = "pico-pico-script compiler for the browser playground (wasm32-unknown-unknown, DESIGN.md §5.2)"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ppsc = { path = "../../compiler" }
