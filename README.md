@@ -3,6 +3,8 @@
 マイコン向けの軽量スクリプト言語です。スクリプト（`.pico`）は PC で Rust のコンパイラ `ppsc` がバイトコード（`.ppb`）にし、
 マイコンの上では C99 で書いた小さなスタック VM が実行します。
 
+**ブラウザで試す**：[プレイグラウンド](https://kimu1109.github.io/pico-pico-script/)（インストール不要。仮想の LED とボタンつき）
+
 ```pico
 // blink.pico（led_set と delay_ms はホストが用意するネイティブ関数）
 extern fn led_set(on: bool)
@@ -28,7 +30,7 @@ export fn tick() {
 - **安いネイティブ関数呼び出し**：C・C++・Rust の関数を、表を引くだけの仕組みでつなげます（`bind/README.md`）。
 - **デバッグ情報**：`ppsc -g` で別ファイルの `.ppd` を出し、トラップの位置と呼び出し元をソースの行で示せます。
 - **道具**：まとめたコマンド `pps`（build・check・run・dis・asm・bind）、言語サーバー `pps lsp` と VS Code の拡張、
-  CI が作る RP2350（Pico 2）向けの UF2。
+  CI が作る RP2350（Pico 2）向けの UF2、ブラウザで動くプレイグラウンド（コンパイラと VM を WebAssembly に）。
 
 Lua 5.4 との比較（`bench/README.md`）：Flash は Lua（32 ビット設定、パーサなし）のリンク後 69,708 B に対して pps は 4,380 B。
 RP2350（Pico 2、150 MHz）での実行時間は、pps ÷ Lua でループ 0.998、構造体 0.65、ネイティブ呼び出し 0.32 です。
@@ -70,6 +72,7 @@ pps dis hello.ppb             # 逆アセンブル（隣の .ppd があればソ
 | コンパイラとそのテスト | [`compiler/README.md`](compiler/README.md) |
 | NuttX（RP2350 など）で動かす | [`vm/port/nuttx/README.md`](vm/port/nuttx/README.md) |
 | VS Code の拡張（色付け・言語サーバー） | [`editors/vscode/README.md`](editors/vscode/README.md) |
+| プレイグラウンド（ブラウザ版）のビルド | [`web/README.md`](web/README.md) |
 | 大きさと速さの計測結果 | [`bench/README.md`](bench/README.md) |
 | ファジング | [`tests/fuzz/README.md`](tests/fuzz/README.md) |
 
@@ -85,10 +88,11 @@ spec/        バイトコード・デバッグ情報・文法の仕様
 docs/        設計書と開発者向けの資料
 tests/       VM・コンパイラ・e2e・バインド・ファジングのテスト
 editors/     VS Code の拡張（editors/vscode）
+web/         プレイグラウンド（wasm のコンパイラと VM、ページ）
 bench/       Flash・RAM・速さの計測と Lua との比較
 ```
 
 ## 状態
 
-DESIGN.md §8 のフェーズ P0〜P10（VM、アセンブラ、コンパイラ、バインド、NuttX ポート、Lua との比較、高速化、
-言語仕様 v1、関数値、デバッグ情報、ツールチェーン）まで済んでいます。
+DESIGN.md §8 のフェーズ P0〜P11（VM、アセンブラ、コンパイラ、バインド、NuttX ポート、Lua との比較、高速化、
+言語仕様 v1、関数値、デバッグ情報、ツールチェーン、プレイグラウンド）まで済んでいます。

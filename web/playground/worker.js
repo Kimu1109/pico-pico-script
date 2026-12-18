@@ -1,0 +1,83 @@
+// worker.js — プレイグラウンドでスクリプトを動かす Web Worker（DESIGN.md §5.2）。
+// 無限ループでもページが固まらないよう、VM はここで動かす。止めるときはページが Worker ごと terminate する。
+//
+// ページ → Worker：{type:'run', ppb, ppd} / {type:'button', n, down}
+// Worker → ページ：{type:'out', lines} / {type:'led', n, on} / {type:'state', state: 'main'|'tick'|'done'}
+//                 / {type:'trap', lines} / {type:'error', text}
+import { loadVM, parsePpd, describeTrap } from './pps.js';
+
+const TICK_MS = 10;
+const buttons = [false, false];
+let pending = [];
+let t0 = performance.now();
+
+function flush() {
+    if (pending.length) {
+        postMessage({ type: 'out', lines: pending });
+        pending = [];
+    }
+}
+setInterval(flush, 50);
+
+const board = {
+    print: (s) => {
+        pending.push(s);
+        if (pending.length >= 200) flush();
+    },
+    millis: () => Math.floor(performance.now() - t0),
+    led: (n, on) => {
+        if (n < 8) postMessage({ type: 'led', n, on });
+    },
+    button: (n) => !!buttons[n],
+    delay: (ms) => {
+        flush();
+        const end = performance.now() + Math.min(ms, 60000);
+        while (performance.now() < end);
+    },
+};
+
+function stopped(status, vm, ppd) {
+    flush();
+    postMessage({ type: 'trap', lines: describeTrap(status, vm.trap(), ppd) });
+}
+
+async function run(ppb, ppdText) {
+    const bytes = await (await fetch('pps_vm.wasm')).arrayBuffer();
+    const vm = await loadVM(bytes, board);
+    const ppd = parsePpd(ppdText);
+    t0 = performance.now();
+    const st = vm.load(ppb);
+    if (st !== 'OK') return stopped(st, vm, ppd);
+    const main = vm.find('main');
+    const tick = vm.find('tick');
+    if (main < 0 && tick < 0) {
+        postMessage({ type: 'error', text: 'export fn main も export fn tick もありません' });
+        return;
+    }
+    if (main >= 0) {
+        postMessage({ type: 'state', state: 'main' });
+        const r = vm.call(main);
+        if (r !== 'OK') return stopped(r, vm, ppd);
+    }
+    if (tick < 0) {
+        flush();
+        postMessage({ type: 'state', state: 'done' });
+        return;
+    }
+    postMessage({ type: 'state', state: 'tick' });
+    const loop = () => {
+        const r = vm.call(tick);
+        if (r !== 'OK') return stopped(r, vm, ppd);
+        setTimeout(loop, TICK_MS);
+    };
+    loop();
+}
+
+onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'run') {
+        run(m.ppb, m.ppd).catch((err) => postMessage({ type: 'error', text: String(err) }));
+    } else if (m.type === 'button') {
+        buttons[m.n] = m.down;
+    }
+};

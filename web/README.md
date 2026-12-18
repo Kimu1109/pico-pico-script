@@ -1,0 +1,32 @@
+# プレイグラウンド（web/）
+
+ブラウザだけで pico-pico-script を書いて動かせるページです（設計は `docs/DESIGN.md` §5.2）。
+公開先：https://kimu1109.github.io/pico-pico-script/ （main に push すると `.github/workflows/pages.yml` が公開）
+
+## ビルドとテスト
+
+要るもの：Rust（`rustup target add wasm32-unknown-unknown`）、clang（wasm32 を出せるもの）、wasm-ld（Debian・Ubuntu ではパッケージ `lld`）、Node（テスト）。
+
+```sh
+sh web/build.sh                        # web/dist/ にページ一式（PPS_WEB_OUT で出力先を変えられる）
+node web/test/playground.test.mjs      # wasm のコンパイラと VM のテスト
+python3 -m http.server -d web/dist     # http://localhost:8000/ で開く（file:// では wasm を読めない）
+```
+
+## 中身
+
+| パス | 役割 |
+| --- | --- |
+| `ppsc-wasm/` | コンパイラの wasm（`ppsc` をそのまま使う）。入出力は JSON（`compile_json`） |
+| `vm/host.c` | VM のブラウザ用ポート。静的なバッファ、ロード・関数の検索・呼び出し・トラップの情報を export する |
+| `vm/board.pico` | ボードのネイティブ関数の宣言。`ppsbind` でグルーを作り、中身は JavaScript から import する |
+| `vm/libc.c`、`vm/include/` | libc なしでビルドするための最小の `memcpy` など |
+| `playground/pps.js` | wasm を読み込んで使う小さなライブラリ（コンパイル、VM、`.ppd` でのトラップの表示） |
+| `playground/worker.js` | VM を動かす Web Worker（`main` を1回、`tick` を 10 ms ごと。「停止」で Worker ごと止める） |
+| `playground/editor.js` | 自前の軽いエディタ（textarea に色付けを重ねる） |
+| `playground/app.js`、`index.html`、`style.css` | 画面 |
+| `playground/examples.js` | 例（テストでもコンパイル・実行する） |
+| `test/playground.test.mjs` | Node のテスト |
+
+ボードのネイティブ関数：`print_i32`・`print_u32`・`print_str`・`millis`（標準の4つ）、`led_set(n: u8, on: bool)`（LED 8 個）、
+`button_read(n: u8) -> bool`（ボタン 2 個、キーボードの 0・1 でも押せる）、`delay_ms(ms: u32)`。

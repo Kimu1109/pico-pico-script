@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pico-pico-script playground</title>
+<meta name="description" content="マイコン向けの小さなスクリプト言語 pico-pico-script を、ブラウザだけで書いて動かせます（コンパイラと VM は WebAssembly）。">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23ff4d4d'/%3E%3C/svg%3E">
+</head>
+<body>
+<header>
+  <h1><span class="logo" aria-hidden="true"></span>pico-pico-script <small>playground</small></h1>
+  <div class="actions">
+    <label class="examples">例
+      <select id="examples"></select>
+    </label>
+    <button id="run" class="primary" title="実行（Ctrl+Enter）">▶ 実行</button>
+    <button id="stop" disabled title="停止（Esc）">■ 停止</button>
+    <button id="share" title="ソースを URL にしてコピー">共有</button>
+  </div>
+  <nav>
+    <a href="https://github.com/Kimu1109/pico-pico-script/blob/main/docs/language.md" target="_blank" rel="noopener">言語ガイド</a>
+    <a href="https://github.com/Kimu1109/pico-pico-script" target="_blank" rel="noopener">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="left">
+    <div class="filebar">
+      <span class="file active">main.pico</span>
+      <span id="status" class="status" role="status">読み込み中…</span>
+    </div>
+    <div id="editor"></div>
+  </section>
+
+  <section class="right">
+    <div class="board" aria-label="ボード">
+      <div class="board-title">ボード <span id="runstate" class="runstate">停止中</span></div>
+      <div class="leds" id="leds"></div>
+      <div class="buttons">
+        <button class="hwbtn" data-n="0" aria-label="ボタン 0">0</button>
+        <button class="hwbtn" data-n="1" aria-label="ボタン 1">1</button>
+        <span class="hint">LED 0〜7：<code>led_set(n, on)</code>　ボタン：<code>button_read(n)</code>（キーボードの 0・1 でも押せます）</span>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="out" class="active">出力</button>
+      <button role="tab" data-tab="dis">逆アセンブル</button>
+      <button role="tab" data-tab="board">board.pico</button>
+      <button role="tab" data-tab="help">使い方</button>
+    </div>
+    <pre id="tab-out" class="pane active" aria-live="polite"></pre>
+    <pre id="tab-dis" class="pane"></pre>
+    <pre id="tab-board" class="pane"></pre>
+    <div id="tab-help" class="pane help">
+      <p>マイコン向けの小さなスクリプト言語 <b>pico-pico-script</b> を、ブラウザだけで試せます。
+        コンパイラ（Rust）と VM（C）を WebAssembly にしたもので、マイコンで動くのと同じバイトコードを、同じ VM が実行します。</p>
+      <ul>
+        <li><code>export fn main()</code> があれば、はじめに 1 回呼びます。</li>
+        <li><code>export fn tick()</code> があれば、その後 10 ms ごとに呼び続けます（「停止」まで）。</li>
+        <li>使えるネイティブ関数は <b>board.pico</b> のタブにあります（<code>print_i32</code>・<code>print_str</code>・<code>millis</code>・<code>led_set</code>・<code>button_read</code>・<code>delay_ms</code> など）。宣言を書かずにそのまま呼べます。</li>
+        <li>範囲外の添字や 0 での割り算は<b>トラップ</b>になり、止まった場所と呼び出し元をソースの行で表示します。</li>
+        <li>入力するたびにコンパイルして、エラーの行に印を付けます。エラーをクリックするとその場所に移ります。</li>
+        <li>ソースはこのブラウザに保存されます。「共有」で、ソースを入れた URL をコピーできます。</li>
+        <li>ショートカット：Ctrl+Enter（⌘+Enter）で実行、Esc で停止。</li>
+      </ul>
+      <p>言語の書き方は<a href="https://github.com/Kimu1109/pico-pico-script/blob/main/docs/language.md" target="_blank" rel="noopener">言語ガイド</a>を見てください。</p>
+    </div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

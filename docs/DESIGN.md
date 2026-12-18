@@ -76,7 +76,7 @@ pico-pico-script/
 │   │   ├── nuttx/            # NuttX アプリとしてのポート（NSH のコマンド pps、README.md）
 │   │   └── template/         # 新しいポートの雛形（docs/porting.md）
 │   └── CMakeLists.txt
-├── Cargo.toml                # Rust の workspace（tools と compiler）
+├── Cargo.toml                # Rust の workspace（tools・compiler・bind・web/ppsc-wasm）
 ├── compiler/                 # PC 側。Rust（Cargo クレート ppsc、§9。詳細は compiler/README.md）
 │   └── src/
 │       ├── lexer.rs
@@ -101,6 +101,11 @@ pico-pico-script/
 │   ├── compiler/             # .pico → 期待する逆アセンブル結果（ゴールデン）
 │   ├── e2e/                  # .pico → コンパイル → posix VM で実行 → 期待出力
 │   └── fuzz/                 # ローダ・検証器のファジング
+├── web/                      # プレイグラウンド（§5.2、P11。詳細は web/README.md）
+│   ├── ppsc-wasm/            # コンパイラの wasm（クレート ppsc-wasm）
+│   ├── vm/                   # VM のブラウザ用ポート（host.c、board.pico、libc なしの最小の関数）
+│   ├── playground/           # ページ（HTML・JS・CSS、外部のライブラリなし）
+│   └── test/                 # Node のテスト
 └── bench/                    # VM の大きさの記録（P4）と Lua との比較（P5）
 ```
 
@@ -661,6 +666,8 @@ P8 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 �
 P9 は完了条件を満たしました（2026-12-17）。VM の Flash は §1 の条件で 4,725 B（+46 B、リンク後は +8 B）、`pps_vm` は 108 B（変わらず）です（`bench/README.md`）。テストは、`.ppd` のゴールデン（`tests/compiler/debug.pico`）、`-g` で `.ppb` が変わらないこと・`ppsdis --ppd`・`--pc`・`pps_run --ppd`（`tests/debug/cli.sh`）、バックトレースの e2e（`tests/e2e/trap_backtrace.pico`、`CALL`・`CALLI` を通って 4 段、2 つのファイル）と VM テスト（`tests/vm/backtrace.ppsa`）、C の API のテスト（`tests/unit/test_api.c`）です。e2e はすべて `.ppd` を書いて実行します。
 
 P10 は完了条件を満たしました（2026-12-17）。VM は変えていません。CI の NuttX のジョブが UF2 を成果物 `pps-rp2350-uf2` に残し、`vscode` のジョブが文法のテストと `.vsix`（成果物 `pico-pico-script-vsix`）を作ります。テストは、`pps` の各サブコマンド（`tests/tools/pps_cli.sh`、CTest の `tools.pps_cli`）、言語サーバーの JSON-RPC のやりとり（`compiler/tests/lsp.rs`：診断・ホバー・定義へ移動・補完、UTF-16 の位置、ほかのファイルのエラー、標準入出力）、文法（`editors/vscode/test/grammar.test.js`：決めたスコープと、言語ガイド・e2e の `.pico` がすべて色付けできること）です。VS Code の上で拡張を動かすテストはありません。
+
+P11 は完了条件を満たしました（2026-12-18）。VM は変えていません（`vm/src` をそのまま wasm にビルド）。大きさは `ppsc.wasm` 約 480 KB、`pps_vm.wasm` 約 14 KB です。テスト（`web/test/playground.test.mjs`、Node）は、board のネイティブだけを使う e2e（`tests/e2e`）の出力・トラップ・位置、言語ガイドの例のコンパイルと実行、ページの例（LED とボタンを含む）、コンパイルエラーの位置、トラップのバックトレースを確かめます。CI の `playground` のジョブがビルドとテストをし、`pages.yml` が main で GitHub Pages に公開します（Settings → Pages → Source を「GitHub Actions」にしておく）。画面（`web/playground`）を自動で動かすテストはありません。
 
 テスト用のネイティブ関数として、posix ポートは標準の4つ（`print_i32(v: i32)`、`print_u32(v: u32)`、`print_str(s: str)`、`millis() -> u32`。§4.7）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
 

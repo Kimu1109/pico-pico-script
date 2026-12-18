@@ -106,6 +106,19 @@ jobs:
           name: pico-pico-script-vsix
           path: editors/vscode/pico-pico-script.vsix
 
+  # プレイグラウンド（web/、DESIGN.md §5.2）：wasm のコンパイラと VM をビルドし、Node でテストする。公開は pages.yml
+  playground:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq clang lld
+      - run: sh web/build.sh
+      - run: node web/test/playground.test.mjs
+
   # バインド1関数あたりの Flash 使用量（ARM Cortex-M33 向け、bind/README.md）。ビルドが通ることの確認を兼ねる
   bind-size:
     runs-on: ubuntu-latest

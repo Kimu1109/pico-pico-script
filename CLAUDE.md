@@ -59,6 +59,8 @@ PPS_BENCH=1 sh vm/port/nuttx/build.sh rp2350 usbnsh   # 実機で Lua と比べ�
 
 `tests/e2e/` を変えたら、NuttX ポートに埋め込んだテスト `vm/port/nuttx/pps_tests.c` を `ppsctest embed` で作り直してください（`ctest` の `nuttx.tests_up_to_date` が検査します。手順は同 README）。
 
+プレイグラウンド（ブラウザ版、`web/`、DESIGN.md §5.2）は `sh web/build.sh` で `web/dist/` に作り（要 `rustup target add wasm32-unknown-unknown`、clang、wasm-ld）、`node web/test/playground.test.mjs` でテストします。`main` への push で `.github/workflows/pages.yml` が GitHub Pages に公開します。VM の C API や `std.pico` の宣言を変えたら `web/vm/` も合わせてください。
+
 VS Code の拡張は `editors/vscode/`（`npm ci && npm test` で文法のテスト、`npm run package` で `.vsix`）。言語の構文を変えたら文法 `syntaxes/pico.tmLanguage.json` も直してください。
 
 ネイティブ関数のバインド（C の `ppsbind`・C++ の `vm/include/pps_bind.hpp`・Rust の `bind/rust/`＝`pps-native`）の使い方とサイズは `bind/README.md` にあります。
@@ -73,4 +75,4 @@ cmake --build build-fuzz --target fuzz_load
 build-fuzz/tests/fuzz_load -max_total_time=60 tests/fuzz/corpus
 ```
 
-CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust、バインドのサイズ計測（ARM）、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）、VS Code の拡張（文法のテストと .vsix）を回します。RP2350 の UF2 と .vsix は成果物として残ります。
+CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust、バインドのサイズ計測（ARM）、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）、VS Code の拡張（文法のテストと .vsix）、プレイグラウンド（wasm のビルドと Node のテスト）を回します。RP2350 の UF2 と .vsix は成果物として残ります。
