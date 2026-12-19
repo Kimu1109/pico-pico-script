@@ -954,7 +954,7 @@ RP2350（`usbnsh`）のファームウェアの text は 225,132 B から 233,09
 P15 は完了条件を満たしました（2026-12-19）。VM とモジュール形式は変えていません（posix とプレイグラウンドのボードに任意の `fmt_f32` を足しただけ）。
 テストは、ゴールデン（`tests/compiler/format.pico`・`if_expr.pico`）、e2e（`tests/e2e/format.pico`・`format_f32.pico`・`if_expr.pico`）、
 型エラー 23 件（`if_expr_*`・`label_*`・`format_*`・`spec_*`）、字句解析の単体テスト（書式）、VS Code の文法（書式・ラベル・`format`）です。
-使うときだけ入る `std.pico` の関数の大きさは、整数 1 つの `format` で約 300 B、書式付きの整数の `print` で約 180 B、f32 の桁数の指定で約 700 B です
+使うときだけ入る `std.pico` の関数の大きさは、整数 1 つの `format` で約 390 B、書式付きの整数の `print` で約 270 B、f32 の桁数の指定で約 800 B です（コード、ROM の文字列の表は別に 32〜64 B）
 （書式のない `print` は変わらない）。NuttX の sim ではまだ確かめていません（埋め込みのテストは作り直した）。
 
 テスト用のネイティブ関数として、posix ポートは標準の2つ（`write_str(s: str)`、`millis() -> u32`。§4.8）と f32 の `write_f32(v: f32)`（`%g`）、VM テスト（`tests/vm/*.ppsa`）用の `print_i32(v: i32)`・`print_u32(v: u32)`・`print_str(s: str)`（1 行ずつ出す。P12 で標準から外し、posix のテスト用にだけ残した）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
