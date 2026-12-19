@@ -23,7 +23,7 @@ pub use diag::Diag;
 use ppstools::debug::{module_hash, Line, Ppd};
 use ppstools::disasm::{disassemble_with, Names};
 
-/// ソースをコンパイルする。エラーは最初の1つで止める（v0）。
+/// ソースをコンパイルする。最初のエラーを返す（複数のエラーは `compile_sources_all`）。
 ///
 /// 構文木を再帰でたどるので、入れ子の深さ（parser の MAX_DEPTH）に見合うスタックを持つスレッドで動かす。
 pub fn compile_str(src: &str) -> Result<Output, Diag> {
@@ -31,15 +31,15 @@ pub fn compile_str(src: &str) -> Result<Output, Diag> {
 }
 
 /// 複数の入力ファイルを1つのモジュールにコンパイルする（DESIGN.md §5）。
-/// 宣言は指定順につなげて1つの名前空間として扱う。エラーの `pos.file` は `srcs` の添字。
+/// 宣言は指定順につなげて1つの名前空間として扱う。エラーの `pos.file` は `srcs` の添字。最初のエラーを返す
 pub fn compile_sources<S: AsRef<str>>(srcs: &[S]) -> Result<Output, Diag> {
+    compile_sources_all(srcs, 1).map_err(|mut e| e.swap_remove(0))
+}
+
+/// 複数のエラーを `max_errors` 個まで集めてコンパイルする（DESIGN.md §5）。エラーは見つけた順で、1つ以上
+pub fn compile_sources_all<S: AsRef<str>>(srcs: &[S], max_errors: usize) -> Result<Output, Vec<Diag>> {
     let srcs: Vec<String> = srcs.iter().map(|s| s.as_ref().to_string()).collect();
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(move || compile_sources_on_this_thread(&srcs))
-        .expect("cannot start compiler thread")
-        .join()
-        .expect("compiler thread panicked")
+    on_big_stack(move || compile_sources_all_on_this_thread(&srcs, max_errors))
 }
 
 /// 今のスレッドでコンパイルする（スタックが足りることは呼び出し側が保証する）
@@ -48,40 +48,58 @@ pub fn compile_on_this_thread(src: &str) -> Result<Output, Diag> {
 }
 
 pub fn compile_sources_on_this_thread<S: AsRef<str>>(srcs: &[S]) -> Result<Output, Diag> {
-    if srcs.len() > u16::MAX as usize {
-        return Err(Diag::new(diag::Pos::default(), "too many input files"));
-    }
-    let mut decls = Vec::new();
-    for (i, src) in srcs.iter().enumerate() {
-        let toks = lexer::lex_file(src.as_ref(), i as u16)?;
-        decls.extend(parser::parse(toks)?);
-    }
-    compile::compile(&decls)
+    compile_sources_all_on_this_thread(srcs, 1).map_err(|mut e| e.swap_remove(0))
+}
+
+pub fn compile_sources_all_on_this_thread<S: AsRef<str>>(srcs: &[S], max_errors: usize) -> Result<Output, Vec<Diag>> {
+    analyze_on_this_thread(srcs, max_errors).0
 }
 
 /// コンパイルして、言語サーバー用の解析結果（名前の使用と宣言、トップレベルの名前）も返す（DESIGN.md §5.1）。
-/// 字句・構文のエラーなら解析結果は空。
-pub fn analyze_sources<S: AsRef<str>>(srcs: &[S]) -> (Result<Output, Diag>, compile::Analysis) {
+/// 構文のエラーがあっても、読めた部分を解析する（そのときのエラーは字句・構文のものだけ）
+pub fn analyze_sources<S: AsRef<str>>(srcs: &[S], max_errors: usize) -> (Result<Output, Vec<Diag>>, compile::Analysis) {
     let srcs: Vec<String> = srcs.iter().map(|s| s.as_ref().to_string()).collect();
+    on_big_stack(move || analyze_on_this_thread(&srcs, max_errors))
+}
+
+fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || {
-            if srcs.len() > u16::MAX as usize {
-                return (Err(Diag::new(diag::Pos::default(), "too many input files")), Default::default());
-            }
-            let mut decls = Vec::new();
-            for (i, src) in srcs.iter().enumerate() {
-                let r = lexer::lex_file(src, i as u16).and_then(parser::parse);
-                match r {
-                    Ok(d) => decls.extend(d),
-                    Err(e) => return (Err(e), Default::default()),
-                }
-            }
-            compile::compile_analyze(&decls)
-        })
+        .spawn(f)
         .expect("cannot start compiler thread")
         .join()
         .expect("compiler thread panicked")
+}
+
+/// 字句・構文のエラーはファイルごとに集め（字句のエラーはファイルごとに最初の1つ）、あれば意味のエラーは出さない。
+/// 意味のエラーは宣言・文ごとに続けて集める（DESIGN.md §5）
+fn analyze_on_this_thread<S: AsRef<str>>(srcs: &[S], max_errors: usize) -> (Result<Output, Vec<Diag>>, compile::Analysis) {
+    let max = max_errors.max(1);
+    if srcs.len() > u16::MAX as usize {
+        return (Err(vec![Diag::new(diag::Pos::default(), "too many input files")]), Default::default());
+    }
+    let mut decls = Vec::new();
+    let mut errors = Vec::new();
+    for (i, src) in srcs.iter().enumerate() {
+        if errors.len() >= max {
+            break;
+        }
+        match lexer::lex_file(src.as_ref(), i as u16) {
+            Ok(toks) => {
+                let (d, e) = parser::parse_recover(toks, max - errors.len());
+                decls.extend(d);
+                errors.extend(e);
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+    errors.truncate(max);
+    let (r, analysis) = compile::compile_analyze(&decls, max);
+    if errors.is_empty() {
+        (r, analysis)
+    } else {
+        (Err(errors), analysis)
+    }
 }
 
 /// `--disasm` の出力（関数名・ネイティブ名・エクスポート名つき）

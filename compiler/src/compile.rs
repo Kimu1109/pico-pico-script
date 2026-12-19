@@ -4,14 +4,14 @@
 //! 決めてから、関数ごとに「式を型付きの木（TE）にする → スタックコードを出す」を文単位で行う。
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ppstools::module::{fnv1a, sig, Export, Func, GExport, Module, Native, FLAG_F32};
 use ppstools::opcodes::{self, op};
 use ppstools::stack;
 
 use crate::ast::*;
-use crate::diag::{err, Diag, Pos, Res};
+use crate::diag::{err, push_diag, Diag, Pos, Res};
 use crate::emit::Emitter;
 use crate::types::{cell_value, fold_bin, fold_cast, int_subset, normalize, Ty};
 
@@ -92,6 +92,8 @@ enum CState {
     Todo,
     Busy,
     Done(CVal),
+    /// エラーになった（報告済み）
+    Failed,
 }
 
 struct ConstInfo {
@@ -101,7 +103,7 @@ struct ConstInfo {
 
 struct StructInfo {
     decl: usize,
-    /// 0 = 未計算、1 = 計算中（自己包含の検出）、2 = 済み
+    /// 0 = 未計算、1 = 計算中（自己包含の検出）、2 = 済み、3 = エラー（報告済み）
     state: u8,
     fields: Vec<(String, Ty, u32)>,
     size: u32,
@@ -111,7 +113,7 @@ struct StructInfo {
 struct EnumInfo {
     decl: usize,
     repr: Ty,
-    /// 0 = 未計算、1 = 計算中、2 = 済み
+    /// 0 = 未計算、1 = 計算中、2 = 済み、3 = エラー（報告済み）
     state: u8,
     vals: Vec<(String, u32)>,
 }
@@ -139,7 +141,7 @@ struct FuncInfo {
     decl: usize,
     params: Vec<Ty>,
     ret: Option<Ty>,
-    /// 引数・戻り値の型を解決したか（0 まだ、1 解決中、2 済み。関数の値が const の中で先に要ることがある）
+    /// 引数・戻り値の型を解決したか（0 まだ、1 解決中、2 済み、3 エラー。関数の値が const の中で先に要ることがある）
     sig: u8,
 }
 
@@ -366,6 +368,10 @@ struct FnCtx {
     origins: HashMap<Pos, Origin>,
     /// 由来が強くなったローカル変数があった（もう一度作り直す）
     origin_grew: bool,
+    /// 本体の文にエラーがあった（コードは作らない）
+    had_err: bool,
+    /// 宣言の文がエラーになったローカル変数の名前（使う文のエラーは出さない。DESIGN.md §5）
+    bad_locals: HashSet<String>,
 }
 
 pub struct Compiler<'a> {
@@ -399,6 +405,11 @@ pub struct Compiler<'a> {
     root_uses: Vec<usize>,
     /// コードを作っている関数（__init と定数の式では None）
     cur_fn: Option<usize>,
+    /// 集めたエラー（見つけた順）と、その上限（DESIGN.md §5）
+    errors: Vec<Diag>,
+    max_errors: usize,
+    /// エラーになったトップレベルの宣言の名前（使う宣言・文のエラーは出さない）
+    bad_names: HashSet<String>,
 }
 
 fn kw_type_name(n: &str) -> bool {
@@ -412,8 +423,9 @@ pub fn native_sig(params: &[Ty], ret: Option<&Ty>) -> u16 {
     sig(&codes)
 }
 
+/// コンパイルする。最初のエラーを返す
 pub fn compile(decls: &[Decl]) -> Res<Output> {
-    compile_analyze(decls).0
+    compile_analyze(decls, 1).0.map_err(|mut e| e.swap_remove(0))
 }
 
 fn new_compiler(decls: &[Decl], fmap: Option<Vec<Option<u16>>>) -> Compiler<'_> {
@@ -439,6 +451,9 @@ fn new_compiler(decls: &[Decl], fmap: Option<Vec<Option<u16>>>) -> Compiler<'_> 
         func_uses: Vec::new(),
         root_uses: Vec::new(),
         cur_fn: None,
+        errors: Vec::new(),
+        max_errors: 1,
+        bad_names: HashSet::new(),
     }
 }
 
@@ -471,10 +486,11 @@ pub struct Analysis {
     pub names: Vec<TopName>,
 }
 
-/// コンパイルして、言語サーバー用の解析結果も返す
-pub fn compile_analyze(decls: &[Decl]) -> (Res<Output>, Analysis) {
+/// コンパイルして、言語サーバー用の解析結果も返す。エラーは `max_errors` 個まで集める（見つけた順、1 つ以上）
+pub fn compile_analyze(decls: &[Decl], max_errors: usize) -> (Result<Output, Vec<Diag>>, Analysis) {
     let mut c = new_compiler(decls, None);
-    let r = c.run();
+    c.max_errors = max_errors.max(1);
+    let r = c.run_collect();
     c.fx = None;
     let a = c.analysis();
     let r = match r {
@@ -484,7 +500,8 @@ pub fn compile_analyze(decls: &[Decl]) -> (Res<Output>, Analysis) {
             Some((fmap, str_eq)) => {
                 let mut c2 = new_compiler(decls, Some(fmap));
                 c2.str_eq = str_eq;
-                c2.run()
+                c2.max_errors = c.max_errors;
+                c2.run_collect()
             }
             None => Ok(out),
         },
@@ -494,18 +511,54 @@ pub fn compile_analyze(decls: &[Decl]) -> (Res<Output>, Analysis) {
 }
 
 impl<'a> Compiler<'a> {
+    /// run を動かし、エラーを集めて返す
+    fn run_collect(&mut self) -> Result<Output, Vec<Diag>> {
+        match self.run() {
+            Ok(out) if self.errors.is_empty() => Ok(out),
+            r => {
+                if let Err(e) = r {
+                    push_diag(&mut self.errors, e, self.max_errors);
+                }
+                if self.errors.is_empty() {
+                    self.errors.push(Diag::new(Pos::default(), "internal compiler error: an error was not reported"));
+                }
+                self.errors.truncate(self.max_errors);
+                Err(std::mem::take(&mut self.errors))
+            }
+        }
+    }
+
+    /// エラーを記録して続ける（DESIGN.md §5）。上限に達したら Err（止める）
+    fn report(&mut self, e: Diag) -> Res<()> {
+        if push_diag(&mut self.errors, e, self.max_errors) {
+            return Err(Diag::cascade());
+        }
+        Ok(())
+    }
+
+    /// トップレベルの宣言 `i` のエラーを記録し、その名前をエラーとして覚える。
+    /// エラーになった名前を使う宣言のエラーは出さない
+    fn report_decl(&mut self, i: usize, e: Diag, uses: &[&Expr], tys: &[&TypeExpr]) -> Res<()> {
+        let quiet = self.mentions_bad(uses, tys);
+        self.bad_names.insert(self.decls[i].name.clone());
+        self.report(if quiet { Diag::cascade() } else { e })
+    }
+
     fn run(&mut self) -> Res<Output> {
         let decls = self.decls;
         // 1. 名前を集める
         for (i, d) in decls.iter().enumerate() {
             if kw_type_name(&d.name) {
-                return err(d.pos, format!("'{}' is a built-in type name", d.name));
+                self.report(Diag::new(d.pos, format!("'{}' is a built-in type name", d.name)))?;
+                continue;
             }
             if BUILTINS.contains(&d.name.as_str()) {
-                return err(d.pos, format!("'{}' is a built-in function", d.name));
+                self.report(Diag::new(d.pos, format!("'{}' is a built-in function", d.name)))?;
+                continue;
             }
             if self.syms.contains_key(&d.name) {
-                return err(d.pos, format!("'{}' is already declared", d.name));
+                self.report(Diag::new(d.pos, format!("'{}' is already declared", d.name)))?;
+                continue;
             }
             let sym = match &d.kind {
                 DeclKind::Const { .. } => {
@@ -525,9 +578,16 @@ impl<'a> Compiler<'a> {
                         None => Ty::U8,
                         Some(TypeExpr::Named(n, p)) => match Ty::from_name(n) {
                             Some(t) if t.is_int() => t,
-                            _ => return err(*p, format!("the type of an enum must be an integer type, found '{n}'")),
+                            _ => {
+                                let m = format!("the type of an enum must be an integer type, found '{n}'");
+                                self.report(Diag::new(*p, m))?;
+                                Ty::U8
+                            }
                         },
-                        Some(t) => return err(t.pos(), "the type of an enum must be an integer type"),
+                        Some(t) => {
+                            self.report(Diag::new(t.pos(), "the type of an enum must be an integer type"))?;
+                            Ty::U8
+                        }
                     };
                     self.enums.push(EnumInfo { decl: i, repr: r, state: 0, vals: Vec::new() });
                     Sym::Enum(self.enums.len() - 1)
@@ -552,55 +612,36 @@ impl<'a> Compiler<'a> {
         }
 
         // 2. 構造体レイアウトと定数
+        // エラーになったものは layout などが覚え、使うところでは続いて起きたエラー（出さない）にする
         for i in 0..self.structs.len() {
-            self.layout(i)?;
+            if let Err(e) = self.layout(i) {
+                self.report(e)?;
+            }
         }
         for i in 0..self.enums.len() {
-            self.enum_vals(i)?;
+            if let Err(e) = self.enum_vals(i) {
+                self.report(e)?;
+            }
         }
         for i in 0..self.consts.len() {
-            self.const_val(i)?;
+            if let Err(e) = self.const_val(i) {
+                self.report(e)?;
+            }
         }
 
         // 3. 関数・ネイティブの型
         for i in 0..self.externs.len() {
-            let d = &decls[self.externs[i].decl];
-            let DeclKind::Extern { params, ret } = &d.kind else { unreachable!() };
-            let mut ps = Vec::new();
-            let mut strs = Vec::new();
-            for p in params {
-                let t = self.resolve_ty(&p.ty)?;
-                let ok = match &t {
-                    Ty::Slice(el, _) => el.is_scalar() && !matches!(**el, Ty::Fn(..)),
-                    Ty::Fn(..) => false,
-                    t => t.is_scalar(),
-                };
-                if !ok {
-                    return err(p.ty.pos(), format!("parameter type {} is not allowed for a native function", self.tn(&t)));
-                }
-                ps.push(t);
-                strs.push(matches!(&p.ty, TypeExpr::Named(n, _) if n == "str"));
+            if let Err(e) = self.extern_sig(i) {
+                let d = self.externs[i].decl;
+                let DeclKind::Extern { params, ret } = &decls[d].kind else { unreachable!() };
+                let tys: Vec<&TypeExpr> = params.iter().map(|p| &p.ty).chain(ret).collect();
+                self.report_decl(d, e, &[], &tys)?;
             }
-            // 上限はセルの数（スライスは 2 セル。DESIGN.md §4.7）
-            if ps.iter().map(Ty::cells).sum::<u32>() > 8 {
-                return err(d.pos, format!("native function '{}' has more than 8 parameter cells", d.name));
-            }
-            let r = self.ret_ty(ret)?;
-            if let (Some(Ty::Ref(..)), Some(rt)) = (&r, ret) {
-                return err(rt.pos(), "a native function cannot return a reference");
-            }
-            if let (Some(Ty::Fn(..)), Some(rt)) = (&r, ret) {
-                return err(rt.pos(), "a native function cannot return a function value");
-            }
-            if let (Some(Ty::Slice(..)), Some(rt)) = (&r, ret) {
-                return err(rt.pos(), "a native function cannot return a slice or str (a native returns one cell)");
-            }
-            self.externs[i].params = ps;
-            self.externs[i].strs = strs;
-            self.externs[i].ret = r;
         }
         for i in 0..self.funcs.len() {
-            self.func_sig(i)?;
+            if let Err(e) = self.func_sig(i) {
+                self.report(e)?;
+            }
         }
 
         // 4. グローバルの配置：スカラーはセル 0 から宣言順、集約型はその後ろに 4 バイト境界で
@@ -609,11 +650,19 @@ impl<'a> Compiler<'a> {
         for i in 0..self.globals.len() {
             let d = &decls[self.globals[i].decl];
             let DeclKind::Var { ty, init, .. } = &d.kind else { unreachable!() };
-            if let Some(t) = ty {
-                let t = self.resolve_ty(t)?;
+            if let Some(te) = ty {
+                let t = match self.resolve_ty(te) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        self.report_decl(self.globals[i].decl, e, &[], &[te])?;
+                        continue;
+                    }
+                };
                 // 1 セルの参照には空にあたる値がない（スライスと str は空で始まる。DESIGN.md §4.8）
                 if matches!(t, Ty::Ref(..)) && init.is_none() {
-                    return err(d.pos, format!("a variable of type {} needs an initial value", self.tn(&t)));
+                    let e = Diag::new(d.pos, format!("a variable of type {} needs an initial value", self.tn(&t)));
+                    self.report_decl(self.globals[i].decl, e, &[], &[])?;
+                    continue;
                 }
                 if t.is_aggregate() {
                     aggs.push(i);
@@ -654,41 +703,28 @@ impl<'a> Compiler<'a> {
         self.fx = Some(FnCtx::new("__init", None));
         for i in 0..self.globals.len() {
             let d = &decls[self.globals[i].decl];
-            let DeclKind::Var { init: Some(e), .. } = &d.kind else { continue };
-            self.em().mark(d.pos);
-            let want = self.globals[i].ty.clone();
-            if let (Some(t), GLoc::Mem(off)) = (&want, &self.globals[i].loc) {
-                // 集約型の初期値（DESIGN.md §4.7）
-                let dst = Place::stat(*off);
-                self.store_agg(&dst, &t.clone(), e, true)?;
+            let DeclKind::Var { ty, init: Some(e), .. } = &d.kind else { continue };
+            if self.bad_names.contains(&d.name) {
                 continue;
             }
-            let (te, t) = self.check(e, want.as_ref())?;
-            let te = if let Some(w) = &want {
-                self.conv(w, te, &t, e.pos)?
-            } else if let Ty::Slice(..) = t {
-                return err(e.pos, "a global variable of a slice type needs its type written");
-            } else {
-                te
-            };
-            let t = want.unwrap_or(t);
-            if matches!(t, Ty::Ref(..) | Ty::Slice(..)) {
-                self.check_static(&te, expr_start(e))?;
+            if let Err(x) = self.init_global(i) {
+                let tys: Vec<&TypeExpr> = ty.iter().collect();
+                self.report_decl(self.globals[i].decl, x, &[e], &tys)?;
             }
-            self.globals[i].ty = Some(t.clone());
-            let zero = |x: &TE| matches!(x, TE::Const(0));
-            let is_zero = match &te {
-                TE::Pair(a, b) => zero(a) && zero(b),
-                te => zero(te),
-            };
-            if !is_zero {
-                self.gen(&te);
-                let GLoc::Cell(c) = self.globals[i].loc else { unreachable!() };
-                if t.cells() == 2 {
-                    self.em().imm(op::STG, (c + 1) as i64);
+        }
+        if !self.errors.is_empty() {
+            // コードは作らず、関数の本体のエラーを集める
+            self.fx = None;
+            for i in 0..self.funcs.len() {
+                if self.funcs[i].sig == 2 {
+                    self.cur_fn = Some(i);
+                    if let Err(e) = self.gen_fn(i) {
+                        self.report(e)?;
+                    }
+                    self.cur_fn = None;
                 }
-                self.em().imm(op::STG, c as i64);
             }
+            return Err(Diag::cascade());
         }
         self.em().op(op::RET);
         let fx = self.fx.take().unwrap();
@@ -709,8 +745,16 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             self.cur_fn = Some(i);
-            let (code, nl, fs) = self.gen_fn(i)?;
+            let r = self.gen_fn(i);
             self.cur_fn = None;
+            let (code, nl, fs) = match r {
+                Ok(x) => x,
+                Err(e) => {
+                    // ほかの関数の本体のエラーも集める（DESIGN.md §5）
+                    self.report(e)?;
+                    continue;
+                }
+            };
             frames.push(fs);
             if self.fmap.is_none() {
                 let mut u = std::mem::take(&mut self.uses);
@@ -721,6 +765,9 @@ impl<'a> Compiler<'a> {
             codes.push(code);
             n_locals.push(nl);
             order.push(Some(i));
+        }
+        if !self.errors.is_empty() {
+            return Err(Diag::cascade());
         }
         // 1 回目は __str_eq を使う関数がどれかでも入れる（2 回目に要らなくなれば消える）
         let str_eq_used = match &self.fmap {
@@ -861,6 +908,46 @@ impl<'a> Compiler<'a> {
             })
             .collect();
         Ok(Output { module: m, func_names, native_names, export_names, gexport_names, externs, lines })
+    }
+
+    /// グローバル変数 `i` の初期化式のコード（__init の中）
+    fn init_global(&mut self, i: usize) -> Res<()> {
+        let d = &self.decls[self.globals[i].decl];
+        let DeclKind::Var { init: Some(e), .. } = &d.kind else { return Ok(()) };
+        self.em().mark(d.pos);
+        let want = self.globals[i].ty.clone();
+        if let (Some(t), GLoc::Mem(off)) = (&want, &self.globals[i].loc) {
+            // 集約型の初期値（DESIGN.md §4.7）
+            let dst = Place::stat(*off);
+            return self.store_agg(&dst, &t.clone(), e, true);
+        }
+        let (te, t) = self.check(e, want.as_ref())?;
+        let te = if let Some(w) = &want {
+            self.conv(w, te, &t, e.pos)?
+        } else if let Ty::Slice(..) = t {
+            return err(e.pos, "a global variable of a slice type needs its type written");
+        } else {
+            te
+        };
+        let t = want.unwrap_or(t);
+        if matches!(t, Ty::Ref(..) | Ty::Slice(..)) {
+            self.check_static(&te, expr_start(e))?;
+        }
+        self.globals[i].ty = Some(t.clone());
+        let zero = |x: &TE| matches!(x, TE::Const(0));
+        let is_zero = match &te {
+            TE::Pair(a, b) => zero(a) && zero(b),
+            te => zero(te),
+        };
+        if !is_zero {
+            self.gen(&te);
+            let GLoc::Cell(c) = self.globals[i].loc else { unreachable!() };
+            if t.cells() == 2 {
+                self.em().imm(op::STG, (c + 1) as i64);
+            }
+            self.em().imm(op::STG, c as i64);
+        }
+        Ok(())
     }
 
     /// 1 回目の結果から、使われない関数を除いた番号の対応を作る。除くものがなければ None（1 回目のままでよい）
@@ -1068,8 +1155,59 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// 関数の引数・戻り値の型（初めて要ったときに解決する）
+    /// ネイティブ関数の引数・戻り値の型
+    fn extern_sig(&mut self, i: usize) -> Res<()> {
+        let d = &self.decls[self.externs[i].decl];
+        let DeclKind::Extern { params, ret } = &d.kind else { unreachable!() };
+        let mut ps = Vec::new();
+        let mut strs = Vec::new();
+        for p in params {
+            let t = self.resolve_ty(&p.ty)?;
+            let ok = match &t {
+                Ty::Slice(el, _) => el.is_scalar() && !matches!(**el, Ty::Fn(..)),
+                Ty::Fn(..) => false,
+                t => t.is_scalar(),
+            };
+            if !ok {
+                return err(p.ty.pos(), format!("parameter type {} is not allowed for a native function", self.tn(&t)));
+            }
+            ps.push(t);
+            strs.push(matches!(&p.ty, TypeExpr::Named(n, _) if n == "str"));
+        }
+        // 上限はセルの数（スライスは 2 セル。DESIGN.md §4.7）
+        if ps.iter().map(Ty::cells).sum::<u32>() > 8 {
+            return err(d.pos, format!("native function '{}' has more than 8 parameter cells", d.name));
+        }
+        let r = self.ret_ty(ret)?;
+        if let (Some(Ty::Ref(..)), Some(rt)) = (&r, ret) {
+            return err(rt.pos(), "a native function cannot return a reference");
+        }
+        if let (Some(Ty::Fn(..)), Some(rt)) = (&r, ret) {
+            return err(rt.pos(), "a native function cannot return a function value");
+        }
+        if let (Some(Ty::Slice(..)), Some(rt)) = (&r, ret) {
+            return err(rt.pos(), "a native function cannot return a slice or str (a native returns one cell)");
+        }
+        self.externs[i].params = ps;
+        self.externs[i].strs = strs;
+        self.externs[i].ret = r;
+        Ok(())
+    }
+
+    /// 関数の引数・戻り値の型（初めて要ったときに解決する）。エラーなら覚えておき、2 回目からは出さないエラーにする
     fn func_sig(&mut self, i: usize) -> Res<()> {
+        if self.funcs[i].sig == 3 {
+            return Err(Diag::cascade());
+        }
+        let r = self.func_sig_inner(i);
+        if r.is_err() {
+            self.funcs[i].sig = 3;
+            self.bad_names.insert(self.decls[self.funcs[i].decl].name.clone());
+        }
+        r
+    }
+
+    fn func_sig_inner(&mut self, i: usize) -> Res<()> {
         let d = &self.decls[self.funcs[i].decl];
         match self.funcs[i].sig {
             2 => return Ok(()),
@@ -1116,7 +1254,20 @@ impl<'a> Compiler<'a> {
     }
 
     /// 構造体レイアウト（DESIGN.md §4.2）
+    /// 構造体のレイアウト。エラーなら覚えておき、2 回目からは出さないエラーにする
     fn layout(&mut self, i: usize) -> Res<()> {
+        if self.structs[i].state == 3 {
+            return Err(Diag::cascade());
+        }
+        let r = self.layout_inner(i);
+        if r.is_err() {
+            self.structs[i].state = 3;
+            self.bad_names.insert(self.decls[self.structs[i].decl].name.clone());
+        }
+        r
+    }
+
+    fn layout_inner(&mut self, i: usize) -> Res<()> {
         let d = &self.decls[self.structs[i].decl];
         match self.structs[i].state {
             2 => return Ok(()),
@@ -1161,6 +1312,18 @@ impl<'a> Compiler<'a> {
 
     /// enum の値（DESIGN.md §4.7）：省略すると直前 + 1（最初は 0）、明示するなら定数式
     fn enum_vals(&mut self, i: usize) -> Res<()> {
+        if self.enums[i].state == 3 {
+            return Err(Diag::cascade());
+        }
+        let r = self.enum_vals_inner(i);
+        if r.is_err() {
+            self.enums[i].state = 3;
+            self.bad_names.insert(self.decls[self.enums[i].decl].name.clone());
+        }
+        r
+    }
+
+    fn enum_vals_inner(&mut self, i: usize) -> Res<()> {
         let d = &self.decls[self.enums[i].decl];
         match self.enums[i].state {
             2 => return Ok(()),
@@ -1198,11 +1361,22 @@ impl<'a> Compiler<'a> {
 
     // ---- 定数 ----
 
+    /// 定数の値。エラーなら覚えておき、2 回目からは出さないエラーにする
     fn const_val(&mut self, i: usize) -> Res<CVal> {
+        let r = self.const_val_inner(i);
+        if r.is_err() {
+            self.consts[i].state = CState::Failed;
+            self.bad_names.insert(self.decls[self.consts[i].decl].name.clone());
+        }
+        r
+    }
+
+    fn const_val_inner(&mut self, i: usize) -> Res<CVal> {
         let d = &self.decls[self.consts[i].decl];
         match &self.consts[i].state {
             CState::Done(v) => return Ok(v.clone()),
             CState::Busy => return err(d.pos, format!("constant '{}' depends on itself", d.name)),
+            CState::Failed => return Err(Diag::cascade()),
             CState::Todo => {}
         }
         self.consts[i].state = CState::Busy;
@@ -2923,6 +3097,10 @@ impl<'a> Compiler<'a> {
             self.declare(&p.name, t, p.pos)?;
         }
         self.block(body)?;
+        if self.fx.as_ref().unwrap().had_err {
+            // 文のエラーは block が記録した
+            return Err(Diag::cascade());
+        }
         if self.em().reachable {
             if self.funcs[fi].ret.is_some() {
                 return err(body.end, format!("function '{}' must return a value on every path", d.name));
@@ -3015,6 +3193,55 @@ impl<'a> Compiler<'a> {
         self.free_temp(tt);
     }
 
+    // ---- エラーを重ねて出さない（DESIGN.md §5）----
+
+    /// 名前がエラーになった宣言（トップレベル・ローカル変数）か
+    fn is_bad(&self, n: &str) -> bool {
+        self.bad_names.contains(n) || self.fx.as_ref().is_some_and(|fx| fx.bad_locals.contains(n))
+    }
+
+    /// 式・型の中に、エラーになった宣言の名前を使うところがあるか
+    fn mentions_bad(&self, es: &[&Expr], ts: &[&TypeExpr]) -> bool {
+        if self.bad_names.is_empty() && self.fx.as_ref().is_none_or(|fx| fx.bad_locals.is_empty()) {
+            return false;
+        }
+        let mut names = Vec::new();
+        for e in es {
+            expr_names(e, &mut names);
+        }
+        for t in ts {
+            type_names(t, &mut names);
+        }
+        names.iter().any(|n| self.is_bad(n))
+    }
+
+    /// 文（波かっこの中の文は除く：それぞれの文が報告する）がエラーになった宣言の名前を使うか
+    fn stmt_mentions_bad(&self, s: &Stmt) -> bool {
+        match &s.kind {
+            StmtKind::Var { ty, init, .. } => self.mentions_bad(&init.iter().collect::<Vec<_>>(), &ty.iter().collect::<Vec<_>>()),
+            StmtKind::Assign { target, value, .. } => self.mentions_bad(&[target, value], &[]),
+            StmtKind::Expr(e) | StmtKind::Return(Some(e)) => self.mentions_bad(&[e], &[]),
+            StmtKind::If { cond, els, .. } => {
+                self.mentions_bad(&[cond], &[]) || els.as_ref().is_some_and(|x| self.stmt_mentions_bad(x))
+            }
+            StmtKind::While { cond, .. } => self.mentions_bad(&[cond], &[]),
+            StmtKind::For { start, end, .. } => self.mentions_bad(&[start, end], &[]),
+            StmtKind::Match { subject, arms, .. } => {
+                let mut es = vec![subject];
+                for a in arms {
+                    for (p, _) in &a.pats {
+                        match p {
+                            Pat::Value(x) => es.push(x),
+                            Pat::Range(x, y) => es.extend([x, y]),
+                        }
+                    }
+                }
+                self.mentions_bad(&es, &[])
+            }
+            _ => false,
+        }
+    }
+
     fn declare(&mut self, name: &str, ty: Ty, pos: Pos) -> Res<u8> {
         self.declare_at(name, ty, pos, pos)
     }
@@ -3049,7 +3276,20 @@ impl<'a> Compiler<'a> {
         fx.scopes.push(Vec::new());
         let saved = fx.next;
         for s in &b.stmts {
-            self.stmt(s)?;
+            let fx = self.fx.as_ref().unwrap();
+            let (n_scopes, n_loops) = (fx.scopes.len(), fx.loops.len());
+            if let Err(e) = self.stmt(s) {
+                // 文ごとに続ける（DESIGN.md §5）。エラーになった名前を使う文のエラーは出さない
+                let fx = self.fx.as_mut().unwrap();
+                fx.had_err = true;
+                fx.scopes.truncate(n_scopes);
+                fx.loops.truncate(n_loops);
+                let quiet = self.stmt_mentions_bad(s);
+                if let StmtKind::Var { name, .. } = &s.kind {
+                    self.fx.as_mut().unwrap().bad_locals.insert(name.clone());
+                }
+                self.report(if quiet { Diag::cascade() } else { e })?;
+            }
         }
         let fx = self.fx.as_mut().unwrap();
         fx.scopes.pop();
@@ -4586,6 +4826,8 @@ impl FnCtx {
             frame_size: 0,
             origins: HashMap::new(),
             origin_grew: false,
+            had_err: false,
+            bad_locals: HashSet::new(),
         }
     }
 }
@@ -4631,5 +4873,63 @@ fn cmp_op(o: BinOp, s: bool) -> u8 {
         BinOp::Ge if s => op::GE_S,
         BinOp::Ge => op::GE_U,
         _ => unreachable!("not a comparison"),
+    }
+}
+
+/// 式の中で使う名前（変数・関数・型・構造体リテラルの名前）を集める。エラーを重ねて出さないために使う
+fn expr_names<'e>(e: &'e Expr, out: &mut Vec<&'e str>) {
+    match &e.kind {
+        ExprKind::Ident(n) => out.push(n),
+        ExprKind::Call(n, args) => {
+            out.push(n);
+            args.iter().for_each(|a| expr_names(a, out));
+        }
+        ExprKind::CallV(f, args) => {
+            expr_names(f, out);
+            args.iter().for_each(|a| expr_names(a, out));
+        }
+        ExprKind::StructLit(n, fs) => {
+            out.push(n);
+            fs.iter().for_each(|(_, _, x)| expr_names(x, out));
+        }
+        ExprKind::Cast(x, t) => {
+            expr_names(x, out);
+            type_names(t, out);
+        }
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Paren(x) | ExprKind::Ref(x, _) | ExprKind::Deref(x) => {
+            expr_names(x, out)
+        }
+        ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) | ExprKind::ArrayRep(a, b) => {
+            expr_names(a, out);
+            expr_names(b, out);
+        }
+        ExprKind::Range(x, a, b) => {
+            expr_names(x, out);
+            a.iter().chain(b).for_each(|y| expr_names(y, out));
+        }
+        ExprKind::ArrayLit(xs) => xs.iter().for_each(|x| expr_names(x, out)),
+        ExprKind::FStr(ps) => ps.iter().for_each(|p| {
+            if let FPartE::Expr(x) = p {
+                expr_names(x, out)
+            }
+        }),
+        #[allow(unreachable_patterns)]
+        _ => {}
+    }
+}
+
+/// 型の中で使う名前（構造体・enum・配列の長さの定数）を集める
+fn type_names<'e>(t: &'e TypeExpr, out: &mut Vec<&'e str>) {
+    match t {
+        TypeExpr::Named(n, _) => out.push(n),
+        TypeExpr::Array(el, n, _) => {
+            type_names(el, out);
+            expr_names(n, out);
+        }
+        TypeExpr::Ref(x, ..) | TypeExpr::Slice(x, ..) => type_names(x, out),
+        TypeExpr::Fn(ps, r, _) => {
+            ps.iter().for_each(|p| type_names(p, out));
+            r.iter().for_each(|x| type_names(x, out));
+        }
     }
 }

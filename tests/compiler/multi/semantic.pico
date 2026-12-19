@@ -1,0 +1,38 @@
+// 意味のエラーは宣言・文・関数ごとに続けて集める（関数の型はグローバルの初期化式より先に調べる）。
+// エラーになった宣言を使うところのエラーは重ねて出さない（y・p・h・bad・C・z を使う文）
+// error: 12:23: unknown type 'Nope'
+// error: 13:15: mismatched types: expected u8, found bool
+// error: 15:11: unknown type 'Nope'
+// error: 14:14: mismatched types: expected i32, found bool
+// error: 19:19: mismatched types: expected bool, found i32
+// error: 28:13: unknown name 'undefined_name'
+// error: 30:12: mismatched types: expected i32, found bool
+// error: 34:7: mismatched types: expected i32, found bool
+// error: 35:11: condition must be bool, found i32
+struct P { x: i32, y: Nope }
+const C: u8 = true
+var g: i32 = true
+fn bad(a: Nope) -> i32 { return 1 }
+var h: P = P { x: 1, y: 2 }
+
+fn f(a: i32) -> i32 {
+    var x: bool = 1
+    var y = x + 1
+    y = y * 2
+    var p: P = h
+    g = C + 1
+    return bad(a) + p.x
+}
+
+fn k() -> i32 {
+    var z = undefined_name
+    z = z + 1
+    return true
+}
+
+export fn main() {
+    f(true)
+    while 3 {
+    }
+    f(1)
+}

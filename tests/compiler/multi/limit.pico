@@ -1,0 +1,10 @@
+// --max-errors N：N 個で止める
+// max-errors: 2
+// error: 7:19: mismatched types: expected bool, found i32
+// error: 8:18: mismatched types: expected i32, found bool
+
+fn f() {
+    var a: bool = 1
+    var b: i32 = true
+    var c: u8 = true
+}

@@ -14,11 +14,18 @@ pub struct Pos {
 pub struct Diag {
     pub pos: Pos,
     pub msg: String,
+    /// 報告済みのエラーから続いて起きたもの（出さない。上限に達して止めるときにも使う。DESIGN.md §5）
+    pub cascade: bool,
 }
 
 impl Diag {
     pub fn new(pos: Pos, msg: impl Into<String>) -> Diag {
-        Diag { pos, msg: msg.into() }
+        Diag { pos, msg: msg.into(), cascade: false }
+    }
+
+    /// 出さないエラー（エラーになった宣言を使った、またはエラーの数が上限に達した）
+    pub fn cascade() -> Diag {
+        Diag { pos: Pos::default(), msg: String::new(), cascade: true }
     }
 
     /// `file:line:col: error: msg`。`files` は入力ファイル名（`Pos::file` で引く）
@@ -35,6 +42,17 @@ impl fmt::Display for Diag {
 }
 
 pub type Res<T> = Result<T, Diag>;
+
+/// エラーの数の既定の上限（`--max-errors N`、DESIGN.md §5）
+pub const DEFAULT_MAX_ERRORS: usize = 20;
+
+/// 集めたエラーに 1 つ足す。続いて起きたもの・すでにエラーのある位置のものは足さない。上限に達したら true
+pub fn push_diag(errors: &mut Vec<Diag>, d: Diag, max: usize) -> bool {
+    if !d.cascade && !errors.iter().any(|e| e.pos == d.pos) {
+        errors.push(d);
+    }
+    errors.len() >= max.max(1)
+}
 
 pub fn err<T>(pos: Pos, msg: impl Into<String>) -> Res<T> {
     Err(Diag::new(pos, msg))

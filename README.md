@@ -53,7 +53,7 @@ PC の道具は1つのコマンド `pps` にまとまっています（DESIGN.md
 ```sh
 pps run hello.pico            # -g でコンパイルして、C の VM のホスト pps_run で export fn main を呼ぶ
 pps build hello.pico -g       # hello.ppb とデバッグ情報 hello.ppd
-pps check hello.pico          # 型検査だけ
+pps check hello.pico          # 型検査だけ（エラーは見つけた順に 20 個まで。--max-errors N で変える）
 pps dis hello.ppb             # 逆アセンブル（隣の .ppd があればソースの行も）
 ```
 

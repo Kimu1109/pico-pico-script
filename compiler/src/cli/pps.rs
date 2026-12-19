@@ -15,8 +15,9 @@ use std::process::{Command, ExitCode};
 const USAGE: &str = "usage: pps <command> [args...]
 
 commands:
-  build <in.pico>... [-o out.ppb] [-g] [--disasm]   compile (-o defaults to the first input with .ppb)
-  check <in.pico>...                                type-check only
+  build <in.pico>... [-o out.ppb] [-g] [--disasm] [--max-errors N]
+                                                    compile (-o defaults to the first input with .ppb)
+  check <in.pico>... [--max-errors N]               type-check only (at most N errors, default 20, 0 = no limit)
   run <in.pico|module.ppb>... [--export NAME] [-- pps_run options...]
                                                     compile with -g and run with pps_run
   dis <module.ppb> [--ppd FILE] [--pc PC]...        disassemble (ppsdis)
@@ -89,11 +90,16 @@ fn with_suffix(input: &str, ext: &str) -> String {
 }
 
 fn build(args: &[String]) -> ExitCode {
-    const U: &str = "build <in.pico>... [-o out.ppb] [-g] [--disasm]";
+    const U: &str = "build <in.pico>... [-o out.ppb] [-g] [--disasm] [--max-errors N]";
     let (mut inputs, mut output, mut dis, mut debug) = (Vec::new(), None::<String>, false, false);
+    let mut max_errors = crate::diag::DEFAULT_MAX_ERRORS;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--max-errors" => match it.next().and_then(|n| super::build::parse_max_errors(n)) {
+                Some(n) => max_errors = n,
+                None => return usage(U),
+            },
             "-o" => match it.next() {
                 Some(o) => output = Some(o.clone()),
                 None => return usage(U),
@@ -115,21 +121,34 @@ fn build(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    super::build::compile_files(&all, Some(&output), dis, debug)
+    super::build::compile_files(&all, Some(&output), dis, debug, max_errors)
 }
 
 fn check(args: &[String]) -> ExitCode {
-    if args.is_empty() || args.iter().any(|a| a.starts_with('-')) {
-        return usage("check <in.pico>...");
+    const U: &str = "check <in.pico>... [--max-errors N]";
+    let (mut inputs, mut max_errors) = (Vec::new(), crate::diag::DEFAULT_MAX_ERRORS);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--max-errors" => match it.next().and_then(|n| super::build::parse_max_errors(n)) {
+                Some(n) => max_errors = n,
+                None => return usage(U),
+            },
+            s if s.starts_with('-') => return usage(U),
+            s => inputs.push(s.to_string()),
+        }
     }
-    let all = match expand_with(args) {
+    if inputs.is_empty() {
+        return usage(U);
+    }
+    let all = match expand_with(&inputs) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("{e}");
             return ExitCode::from(1);
         }
     };
-    super::build::compile_files(&all, None, false, false)
+    super::build::compile_files(&all, None, false, false, max_errors)
 }
 
 /// pps_run を探す：$PPS_RUN、pps と同じディレクトリ、./build/vm/、PATH の順
@@ -195,7 +214,7 @@ fn run(args: &[String]) -> ExitCode {
         let stem = Path::new(&inputs[0]).file_stem().map_or("out".into(), |s| s.to_string_lossy().into_owned());
         let out = tmp.join(format!("{stem}.ppb"));
         // .ppd のファイル名は入力のとおり（カレントディレクトリからの相対）なので、pps_run はソースの行を引ける
-        let code = super::build::compile_files(&all, Some(&out.to_string_lossy()), false, true);
+        let code = super::build::compile_files(&all, Some(&out.to_string_lossy()), false, true, crate::diag::DEFAULT_MAX_ERRORS);
         if code != ExitCode::SUCCESS {
             let _ = std::fs::remove_dir_all(&tmp);
             return code;

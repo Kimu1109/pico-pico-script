@@ -31,3 +31,11 @@ fn type_errors() {
     let fails: Vec<String> = files.iter().filter_map(|p| ppsc::testing::check_error(p).err()).collect();
     assert!(fails.is_empty(), "{}", fails.join("\n"));
 }
+
+#[test]
+fn multiple_errors() {
+    let files = picos(&root().join("multi"));
+    assert!(!files.is_empty());
+    let fails: Vec<String> = files.iter().filter_map(|p| ppsc::testing::check_errors(p).err()).collect();
+    assert!(fails.is_empty(), "{}", fails.join("\n"));
+}

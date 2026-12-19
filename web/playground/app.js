@@ -90,13 +90,15 @@ function compileNow() {
         ui.status.className = 'status ok';
         ui.status.title = '';
         ui.dis.textContent = r.disasm;
-        editor.markError(0);
+        editor.markErrors([]);
     } else {
+        // エラーは複数（DESIGN.md §5）。状態の行には最初のものと数を出し、すべての行に印を付ける
         const e = r.error;
-        ui.status.textContent = `${e.file}:${e.line}:${e.col}: ${e.message}`;
+        const more = r.errors.length > 1 ? `（ほか ${r.errors.length - 1} 件）` : '';
+        ui.status.textContent = `${e.file}:${e.line}:${e.col}: ${e.message}${more}`;
         ui.status.className = 'status err';
-        ui.status.title = 'クリックでその行へ';
-        editor.markError(e.file === 'main.pico' ? e.line : 0);
+        ui.status.title = 'クリックで最初のエラーの行へ';
+        editor.markErrors(r.errors.filter((x) => x.file === 'main.pico').map((x) => x.line));
     }
     return r;
 }
@@ -127,8 +129,7 @@ function run() {
     clearLeds();
     showTab('out');
     if (!r.ok) {
-        const e = r.error;
-        printWhere(`${e.file}:${e.line}:${e.col}: error: ${e.message}`, 'out-trap');
+        for (const e of r.errors) printWhere(`${e.file}:${e.line}:${e.col}: error: ${e.message}`, 'out-trap');
         return;
     }
     worker = new Worker('worker.js', { type: 'module' });

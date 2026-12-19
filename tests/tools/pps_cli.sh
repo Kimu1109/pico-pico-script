@@ -3,6 +3,7 @@
 #   pps_cli.sh PPS PPSC PPS_RUN WORK SRC_DIR
 # - pps build：-o の既定、// with: の読み込み、ppsc と同じ .ppb・.ppd、型エラーで 1
 # - pps check：何も書かない、型エラーで 1
+# - 複数のエラー（DESIGN.md §5）：見つけた順にすべて、--max-errors N で止める、エラーがあれば何も書かない
 # - pps run：.pico（// with: とバックトレース）、.ppb、--export、-- の後ろのオプション、終了コード、pps_run が見つからないとき
 # - pps dis・asm・bind・使い方の誤り
 set -eu
@@ -32,6 +33,20 @@ printf 'export fn main() {\n    var x: i32 = true\n}\n' > "$W/bad.pico"
 grep -q 'bad.pico:2:' "$W/err.txt" || fail "check: error position: $(cat "$W/err.txt")"
 "$PPS" build "$W/bad.pico" 2>/dev/null && fail "build should fail"
 [ ! -f "$W/bad.ppb" ] || fail "build wrote a module on error"
+
+# 複数のエラー：3 つ（4 行目は x を使うので重ねて出さない）。--max-errors 2 で 2 つと止めた旨、0 は上限なし
+printf 'fn f() {\n    var x: bool = 1\n    var y: i32 = true\n    var z = x + 1\n}\nexport fn main() {\n    f(1)\n}\n' > "$W/bad3.pico"
+"$PPS" check "$W/bad3.pico" 2> "$W/err.txt" && fail "check should fail (multi)"
+[ "$(grep -c ': error: ' "$W/err.txt")" = 3 ] || fail "multi: want 3 errors: $(cat "$W/err.txt")"
+grep -q 'bad3.pico:2:' "$W/err.txt" && grep -q 'bad3.pico:3:' "$W/err.txt" && grep -q 'bad3.pico:7:' "$W/err.txt" \
+    || fail "multi: positions: $(cat "$W/err.txt")"
+"$PPS" build "$W/bad3.pico" -g --max-errors 2 2> "$W/err.txt" && fail "build should fail (multi)"
+[ "$(grep -c ': error: ' "$W/err.txt")" = 2 ] && grep -q 'stopped after 2 errors' "$W/err.txt" \
+    || fail "--max-errors 2: $(cat "$W/err.txt")"
+[ ! -f "$W/bad3.ppb" ] && [ ! -f "$W/bad3.ppd" ] || fail "build wrote a module on errors"
+"$PPSC" "$W/bad3.pico" -o "$W/bad3.ppb" --max-errors 0 2> "$W/err.txt" && fail "ppsc should fail (multi)"
+[ "$(grep -c ': error: ' "$W/err.txt")" = 3 ] || fail "ppsc --max-errors 0: $(cat "$W/err.txt")"
+"$PPS" check "$W/bad3.pico" --max-errors x 2>/dev/null && fail "--max-errors x should be a usage error"
 
 # check は何も書かない
 "$PPS" check std.pico || fail "check"

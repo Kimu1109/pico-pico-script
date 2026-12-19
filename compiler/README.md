@@ -56,7 +56,8 @@ cargo run -q -p ppsc --bin ppsbind -- gpio.pico -o gpio_bind.c --table gpio_nati
 | 場所 | 内容 | ランナー |
 | --- | --- | --- |
 | `tests/compiler/NAME.pico` + `NAME.dis` | ゴールデン：`--disasm` の出力と比べる | `ppsctest golden FILE`（`PPS_BLESS=1` で期待値を書き直す） |
-| `tests/compiler/errors/NAME.pico` | 型エラー：`// error: LINE:COL: MESSAGE` と一致すること | `ppsctest error FILE` |
+| `tests/compiler/errors/NAME.pico` | 型エラー：最初のエラーが `// error: LINE:COL: MESSAGE` と一致すること（上限 1 でも 20 でも同じこと） | `ppsctest error FILE` |
+| `tests/compiler/multi/NAME.pico` | 複数のエラー（DESIGN.md §5）：集めたエラーが `// error:` 行（1 行以上）と順も数も一致すること。`// max-errors: N` で上限を変える | `ppsctest errors FILE` |
 | `tests/e2e/NAME.pico` | コンパイルして `pps_run` で実行し、`// expect:` 行と標準出力を比べる | `ppsctest e2e --pps-run PATH --work DIR FILE` |
 
 e2e の指示：`// expect: TEXT`（標準出力の1行）、`// trap: NAME`（そのトラップで止まること。`BOUNDS` `DIV0` など）、
@@ -74,8 +75,8 @@ e2e の指示：`// expect: TEXT`（標準出力の1行）、`// trap: NAME`（�
 `tests/*/inc/` に置いたファイルはテストとして登録されません。型エラーの位置が2つめ以降のファイルにあるときは
 `// error: FILE:LINE:COL: MESSAGE` と書きます（FILE は `// with:` に書いたとおり）。
 
-`ctest` はこの3種類をファイルごとに `compiler.golden.*`・`compiler.error.*`・`e2e.*` として登録します。
-`cargo test` でもゴールデンと型エラーを回し、さらに全テストのソースを切り詰めたり1文字壊したりしたものを
+`ctest` はこの4種類をファイルごとに `compiler.golden.*`・`compiler.error.*`・`compiler.errors.*`・`e2e.*` として登録します。
+`cargo test` でもゴールデンと型エラー・複数のエラーを回し、さらに全テストのソースを切り詰めたり1文字壊したりしたものを
 コンパイルして、パニックしないことを確かめます（`tests/no_panic.rs`）。
 
 ## 仕様に書かれていない点の扱い

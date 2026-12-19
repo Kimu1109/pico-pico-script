@@ -4,7 +4,8 @@
 //! 1. `alloc(n)` で n バイトを取り、入力の JSON（UTF-8）を書く：`{"files":[{"name":"main.pico","src":"..."}, ...]}`
 //! 2. `compile(ptr, n)` が出力の JSON のバイト数を返す。`result_ptr()` がその先頭。入力は `dealloc(ptr, n)` で返す
 //! 3. 出力：成功なら `{"ok":true,"ppb":"<base64>","ppd":"<.ppd のテキスト>","disasm":"..."}`、
-//!    失敗なら `{"ok":false,"error":{"file":"main.pico","line":3,"col":5,"message":"..."}}`
+//!    失敗なら `{"ok":false,"errors":[{"file":"main.pico","line":3,"col":5,"message":"..."}, ...],"error":<errors[0]>}`
+//!    （エラーは見つけた順に 20 個まで。DESIGN.md §5）
 //!
 //! wasm ではスレッドを作れないので、今のスレッドでコンパイルする（スタックは build.rs で大きく取る）。
 
@@ -25,7 +26,7 @@ pub fn compile_json(input: &str) -> String {
     if srcs.is_empty() {
         return error("", 0, 0, "no input files");
     }
-    match ppsc::compile_sources_on_this_thread(&srcs) {
+    match ppsc::compile_sources_all_on_this_thread(&srcs, ppsc::diag::DEFAULT_MAX_ERRORS) {
         Ok(out) => {
             let ppb = out.module.to_bytes();
             Json::obj([
@@ -37,27 +38,33 @@ pub fn compile_json(input: &str) -> String {
             ])
             .to_string()
         }
-        Err(d) => {
-            let file = names.get(d.pos.file as usize).map_or("?", |s| s.as_str());
-            error(file, d.pos.line, d.pos.col, &d.msg)
-        }
+        Err(ds) => errors(
+            ds.iter()
+                .map(|d| {
+                    let file = names.get(d.pos.file as usize).map_or("?", |s| s.as_str());
+                    error_obj(file, d.pos.line, d.pos.col, &d.msg)
+                })
+                .collect(),
+        ),
     }
 }
 
-fn error(file: &str, line: u32, col: u32, msg: &str) -> String {
+fn error_obj(file: &str, line: u32, col: u32, msg: &str) -> Json {
     Json::obj([
-        ("ok", Json::Bool(false)),
-        (
-            "error",
-            Json::obj([
-                ("file", Json::str(file)),
-                ("line", Json::num(line)),
-                ("col", Json::num(col)),
-                ("message", Json::str(msg)),
-            ]),
-        ),
+        ("file", Json::str(file)),
+        ("line", Json::num(line)),
+        ("col", Json::num(col)),
+        ("message", Json::str(msg)),
     ])
-    .to_string()
+}
+
+fn error(file: &str, line: u32, col: u32, msg: &str) -> String {
+    errors(vec![error_obj(file, line, col, msg)])
+}
+
+/// 失敗の出力。`error` は最初のエラー（`errors[0]`）
+fn errors(es: Vec<Json>) -> String {
+    Json::obj([("ok", Json::Bool(false)), ("error", es[0].clone()), ("errors", Json::Arr(es))]).to_string()
 }
 
 fn base64(b: &[u8]) -> String {
@@ -150,6 +157,18 @@ mod tests {
         assert_eq!(r.get("ok"), &Json::Bool(false));
         let r = Json::parse(&compile_json("{\"files\":[]}")).unwrap();
         assert_eq!(r.at("error.message").as_str(), Some("no input files"));
+    }
+
+    #[test]
+    fn multiple_errors() {
+        // エラーは配列で、見つけた順。エラーになった変数 x を使う文のエラーは重ねて出さない
+        let src = "fn f() {\n    var x: bool = 1\n    var y = x + 1\n}\nexport fn main() {\n    var z: i32 = true\n}\n";
+        let r = Json::parse(&compile_json(&req(&[("a.pico", src)]))).unwrap();
+        assert_eq!(r.get("ok"), &Json::Bool(false));
+        let es = r.get("errors").as_arr();
+        let lines: Vec<i64> = es.iter().map(|e| e.get("line").as_i64().unwrap()).collect();
+        assert_eq!(lines, [2, 6], "{r}");
+        assert_eq!(r.get("error"), &es[0]);
     }
 
     #[test]

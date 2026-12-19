@@ -1,0 +1,37 @@
+// 構文のエラーは、文の区切り・閉じ波かっこ・トップレベルの予約語まで読み飛ばして続ける。
+// 構文のエラーがあれば、意味のエラーは出さない
+// error: 13:5: expected an expression, found 'var'
+// error: 15:18: expected an expression, found '%'
+// error: 19:18: expected end of line, found number
+// error: 25:7: expected ':', found identifier 'i32'
+// error: 28:9: expected a type, found ')'
+// error: 35:1: expected ',', found 'fn'
+// error: 36:9: expected identifier, found '='
+
+fn g() -> i32 {
+    var x = 1 -
+    var y: bool = 2
+    match x {
+        1 => y = %
+        2 => y = 3
+    }
+    if x > 0 {
+        return 1 2
+    }
+    return true
+}
+
+struct S {
+    a i32
+}
+
+fn h(a: ) {
+    return 1
+}
+
+export fn main() {
+    var s = S { a: 1 }
+    println(s.a
+fn later() {
+    var = 3
+}

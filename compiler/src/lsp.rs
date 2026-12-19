@@ -20,8 +20,8 @@ struct Group {
     /// 正規化したパス（先頭が起点）
     files: Vec<PathBuf>,
     srcs: Vec<String>,
-    /// コンパイルの結果（Ok なら None）
-    error: Option<Diag>,
+    /// コンパイルのエラー（見つけた順。Ok なら空）
+    errors: Vec<Diag>,
     analysis: Analysis,
 }
 
@@ -174,7 +174,7 @@ impl Server {
                     let msg = format!("cannot read '{}' (listed in // with:)", f.display());
                     let line = srcs[0].lines().position(|l: &str| l.trim_start().starts_with("// with:")).unwrap_or(0);
                     return Group {
-                        error: Some(Diag::new(Pos { file: 0, line: line as u32 + 1, col: 1 }, msg)),
+                        errors: vec![Diag::new(Pos { file: 0, line: line as u32 + 1, col: 1 }, msg)],
                         files,
                         srcs,
                         analysis: Analysis::default(),
@@ -182,11 +182,11 @@ impl Server {
                 }
             }
         }
-        let (r, analysis) = crate::analyze_sources(&srcs);
+        let (r, analysis) = crate::analyze_sources(&srcs, crate::diag::DEFAULT_MAX_ERRORS);
         if !analysis.names.is_empty() {
             self.last_names.insert(root.to_path_buf(), analysis.names.clone());
         }
-        Group { files, srcs, error: r.err(), analysis }
+        Group { files, srcs, errors: r.err().unwrap_or_default(), analysis }
     }
 
     /// すべての開いている文書の診断（publishDiagnostics）
@@ -201,10 +201,10 @@ impl Server {
             let Some(me) = g.files.iter().position(|f| *f == p) else { continue };
             let mut diags = Vec::new();
             // ほかのファイルのエラーは、そのファイルが開いていれば（そちらに出るので）出さず、開いていなければ1行目に出す
-            let shown = g.error.as_ref().filter(|d| {
+            let shown = g.errors.iter().filter(|d| {
                 d.pos.file as usize == me || g.files.get(d.pos.file as usize).is_none_or(|f| !self.docs.contains_key(f))
             });
-            if let Some(d) = shown {
+            for d in shown {
                 let (pos, msg) = if d.pos.file as usize == me {
                     (d.pos, d.msg.clone())
                 } else {

@@ -1,0 +1,9 @@
+// 複数の入力ファイルのエラー：ファイルごとに構文解析し、すべてのファイルのエラーを集める
+// with: inc/second.pico
+// error: 9:1: expected an expression, found '}'
+// error: inc/second.pico:2:18: expected an expression, found ')'
+// error: inc/second.pico:3:9: expected identifier, found number
+
+fn f() -> i32 {
+    return 1 +
+}

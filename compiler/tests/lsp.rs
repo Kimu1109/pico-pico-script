@@ -195,8 +195,8 @@ fn diagnostics_hover_definition() {
     let out = f.open("lib.pico", LIB);
     assert_eq!(diags_for(&out, &f.uri("lib.pico")), &[] as &[Json]);
     assert_eq!(diags_for(&out, &f.uri("main.pico")).len(), 1);
-    // コンパイルがエラーで止まった後の関数（lib.pico の get）は解析されない
-    assert_eq!(f.hover("lib.pico", LIB, "return i", 7), "<none>");
+    // エラーの後ろの関数（lib.pico の get）も解析される（DESIGN.md §5）
+    assert_eq!(f.hover("lib.pico", LIB, "return i", 7), code("var i: i32"));
 
     // 直すと診断が消える
     let out = f.change("main.pico", MAIN);
@@ -265,8 +265,8 @@ fn completion() {
     f.change("main.pico", &t);
     let (l, c) = find(&t, "p.");
     let got = f.labels("main.pico", l, c + 2);
-    // 構文エラーなので p の型は分からない。.len だけを出す
-    assert_eq!(got, ["len"]);
+    // 構文エラーの文を読み飛ばして解析を続けるので、p の型が分かる（DESIGN.md §5）
+    assert_eq!(got, ["x", "y"]);
     let t = MAIN.replace("origin.y = k", "origin.y = p.x");
     f.change("main.pico", &t);
     let (l, c) = find(&t, "p.x");
@@ -369,4 +369,31 @@ fn print_and_fstrings() {
     let (l, c) = find(&bad, "nope");
     assert_eq!(d[0].at("range.start.line").as_i64(), Some(l as i64));
     assert_eq!(d[0].at("range.start.character").as_i64(), Some(c as i64));
+}
+
+#[test]
+fn multiple_errors() {
+    // 複数のエラーをファイルごとに返す。エラーになった変数を使う文のエラーは出さない（DESIGN.md §5）
+    let mut f = Fixture::new("multi");
+    f.open("main.pico", MAIN);
+    let bad_lib = LIB.replace("return i + 1", "var u = nope\n    return u + true");
+    f.open("lib.pico", &bad_lib);
+    let bad = MAIN
+        .replace("var c = Color.Green", "var c: bool = 3")
+        .replace("var k = get(p.x)", "var k = get(p.x\n    var m: i32 = c\n    k = k + 1");
+    let out = f.change("main.pico", &bad);
+    let d = diags_for(&out, &f.uri("main.pico"));
+    let lines: Vec<i64> = d.iter().map(|x| x.at("range.start.line").as_i64().unwrap()).collect();
+    // 構文のエラー（閉じかっこがない）だけ。構文のエラーがあるときは意味のエラーは出さない
+    assert_eq!(lines, [16], "{out:?}");
+    // 構文を直すと、意味のエラーは c の宣言の 1 つ（c を使う m の宣言のエラーは重ねて出さない）
+    let bad = bad.replace("get(p.x\n", "get(p.x)\n");
+    let out = f.change("main.pico", &bad);
+    let d = diags_for(&out, &f.uri("main.pico"));
+    let lines: Vec<i64> = d.iter().map(|x| x.at("range.start.line").as_i64().unwrap()).collect();
+    assert_eq!(lines, [14], "{out:?}");
+    // lib.pico のエラーは lib.pico に出る（nope の 1 つだけ。u を使う文は出さない）
+    let d = diags_for(&out, &f.uri("lib.pico"));
+    assert_eq!(d.len(), 1, "{out:?}");
+    assert!(d[0].get("message").as_str().unwrap().contains("unknown name 'nope'"), "{}", d[0]);
 }

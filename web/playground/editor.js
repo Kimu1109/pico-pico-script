@@ -59,7 +59,8 @@ export class Editor {
     constructor(root, onChange) {
         this.root = root;
         this.onChange = onChange;
-        this.errorLine = 0;
+        /** エラーのある行（1 から） */
+        this.errorLines = new Set();
         root.classList.add('editor');
         root.innerHTML =
             '<div class="gutter" aria-hidden="true"></div>' +
@@ -94,7 +95,7 @@ export class Editor {
         this.hl.innerHTML = highlight(src) + '\n';
         const n = src.split('\n').length;
         let g = '';
-        for (let i = 1; i <= n; i++) g += `<div class="${i === this.errorLine ? 'err' : ''}">${i}</div>`;
+        for (let i = 1; i <= n; i++) g += `<div class="${this.errorLines.has(i) ? 'err' : ''}">${i}</div>`;
         this.gutter.innerHTML = g;
         this.sync();
     }
@@ -104,10 +105,11 @@ export class Editor {
         this.gutter.style.transform = `translateY(${-this.ta.scrollTop}px)`;
     }
 
-    /** エラーの行の印（0 で消す） */
-    markError(line) {
-        if (line !== this.errorLine) {
-            this.errorLine = line;
+    /** エラーの行の印（空の配列で消す） */
+    markErrors(lines) {
+        const s = new Set(lines);
+        if (s.size !== this.errorLines.size || [...s].some((l) => !this.errorLines.has(l))) {
+            this.errorLines = s;
             this.render();
         }
     }

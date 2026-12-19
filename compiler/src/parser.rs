@@ -1,20 +1,46 @@
 //! 構文解析（再帰下降、式は優先順位クライミング。DESIGN.md §4・§5）
 
 use crate::ast::*;
-use crate::diag::{err, Diag, Pos, Res};
+use crate::diag::{err, push_diag, Diag, Pos, Res};
 use crate::lexer::{FPart, Kw, Tok, Token};
 
+/// 構文解析する。最初のエラーで止める
 pub fn parse(toks: Vec<Token>) -> Res<Vec<Decl>> {
-    let mut p = Parser { toks, i: 0, depth: 0, no_struct: false };
+    let (decls, mut errors) = parse_recover(toks, 1);
+    match errors.is_empty() {
+        true => Ok(decls),
+        false => Err(errors.swap_remove(0)),
+    }
+}
+
+/// 構文解析する。エラーがあれば区切りまで読み飛ばして続け、`max` 個まで集める（DESIGN.md §5）。
+/// エラーがあったときの構文木は、読み飛ばした部分を除いたもの（言語サーバーの解析に使う）
+pub fn parse_recover(toks: Vec<Token>, max: usize) -> (Vec<Decl>, Vec<Diag>) {
+    let mut p = Parser { toks, i: 0, depth: 0, no_struct: false, errors: Vec::new(), max, stopped: false };
     let mut decls = Vec::new();
     loop {
         p.skip_newlines();
-        if p.peek() == &Tok::Eof {
-            return Ok(decls);
+        if p.peek() == &Tok::Eof || p.stopped {
+            return (decls, p.errors);
         }
-        decls.push(p.decl()?);
-        p.end_of_item()?;
+        let start = p.i;
+        let r = p.decl().and_then(|d| {
+            decls.push(d);
+            p.end_of_item()
+        });
+        if let Err(e) = r {
+            (p.depth, p.no_struct) = (0, false);
+            if p.report(e) {
+                return (decls, p.errors);
+            }
+            p.sync_decl(start);
+        }
     }
+}
+
+/// トップレベルにだけ書ける予約語（エラーの後、ここから読み直す）
+fn top_kw(t: &Tok) -> bool {
+    matches!(t, Tok::Kw(Kw::Fn | Kw::Var | Kw::Const | Kw::Struct | Kw::Enum | Kw::Extern | Kw::Export))
 }
 
 struct Parser {
@@ -24,6 +50,11 @@ struct Parser {
     depth: u32,
     /// if・while・for・match の見出しの式の中（`NAME {` を構造体リテラルにしない）
     no_struct: bool,
+    /// 集めたエラーと、その上限
+    errors: Vec<Diag>,
+    max: usize,
+    /// 上限に達した
+    stopped: bool,
 }
 
 /// 入れ子の上限。これより深いソースはエラーにする。
@@ -97,6 +128,59 @@ impl Parser {
             return err(self.pos(), "nesting is too deep");
         }
         Ok(())
+    }
+
+    /// エラーを記録する。上限に達したら true
+    fn report(&mut self, e: Diag) -> bool {
+        self.stopped |= e.cascade || push_diag(&mut self.errors, e, self.max);
+        self.stopped
+    }
+
+    /// toks[start..今] で開いたまま閉じていない `{` の数
+    fn open_braces(&self, start: usize) -> i32 {
+        self.toks[start..self.i].iter().fold(0, |d, t| match t.tok {
+            Tok::P("{") => d + 1,
+            Tok::P("}") => d - 1,
+            _ => d,
+        })
+    }
+
+    /// 行の先頭（1 桁目）のトップレベルの予約語か（`(` の中で改行が区切りにならないときも見つける）
+    fn at_top_kw(&self) -> bool {
+        top_kw(self.peek()) && self.pos().col == 1
+    }
+
+    /// 文のエラーの後：その文で開いた波かっこを閉じた後の、次の文の区切り（改行・`;`）か閉じ波かっこまで読み飛ばす
+    fn sync_stmt(&mut self, start: usize) {
+        let mut d = self.open_braces(start);
+        loop {
+            match self.peek() {
+                Tok::Eof => return,
+                Tok::Newline if d <= 0 => return,
+                Tok::P("}") if d <= 0 => return,
+                Tok::P("{") => d += 1,
+                Tok::P("}") => d -= 1,
+                _ if self.at_top_kw() => return,
+                _ => {}
+            }
+            self.next();
+        }
+    }
+
+    /// 宣言のエラーの後：次のトップレベルの予約語（行の先頭で、波かっこの外か 1 桁目）まで読み飛ばす
+    fn sync_decl(&mut self, start: usize) {
+        let mut d = self.open_braces(start);
+        loop {
+            match self.peek() {
+                Tok::Eof => return,
+                _ if self.at_top_kw() => return,
+                t if top_kw(t) && d <= 0 && self.i > 0 && self.toks[self.i - 1].tok == Tok::Newline => return,
+                Tok::P("{") => d += 1,
+                Tok::P("}") => d -= 1,
+                _ => {}
+            }
+            self.next();
+        }
     }
 
     fn skip_newlines(&mut self) {
@@ -331,11 +415,23 @@ impl Parser {
                 let end = self.next().pos;
                 return Ok(Block { stmts, end });
             }
-            if self.peek() == &Tok::Eof {
+            // 1 桁目のトップレベルの予約語は、閉じ波かっこを忘れたものとする
+            if self.peek() == &Tok::Eof || self.at_top_kw() {
                 return self.unexpected("'}'");
             }
-            stmts.push(self.stmt()?);
-            self.end_of_item()?;
+            let (start, depth, no_struct) = (self.i, self.depth, self.no_struct);
+            let r = self.stmt().and_then(|s| {
+                stmts.push(s);
+                self.end_of_item()
+            });
+            if let Err(e) = r {
+                // 文ごとに続ける（DESIGN.md §5）
+                (self.depth, self.no_struct) = (depth, no_struct);
+                if self.report(e) {
+                    return Err(Diag::cascade());
+                }
+                self.sync_stmt(start);
+            }
         }
     }
 
@@ -699,7 +795,7 @@ impl Parser {
                     match part {
                         FPart::Lit(s) => out.push(FPartE::Lit(s)),
                         FPart::Expr(toks) => {
-                            let mut p = Parser { toks, i: 0, depth: self.depth, no_struct: false };
+                            let mut p = Parser { toks, i: 0, depth: self.depth, no_struct: false, errors: Vec::new(), max: 1, stopped: false };
                             let e = p.expr()?;
                             p.skip_newlines();
                             if p.peek() != &Tok::Eof {

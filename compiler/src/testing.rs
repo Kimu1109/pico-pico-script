@@ -6,6 +6,7 @@
 //!   コンパイラのエラーが一致すること。
 //!   `// debug: ppd` を書いたゴールデンは、デバッグ情報（spec/debug.md）も `NAME.ppd` と比べる
 //!   （ファイル名は `NAME.pico` と `// with:` に書いたとおり）。
+//! - 複数のエラー：`tests/compiler/multi/NAME.pico` の `// error:` 行（1 行以上）と、集めたエラーが順も数も一致すること。
 //! - どちらも（e2e も）`// with: FILE` で入力ファイルを足せる（複数入力、DESIGN.md §5）。
 //!   型エラーでは、エラーの位置が2つめ以降のファイルなら `// error: FILE:LINE:COL: MESSAGE` と書く。
 
@@ -76,25 +77,60 @@ pub fn check_error(pico: &Path) -> Result<(), String> {
     let [want] = want.as_slice() else {
         return Err(format!("{}: needs exactly one '// error: LINE:COL: MESSAGE' line", pico.display()));
     };
-    let with = directives(&src, "with");
-    let mut srcs = vec![src.clone()];
+    let (with, srcs) = with_sources(pico, &src)?;
+    // 最初のエラーは、1 つで止めても複数を集めても同じ（DESIGN.md §5）
+    for max in [1, crate::diag::DEFAULT_MAX_ERRORS] {
+        match crate::compile_sources_all(&srcs, max) {
+            Ok(_) => return Err(format!("{}: compiled without error (expected: {want})", pico.display())),
+            Err(ds) => {
+                let got = show(&ds[0], &with);
+                if got != *want {
+                    return Err(format!("{}: (--max-errors {max})\n  want: {want}\n  got:  {got}", pico.display()));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 複数のエラー：`tests/compiler/multi/NAME.pico` の `// error: ...` 行（1 行以上）と、
+/// 既定の上限で集めたエラーが、順も数も一致すること（`// max-errors: N` で上限を変えられる）
+pub fn check_errors(pico: &Path) -> Result<(), String> {
+    let src = read(pico)?;
+    let want = directives(&src, "error");
+    if want.is_empty() {
+        return Err(format!("{}: needs '// error: LINE:COL: MESSAGE' lines", pico.display()));
+    }
+    let max = match directives(&src, "max-errors").first() {
+        Some(n) => n.parse().map_err(|_| format!("{}: bad '// max-errors:'", pico.display()))?,
+        None => crate::diag::DEFAULT_MAX_ERRORS,
+    };
+    let (with, srcs) = with_sources(pico, &src)?;
+    let got: Vec<String> = match crate::compile_sources_all(&srcs, max) {
+        Ok(_) => Vec::new(),
+        Err(ds) => ds.iter().map(|d| show(d, &with)).collect(),
+    };
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("{}:\n  want:\n    {}\n  got:\n    {}", pico.display(), want.join("\n    "), got.join("\n    ")))
+    }
+}
+
+fn with_sources(pico: &Path, src: &str) -> Result<(Vec<String>, Vec<String>), String> {
+    let with = directives(src, "with");
+    let mut srcs = vec![src.to_string()];
     for w in &with {
         srcs.push(read(&pico.parent().unwrap_or(Path::new(".")).join(w))?);
     }
-    match crate::compile_sources(&srcs) {
-        Ok(_) => Err(format!("{}: compiled without error (expected: {want})", pico.display())),
-        Err(d) => {
-            let got = d.to_string(); // LINE:COL: error: MESSAGE
-            let got = got.replacen(": error: ", ": ", 1);
-            let got = match d.pos.file {
-                0 => got,
-                f => format!("{}:{got}", with[f as usize - 1]),
-            };
-            if got == *want {
-                Ok(())
-            } else {
-                Err(format!("{}:\n  want: {want}\n  got:  {got}", pico.display()))
-            }
-        }
+    Ok((with, srcs))
+}
+
+/// `LINE:COL: MESSAGE`（2 つめ以降のファイルなら `FILE:LINE:COL: MESSAGE`）
+fn show(d: &crate::Diag, with: &[String]) -> String {
+    let got = d.to_string().replacen(": error: ", ": ", 1);
+    match d.pos.file {
+        0 => got,
+        f => format!("{}:{got}", with[f as usize - 1]),
     }
 }

@@ -2,6 +2,7 @@
 //!
 //!   ppsctest golden FILE.pico            逆アセンブル結果を FILE.dis と比べる（PPS_BLESS=1 で書き直す）
 //!   ppsctest error FILE.pico             `// error: LINE:COL: MESSAGE` のとおりにエラーになること
+//!   ppsctest errors FILE.pico            複数の `// error:` 行のとおりのエラーを、この順に出すこと（DESIGN.md §5）
 //!   ppsctest e2e --pps-run PATH --work DIR FILE.pico
 //!                                        コンパイルして pps_run で実行し、`// expect:` 行と標準出力を比べる
 //!
@@ -24,11 +25,11 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use ppsc::testing::{check_error, check_golden, compile_with, directives};
+use ppsc::testing::{check_error, check_errors, check_golden, compile_with, directives};
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: ppsctest golden FILE.pico | error FILE.pico | e2e --pps-run PATH --work DIR FILE.pico | \
+        "usage: ppsctest golden FILE.pico | error FILE.pico | errors FILE.pico | e2e --pps-run PATH --work DIR FILE.pico | \
          embed [--check] -o OUT.c FILE.pico... | bench-embed [--check] -o OUT.c FILE.pico..."
     );
     ExitCode::from(2)
@@ -276,6 +277,7 @@ fn main() -> ExitCode {
             report(check_golden(Path::new(&args[1]), std::env::var_os("PPS_BLESS").is_some()))
         }
         Some("error") if args.len() == 2 => report(check_error(Path::new(&args[1]))),
+        Some("errors") if args.len() == 2 => report(check_errors(Path::new(&args[1]))),
         Some(cmd @ ("embed" | "bench-embed")) => {
             let (mut check, mut out, mut files) = (false, None, Vec::new());
             let mut it = args[1..].iter();

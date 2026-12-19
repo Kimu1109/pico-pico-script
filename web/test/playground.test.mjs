@@ -155,6 +155,14 @@ for (const ex of EXAMPLES) {
     assert.equal(r.error.file, 'main.pico');
     assert.equal(r.error.line, 2);
     assert.match(r.error.message, /mismatched types|expected bool/);
+    // 複数のエラー（DESIGN.md §5）：配列で見つけた順。エラーになった変数を使う文のエラーは重ねて出さない
+    const m = compiler.compile([
+        { name: 'main.pico', src: 'export fn main() {\n    var x: bool = 1\n    var y = x + 1\n    led_set(true, 1)\n}\n' },
+        ...LIBS,
+    ]);
+    assert.equal(m.ok, false);
+    assert.deepEqual(m.errors.map((e) => [e.file, e.line]), [['main.pico', 2], ['main.pico', 4]]);
+    assert.deepEqual(m.error, m.errors[0]);
     const t = compiler.compile([
         { name: 'main.pico', src: 'var a: [u8; 2]\n\nfn f(i: u8) -> u8 {\n    return a[i]\n}\n\nexport fn main() {\n    println(f(3))\n}\n' },
         ...LIBS,
