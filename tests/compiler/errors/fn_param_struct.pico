@@ -1,4 +1,4 @@
 // 関数の値の型の引数も、スクリプトの関数の引数と同じ規則
-// error: 4:11: parameter of type P is not allowed: arrays and structs can only be global variables (pass a reference: &P)
+// error: 4:11: parameter of type P is not allowed: arrays and structs cannot be passed or returned by value (pass a reference: &P)
 struct P { x: i32 }
 var g: fn(P)

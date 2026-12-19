@@ -1,6 +1,5 @@
-// リテラルから &mut は作れない
-// error: 5:7: cannot make a '&mut' reference to a literal (literals are read-only, in ROM)
-fn g(a: &mut [u8]) {}
-fn f() {
-    g(&mut [1, 2])
+// &mut のリテラルはフレーム領域の一時的な値なので、返せない（DESIGN.md §4.9）
+// error: 4:12: cannot return a reference to a local array or struct (it would not outlive the function)
+fn f() -> &mut [u8] {
+    return &mut [1, 2]
 }

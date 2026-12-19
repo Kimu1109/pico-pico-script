@@ -193,6 +193,9 @@ enum TE {
     Seq(Vec<TE>),
     /// 条件で選ぶ（条件、真のとき、偽のとき。どちらも同じセル数）
     Select(Box<TE>, Box<TE>, Box<TE>),
+    /// リテラルの一時的な値（DESIGN.md §4.9）：フレーム領域の off に平らにしたリテラルを書き、その ref を積む。
+    /// bool は場所が 0 で始まる（ループの外）か
+    FrameLit(u32, Vec<LitEnt>, bool),
 }
 
 /// print の 1 つの部分：文字列の定数か、書き出す関数に渡す値
@@ -205,7 +208,9 @@ enum PrintItem {
 fn simple(te: &TE) -> bool {
     match te {
         TE::Const(_) | TE::Rom(_) | TE::Local(_) | TE::Global(_) | TE::GCell(_) => true,
-        TE::Addr(p) => matches!(p.base, Base::Static(_)) && p.steps.iter().all(|s| matches!(s, Step::Off(_))),
+        TE::Addr(p) => {
+            matches!(p.base, Base::Static(_) | Base::Frame(_)) && p.steps.iter().all(|s| matches!(s, Step::Off(_)))
+        }
         _ => false,
     }
 }
@@ -248,6 +253,8 @@ enum Base {
     Static(u32),
     /// 実行時の ref（参照・スライスの変数など）
     Dyn(Box<TE>),
+    /// 今の関数のフレーム領域の中の位置（LADDR。ローカルの集約型とリテラルの一時的な値。DESIGN.md §4.9）
+    Frame(u32),
 }
 
 impl Place {
@@ -256,6 +263,9 @@ impl Place {
     }
     fn dyn_(te: TE, ro: bool) -> Place {
         Place { base: Base::Dyn(Box::new(te)), steps: Vec::new(), ro }
+    }
+    fn frame(off: u32) -> Place {
+        Place { base: Base::Frame(off), steps: Vec::new(), ro: false }
     }
 }
 
@@ -276,7 +286,20 @@ enum LV {
 
 enum Found {
     Local(u8, Ty),
+    /// ローカルの集約型（フレーム領域の中の位置。DESIGN.md §4.9）
+    Frame(u32, Ty),
     Sym(Sym),
+}
+
+/// 参照・スライスの値の由来（DESIGN.md §4.9）。順に強くなる
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Origin {
+    /// グローバル・ROM・const・文字列リテラル・メモリから読んだ値
+    Static,
+    /// 参照・スライスの引数（ローカルを指しているかもしれない）
+    Param,
+    /// ローカルの集約型・リテラルの一時的な値を指す
+    Local,
 }
 
 struct Local {
@@ -287,6 +310,8 @@ struct Local {
     ty: Ty,
     /// for のループ変数（代入できない）
     ro: bool,
+    /// ローカルの集約型ならフレーム領域の中の位置（slot は使わない）
+    frame: Option<u32>,
 }
 
 /// 組み込みの関数の名前（予約。DESIGN.md §4.7）
@@ -295,8 +320,9 @@ pub const BUILTINS: &[&str] = &["min", "max", "abs", "assert", "trap", "print", 
 /// 配列の要素の番地の再利用（DESIGN.md §4.6）：`base[i]` の番地を隠れローカルに残したもの
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct AddrCache {
-    /// 添字の前までの静的なアドレス、添字のローカル、要素数、要素の大きさ
+    /// 添字の前までの静的なアドレス（frame ならフレーム領域の中の位置）、添字のローカル、要素数、要素の大きさ
     stat: u32,
+    frame: bool,
     idx: u8,
     len: u32,
     size: u32,
@@ -334,6 +360,12 @@ struct FnCtx {
     site_on: Option<Vec<bool>>,
     /// 式の途中の一時ローカルが 255 個を超えた
     temp_overflow: bool,
+    /// フレーム領域の大きさ（ローカルの集約型とリテラルの一時的な値。場所は再利用しない。DESIGN.md §4.9）
+    frame_size: u32,
+    /// 参照・スライスのローカル変数（宣言の位置）の由来。関数のコードを作り直す間も持ち越す（DESIGN.md §4.9）
+    origins: HashMap<Pos, Origin>,
+    /// 由来が強くなったローカル変数があった（もう一度作り直す）
+    origin_grew: bool,
 }
 
 pub struct Compiler<'a> {
@@ -348,7 +380,7 @@ pub struct Compiler<'a> {
     /// モジュール内のネイティブ番号 → externs の番号
     natives: Vec<usize>,
     rom: Vec<u8>,
-    strs: HashMap<Vec<u8>, u16>,
+    strs: HashMap<Vec<u8>, u32>,
     fx: Option<FnCtx>,
     const_ctx: bool,
     globals_size: u32,
@@ -596,17 +628,25 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        let mut off = cells * 4;
+        // スカラーのセルは LDG・STG の u16 で届く数まで。集約型は 64KB を超えてよい（DESIGN.md §4.9）
+        if cells > 0x1_0000 {
+            return err(Pos::default(), format!("too many scalar global variables ({cells} cells, max 65536)"));
+        }
+        let mut off = cells as u64 * 4;
         for i in aggs {
             let t = self.globals[i].ty.clone().unwrap();
             off = (off + 3) & !3;
-            self.globals[i].loc = GLoc::Mem(off);
-            off += self.size_of(&t);
+            if off > 0x7FFF_FFFF {
+                break;
+            }
+            self.globals[i].loc = GLoc::Mem(off as u32);
+            off += self.size_of(&t) as u64;
         }
-        self.globals_size = (off + 3) & !3;
-        if self.globals_size > 0xFFFF {
-            return err(Pos::default(), format!("global variables use {} bytes (max 65535)", self.globals_size));
+        let total = (off + 3) & !3;
+        if total > 0x7FFF_FFFC {
+            return err(Pos::default(), format!("global variables use {total} bytes (max 2147483644)"));
         }
+        self.globals_size = total as u32;
 
         // 5. 関数0（__init）：グローバルの初期化式を宣言順に実行する
         let mut codes = Vec::new();
@@ -632,6 +672,9 @@ impl<'a> Compiler<'a> {
                 te
             };
             let t = want.unwrap_or(t);
+            if matches!(t, Ty::Ref(..) | Ty::Slice(..)) {
+                self.check_static(&te, e.pos)?;
+            }
             self.globals[i].ty = Some(t.clone());
             let zero = |x: &TE| matches!(x, TE::Const(0));
             let is_zero = match &te {
@@ -655,6 +698,8 @@ impl<'a> Compiler<'a> {
         codes.push(fx.em.encode_lines().map_err(|m| Diag::new(Pos::default(), m))?);
         // 初期化式の min・max などが使う一時ローカル
         n_locals.push(fx.max as u8);
+        // 初期化式のリテラルの一時的な値（DESIGN.md §4.9）
+        let mut frames = vec![fx.frame_size as u16];
 
         // 6. 関数本体（2 回目は使う関数だけ。DESIGN.md §4.8）
         // 入れる関数の並び：Some(i) は関数 i、None は隠れた関数 __str_eq
@@ -664,8 +709,9 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             self.cur_fn = Some(i);
-            let (code, nl) = self.gen_fn(i)?;
+            let (code, nl, fs) = self.gen_fn(i)?;
             self.cur_fn = None;
+            frames.push(fs);
             if self.fmap.is_none() {
                 let mut u = std::mem::take(&mut self.uses);
                 u.sort_unstable();
@@ -685,6 +731,7 @@ impl<'a> Compiler<'a> {
             let (code, nl) = self.gen_str_eq()?;
             codes.push(code);
             n_locals.push(nl);
+            frames.push(0);
             order.push(None);
         }
 
@@ -704,7 +751,7 @@ impl<'a> Compiler<'a> {
                 }
             };
             let off = m.code.len() as u32;
-            m.funcs.push(Func { code_off: off, n_args, n_locals: n_locals[k], max_stack: 0, n_ret, frame_size: 0 });
+            m.funcs.push(Func { code_off: off, n_args, n_locals: n_locals[k], max_stack: 0, n_ret, frame_size: frames[k] });
             m.code.extend_from_slice(code);
             lines.extend(ls.iter().map(|&(pc, pos)| (off + pc, pos)));
         }
@@ -773,8 +820,8 @@ impl<'a> Compiler<'a> {
         while !self.rom.len().is_multiple_of(4) {
             self.rom.push(0);
         }
-        if self.rom.len() > 0xFFFF {
-            return err(Pos::default(), "string literals use more than 64KB of ROM");
+        if self.rom.len() > 0x7FFF_FFFF {
+            return err(Pos::default(), "constant tables and string literals use more than 2GB of ROM");
         }
         m.rom = std::mem::take(&mut self.rom);
         for f in 0..m.funcs.len() {
@@ -902,7 +949,10 @@ impl<'a> Compiler<'a> {
     fn not_local_msg(&self, t: &Ty, what: &str) -> String {
         if t.is_aggregate() {
             let hint = if what == "parameter" { format!(" (pass a reference: &{})", self.tn(t)) } else { String::new() };
-            format!("{what} of type {} is not allowed: arrays and structs can only be global variables{hint}", self.tn(t))
+            format!(
+                "{what} of type {} is not allowed: arrays and structs cannot be passed or returned by value{hint}",
+                self.tn(t)
+            )
         } else {
             format!("{what} of type {} is not allowed", self.tn(t))
         }
@@ -1008,9 +1058,10 @@ impl<'a> Compiler<'a> {
                 if len < 1 {
                     return err(n.pos, "array length must be at least 1");
                 }
-                let size = self.size_of(&et) as i64 * len;
-                if len > 0xFFFF || size > 0xFFFF {
-                    return err(*pos, "array is too large (max 65535 bytes)");
+                // 大きさは u32 で計算し、RAM・ROM の位置（31bit）に収まらなければエラー（DESIGN.md §4.9）
+                let size = (self.size_of(&et) as i64).checked_mul(len);
+                if len > 0x7FFF_FFFF || size.is_none_or(|z| z > 0x7FFF_FFFF) {
+                    return err(*pos, "array is too large (max 2147483647 bytes)");
                 }
                 Ok(Ty::Arr(Box::new(et), len as u32))
             }
@@ -1092,8 +1143,8 @@ impl<'a> Compiler<'a> {
             out.push((f.name.clone(), t.clone(), off));
             off += self.size_of(&t);
             align = align.max(a);
-            if off > 0xFFFF {
-                return err(d.pos, format!("struct '{}' is too large (max 65535 bytes)", d.name));
+            if off > 0x7FFF_FFFF {
+                return err(d.pos, format!("struct '{}' is too large (max 2147483647 bytes)", d.name));
             }
         }
         let s = &mut self.structs[i];
@@ -1261,7 +1312,7 @@ impl<'a> Compiler<'a> {
             ExprKind::Paren(x) => self.static_place_ty(x)?,
             ExprKind::Ident(n) => {
                 let t = match self.lookup_at(n, e.pos) {
-                    Some(Found::Local(_, t)) => Some(t),
+                    Some(Found::Local(_, t) | Found::Frame(_, t)) => Some(t),
                     Some(Found::Sym(Sym::Global(i))) => self.globals[i].ty.clone(),
                     Some(Found::Sym(Sym::Const(i))) => match self.const_val(i)? {
                         CVal::Rom(t, _) => Some(t),
@@ -1304,8 +1355,8 @@ impl<'a> Compiler<'a> {
             self.rom.push(0);
         }
         let off = self.rom.len();
-        if off + n > 0xFFFF {
-            return err(pos, "constant tables and string literals use more than 64KB of ROM");
+        if off + n > 0x7FFF_FFFF {
+            return err(pos, "constant tables and string literals use more than 2GB of ROM");
         }
         self.rom.extend_from_slice(bytes);
         Ok(off as u32)
@@ -1392,9 +1443,12 @@ impl<'a> Compiler<'a> {
                 err(e.pos, format!("an element of type {} must be written as a literal here", self.tn(ty)))
             }
             (_, Ty::Slice(..)) => {
-                // スライス・str の要素・フィールド：ref と要素数の 2 つの u32（DESIGN.md §4.8）
+                // スライス・str の要素・フィールド：ref と要素数の 2 つの u32（DESIGN.md §4.8）。静的な値だけ（§4.9）
                 let (te, t) = self.check(e, Some(ty))?;
                 let te = self.conv(ty, te, &t, e.pos)?;
+                if !self.const_ctx {
+                    self.check_static(&te, e.pos)?;
+                }
                 match te {
                     TE::Pair(r, n) => {
                         let c = |x: TE| match const_cell(&x) {
@@ -1466,7 +1520,7 @@ impl<'a> Compiler<'a> {
             self.expect_ty(ty, &st, value.pos)?;
             self.gen_addr_full(dst);
             self.gen_addr_full(&src);
-            self.em().imm(op::MCOPY, size as i64);
+            self.mcopy(size);
             return Ok(());
         }
         let mut ents = Vec::new();
@@ -1480,12 +1534,19 @@ impl<'a> Compiler<'a> {
             if init || ents.len() >= 5 {
                 let off = self.rom_table(&bytes, value.pos)?;
                 self.gen_addr_full(dst);
-                self.em().imm(op::PUSH_ROM, off as i64);
-                self.em().imm(op::MCOPY, size as i64);
+                self.push_base(0x8000_0000 | off, false);
+                self.mcopy(size);
                 return Ok(());
             }
         }
-        // 要素・フィールドごとに書く。番地に添字があれば先に 1 回だけ計算して一時ローカルに置く
+        self.store_ents(dst, &ents, init);
+        Ok(())
+    }
+
+    /// 平らにしたリテラル ents を集約型の場所 dst に要素・フィールドごとに書く。
+    /// init なら 0 の要素は書かない（場所が 0 で始まるとき）
+    fn store_ents(&mut self, dst: &Place, ents: &[LitEnt], init: bool) {
+        // 番地に添字があれば先に 1 回だけ計算して一時ローカルに置く
         let dynamic =
             matches!(dst.base, Base::Dyn(_)) || dst.steps.iter().any(|s| matches!(s, Step::Index(..) | Step::IndexV(..)));
         let tmp = if dynamic {
@@ -1513,7 +1574,7 @@ impl<'a> Compiler<'a> {
                 }
             }
         };
-        for (o, t, v, _) in &ents {
+        for (o, t, v, _) in ents {
             if init && matches!(v, LitV::Te(TE::Const(0))) {
                 continue;
             }
@@ -1542,7 +1603,6 @@ impl<'a> Compiler<'a> {
             self.em().imm(t.store_op(), so as i64);
         }
         self.free_temp(tmp);
-        Ok(())
     }
 
     fn eval_untyped(&mut self, e: &Expr) -> Res<i64> {
@@ -1603,7 +1663,10 @@ impl<'a> Compiler<'a> {
             if let Some(fx) = &self.fx {
                 for s in fx.scopes.iter().rev() {
                     if let Some(l) = s.iter().find(|l| l.name == n) {
-                        return Some(Found::Local(l.slot, l.ty.clone()));
+                        return Some(match l.frame {
+                            Some(off) => Found::Frame(off, l.ty.clone()),
+                            None => Found::Local(l.slot, l.ty.clone()),
+                        });
                     }
                 }
             }
@@ -1617,7 +1680,7 @@ impl<'a> Compiler<'a> {
     fn lookup_at(&self, n: &str, pos: Pos) -> Option<Found> {
         let f = self.lookup(n);
         match &f {
-            Some(Found::Local(..)) => {
+            Some(Found::Local(..) | Found::Frame(..)) => {
                 let fx = self.fx.as_ref().unwrap();
                 if let Some(l) = fx.scopes.iter().rev().flatten().find(|l| l.name == n) {
                     let what = if l.ro { "for" } else { "var" };
@@ -1793,7 +1856,7 @@ impl<'a> Compiler<'a> {
 
     /// 文字列リテラルを ROM に置き、本体のオフセットを返す（DESIGN.md §4.8：本体のバイト列だけ。
     /// 同じ内容や、すでに置いたもの（表を含む）の一部と同じなら、そこを指す）。s は空でない
-    fn intern(&mut self, s: &[u8], pos: Pos) -> Res<u16> {
+    fn intern(&mut self, s: &[u8], pos: Pos) -> Res<u32> {
         if let Some(o) = self.strs.get(s) {
             return Ok(*o);
         }
@@ -1805,11 +1868,11 @@ impl<'a> Compiler<'a> {
                 o
             }
         };
-        if off + s.len() > 0xFFFF {
-            return err(pos, "constant tables and string literals use more than 64KB of ROM");
+        if off + s.len() > 0x7FFF_FFFF {
+            return err(pos, "constant tables and string literals use more than 2GB of ROM");
         }
-        self.strs.insert(s.to_vec(), off as u16);
-        Ok(off as u16)
+        self.strs.insert(s.to_vec(), off as u32);
+        Ok(off as u32)
     }
 
     /// 文字列リテラルの値（ROM の ref と長さ。空なら ref 0、長さ 0）
@@ -1818,7 +1881,7 @@ impl<'a> Compiler<'a> {
             return Ok(TE::Pair(Box::new(TE::Const(0)), Box::new(TE::Const(0))));
         }
         let off = self.intern(s, pos)?;
-        Ok(TE::Pair(Box::new(TE::Rom(off)), Box::new(TE::Const(s.len() as u32))))
+        Ok(TE::Pair(Box::new(cell_te(0x8000_0000 | off)), Box::new(TE::Const(s.len() as u32))))
     }
 
     fn native_id(&mut self, e: usize, pos: Pos) -> Res<u8> {
@@ -1859,6 +1922,7 @@ impl<'a> Compiler<'a> {
                     Ok((TE::Pair(Box::new(TE::Local(s)), Box::new(TE::Local(s + 1))), t))
                 }
                 Some(Found::Local(s, t)) => Ok((TE::Local(s), t)),
+                Some(Found::Frame(_, t)) => err(e.pos, self.agg_msg(&t, hint)),
                 Some(Found::Sym(sym)) => match sym {
                     Sym::Const(i) => match self.const_val(i)? {
                         CVal::Typed(t, v) => Ok((TE::Const(v), t)),
@@ -2071,9 +2135,6 @@ impl<'a> Compiler<'a> {
             return err(pos, "references are not allowed in constant expressions");
         }
         if is_lit(x) {
-            if m {
-                return err(pos, "cannot make a '&mut' reference to a literal (literals are read-only, in ROM)");
-            }
             // 型は文脈から：&T なら T、&[T] ならリテラルの要素数の [T; N]
             let t = match hint {
                 Some(Ty::Ref(t, _)) => (**t).clone(),
@@ -2086,7 +2147,7 @@ impl<'a> Compiler<'a> {
                         ExprKind::ArrayLit(es) => es.len() as u32,
                         ExprKind::ArrayRep(_, n) => {
                             let v = self.const_int(n)?;
-                            if !(0..=0xFFFF).contains(&v) {
+                            if !(1..=0x7FFF_FFFF).contains(&v) {
                                 return err(n.pos, "array length out of range");
                             }
                             v as u32
@@ -2104,12 +2165,18 @@ impl<'a> Compiler<'a> {
             };
             let mut ents = Vec::new();
             self.lit_flat(x, &t, 0, &mut ents)?;
-            let Some(bytes) = self.lit_bytes(&ents, &t) else {
-                let p = ents.iter().find(|x| !matches!(x.2, LitV::Te(TE::Const(_)) | LitV::Copy(_))).map_or(x.pos, |x| x.3);
-                return err(p, "the elements of a literal after '&' must be constants (it is placed in ROM)");
-            };
-            let off = self.rom_table(&bytes, x.pos)?;
-            return Ok((TE::Rom((off & 0xFFFF) as u16), Ty::Ref(Box::new(t), false)));
+            // 要素がすべて定数なら ROM（読み出し専用）。定数でない要素を含むものと &mut は、フレーム領域の
+            // 名前のない場所に置く（ローカル由来。DESIGN.md §4.9）
+            if !m {
+                if let Some(bytes) = self.lit_bytes(&ents, &t) {
+                    let off = self.rom_table(&bytes, x.pos)?;
+                    return Ok((cell_te(0x8000_0000 | off), Ty::Ref(Box::new(t), false)));
+                }
+            }
+            let size = self.size_of(&t);
+            let off = self.frame_alloc(size, x.pos)?;
+            let init = self.fx.as_ref().unwrap().loops.is_empty();
+            return Ok((TE::FrameLit(off, ents, init), Ty::Ref(Box::new(t), m)));
         }
         let (p, t) = match self.place(x) {
             Ok(r) => r,
@@ -2139,14 +2206,14 @@ impl<'a> Compiler<'a> {
 
     fn ro_what(p: &Place) -> &'static str {
         match p.base {
-            Base::Static(_) => "the data is a constant in ROM",
+            Base::Static(_) | Base::Frame(_) => "the data is a constant in ROM",
             Base::Dyn(_) => "the data is behind a '&' reference (read-only)",
         }
     }
 
     fn ro_msg(p: &Place) -> String {
         match p.base {
-            Base::Static(_) => "cannot assign to a constant table (it is in ROM)".into(),
+            Base::Static(_) | Base::Frame(_) => "cannot assign to a constant table (it is in ROM)".into(),
             Base::Dyn(_) => "cannot assign through a '&' reference (it is read-only; use '&mut')".into(),
         }
     }
@@ -2213,7 +2280,7 @@ impl<'a> Compiler<'a> {
         let (base, el, writable, stat) = match self.slice_expr(x)? {
             Some((te, el, sm)) => {
                 let stat = match &te {
-                    TE::Pair(r, _) => const_cell(r),
+                    TE::Pair(r, _) => const_cell(r).map(|v| (v, false)),
                     _ => None,
                 };
                 (te, el, sm, stat)
@@ -2233,9 +2300,10 @@ impl<'a> Compiler<'a> {
                     return err(x.pos, format!("cannot take a range of a value of type {}", self.tn(&t)));
                 };
                 let stat = match p.base {
-                    Base::Static(b) if p.steps.iter().all(|s| matches!(s, Step::Off(_))) => {
-                        Some(p.steps.iter().fold(b, |a, s| if let Step::Off(o) = s { a + o } else { a }))
-                    }
+                    Base::Static(b) | Base::Frame(b) if p.steps.iter().all(|s| matches!(s, Step::Off(_))) => Some((
+                        p.steps.iter().fold(b, |a, s| if let Step::Off(o) = s { a + o } else { a }),
+                        matches!(p.base, Base::Frame(_)),
+                    )),
                     _ => None,
                 };
                 let ro = p.ro;
@@ -2294,9 +2362,15 @@ impl<'a> Compiler<'a> {
         let size = self.size_of(&el);
         let t = Ty::Slice(Box::new(el), m);
         // 元の番地・長さ・a・b がすべて決まっていれば、ここで計算する
-        if let (Some(st), Some(a), Some(b)) = (stat, ca, cb) {
+        if let (Some((st, frame)), Some(a), Some(b)) = (stat, ca, cb) {
             let addr = st + a * size;
-            let r = if addr & 0x8000_0000 != 0 { cell_te(addr) } else { TE::Addr(Box::new(Place::stat(addr))) };
+            let r = if frame {
+                TE::Addr(Box::new(Place::frame(addr)))
+            } else if addr & 0x8000_0000 != 0 {
+                cell_te(addr)
+            } else {
+                TE::Addr(Box::new(Place::stat(addr)))
+            };
             return Ok((TE::Pair(Box::new(r), Box::new(TE::Const(b - a))), t));
         }
         Ok((TE::Range(Box::new(base), ta.map(Box::new), tb.map(Box::new), size), t))
@@ -2313,7 +2387,7 @@ impl<'a> Compiler<'a> {
         if addr & 0x8000_0000 == 0 {
             return None;
         }
-        let o = (addr & 0xFFFF) as usize;
+        let o = (addr & 0x7FFF_FFFF) as usize;
         let rd = |k: usize| self.rom.get(k..k + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]));
         Some(TE::Pair(Box::new(cell_te(rd(o)?)), Box::new(TE::Const(rd(o + 4)?))))
     }
@@ -2713,6 +2787,7 @@ impl<'a> Compiler<'a> {
                     CVal::Rom(t, base) => Ok((Place::stat(base), t)),
                     _ => err(e.pos, format!("'{n}' is not an array or struct")),
                 },
+                Some(Found::Frame(off, t)) => Ok((Place::frame(off), t)),
                 Some(_) => err(e.pos, format!("'{n}' is not an array or struct")),
             },
             ExprKind::Index(b, i) => {
@@ -2764,6 +2839,7 @@ impl<'a> Compiler<'a> {
                 None => err(e.pos, format!("unknown name '{n}'")),
                 Some(Found::Local(s, _)) if self.local_ro(s) => err(e.pos, format!("cannot assign to loop variable '{n}'")),
                 Some(Found::Local(s, t)) => Ok(LV::Local(s, t)),
+                Some(Found::Frame(off, t)) => Ok(LV::Mem(Place::frame(off), t)),
                 Some(Found::Sym(Sym::Global(i))) => match (&self.globals[i].loc, self.globals[i].ty.clone()) {
                     (_, None) => err(e.pos, format!("the type of '{n}' is not known here; give it a type")),
                     (GLoc::Cell(_), Some(t)) => Ok(LV::Global(i, t)),
@@ -2788,7 +2864,12 @@ impl<'a> Compiler<'a> {
 
     fn local_ro(&self, slot: u8) -> bool {
         let fx = self.fx.as_ref().unwrap();
-        fx.scopes.iter().rev().flatten().find(|l| l.slot == slot && !l.name.is_empty()).is_some_and(|l| l.ro)
+        fx.scopes
+            .iter()
+            .rev()
+            .flatten()
+            .find(|l| l.slot == slot && !l.name.is_empty() && l.frame.is_none())
+            .is_some_and(|l| l.ro)
     }
 
     // ---- 文 ----
@@ -2800,24 +2881,44 @@ impl<'a> Compiler<'a> {
     /// 関数のコードを作る。要素の番地の再利用（DESIGN.md §4.6）のため 2 回生成する：1 回目はすべての番地を
     /// 隠れローカルに残して、後で使われたものを調べ、2 回目は使われたものだけを残す（1 回しか使わない番地に
     /// TEEL を足さないため）。型検査の結果・文字列・ネイティブ番号は 1 回目と同じになる。
-    fn gen_fn(&mut self, fi: usize) -> Res<(Code, u8)> {
-        self.gen_fn_pass(fi, None)?;
-        let hits = std::mem::take(&mut self.fx.as_mut().unwrap().site_hit);
-        self.fx = None;
-        let r = self.gen_fn_pass(fi, Some(hits))?;
+    ///
+    /// 参照・スライスのローカル変数の由来（DESIGN.md §4.9）は文の順によらないので、1 回目を由来が変わらなくなるまで
+    /// 繰り返す（由来は強くなるだけなので止まる。弱い由来で見つかったエラーは、強い由来でもエラー）。
+    fn gen_fn(&mut self, fi: usize) -> Res<(Code, u8, u16)> {
+        let mut origins = HashMap::new();
+        let hits = loop {
+            self.gen_fn_pass(fi, None, origins)?;
+            let fx = self.fx.take().unwrap();
+            origins = fx.origins;
+            if !fx.origin_grew {
+                break fx.site_hit;
+            }
+        };
+        let r = self.gen_fn_pass(fi, Some(hits), origins)?;
         self.fx = None;
         Ok(r)
     }
 
-    fn gen_fn_pass(&mut self, fi: usize, site_on: Option<Vec<bool>>) -> Res<(Code, u8)> {
+    fn gen_fn_pass(
+        &mut self,
+        fi: usize,
+        site_on: Option<Vec<bool>>,
+        origins: HashMap<Pos, Origin>,
+    ) -> Res<(Code, u8, u16)> {
         let d = &self.decls[self.funcs[fi].decl];
         let DeclKind::Fn { params, body, .. } = &d.kind else { unreachable!() };
         let mut fx = FnCtx::new(&d.name, self.funcs[fi].ret.clone());
         fx.site_on = site_on;
+        fx.origins = origins;
         self.fx = Some(fx);
         for (p, t) in params.iter().zip(self.funcs[fi].params.clone()) {
             if self.fx.as_ref().unwrap().scopes[0].iter().any(|l| l.name == p.name) {
                 return err(p.pos, format!("duplicate parameter '{}'", p.name));
+            }
+            if matches!(t, Ty::Ref(..) | Ty::Slice(..)) {
+                // 引数の参照・スライスは、呼び出し側のローカルを指しているかもしれない
+                self.note_origin(p.pos, Origin::Param);
+                self.fx.as_mut().unwrap().origin_grew = false;
             }
             self.declare(&p.name, t, p.pos)?;
         }
@@ -2833,7 +2934,7 @@ impl<'a> Compiler<'a> {
             return err(d.pos, "too many local variables (max 255 including parameters and temporaries)");
         }
         let code = fx.em.encode_lines().map_err(|m| Diag::new(d.pos, m))?;
-        Ok((code, fx.max as u8))
+        Ok((code, fx.max as u8, fx.frame_size as u16))
     }
 
     /// 隠れた関数 __str_eq(r1, n1, r2, n2) -> bool（DESIGN.md §4.8）：長さが同じで、バイトがすべて同じなら true
@@ -2871,6 +2972,49 @@ impl<'a> Compiler<'a> {
         Ok((code, 5))
     }
 
+    /// フレーム領域に size バイトの場所を取る（4 バイト境界。場所は再利用しない。DESIGN.md §4.9）
+    fn frame_alloc(&mut self, size: u32, pos: Pos) -> Res<u32> {
+        let fx = self.fx.as_mut().unwrap();
+        let off = fx.frame_size;
+        let end = off as u64 + ((size as u64 + 3) & !3);
+        if end > 0xFFFF {
+            return err(
+                pos,
+                "local arrays, structs and literal temporaries use more than 65535 bytes in this function",
+            );
+        }
+        fx.frame_size = end as u32;
+        Ok(off)
+    }
+
+    /// フレーム領域の [off, off + size) を 0 で埋める（ループの中の宣言。size は 4 の倍数に切り上げて書く）
+    fn zero_frame(&mut self, off: u32, size: u32) {
+        let size = (size + 3) & !3;
+        if size <= 32 {
+            for k in (0..size).step_by(4) {
+                self.push_base(off + k, true);
+                self.em().op(op::PUSH_0);
+                self.em().imm(op::ST32, 0);
+            }
+            return;
+        }
+        // t = LADDR off; head: *t = 0; t += 4; t < LADDR off + size なら head へ
+        self.push_base(off, true);
+        let (t, tt) = self.spill_top();
+        let TE::Local(ts) = t else { unreachable!() };
+        let head = self.em().new_label();
+        self.place_loop_head(head, true);
+        self.em().ldl(ts);
+        self.em().op(op::PUSH_0);
+        self.em().imm(op::ST32, 0);
+        self.em().incl(ts, 4);
+        self.wrote_local(ts);
+        // 終わりの番地はフレームの外を指しうるので LADDR off + size（LADDR の off は frame_size より小さい）
+        let end = TE::Bin(BinOp::Add, Box::new(TE::Addr(Box::new(Place::frame(off)))), Box::new(TE::Const(size)), Ty::U32);
+        self.gen_cond(&TE::Bin(BinOp::Lt, Box::new(TE::Local(ts)), Box::new(end), Ty::U32), head, true);
+        self.free_temp(tt);
+    }
+
     fn declare(&mut self, name: &str, ty: Ty, pos: Pos) -> Res<u8> {
         self.declare_at(name, ty, pos, pos)
     }
@@ -2896,7 +3040,7 @@ impl<'a> Compiler<'a> {
         fx.max = fx.max.max(fx.next);
         self.record(name_pos, name.len(), name_pos, format!("var {name}: {}", self.tn(&ty)));
         let fx = self.fx.as_mut().unwrap();
-        fx.scopes.last_mut().unwrap().push(Local { name: name.to_string(), pos: name_pos, slot, ty, ro: false });
+        fx.scopes.last_mut().unwrap().push(Local { name: name.to_string(), pos: name_pos, slot, ty, ro: false, frame: None });
         Ok(slot)
     }
 
@@ -2984,9 +3128,12 @@ impl<'a> Compiler<'a> {
     }
 
     /// base[idx] の番地が隠れローカルにあれば、その番号
-    fn cache_find(&mut self, stat: u32, idx: u8, len: u32, size: u32) -> Option<u8> {
+    fn cache_find(&mut self, stat: u32, frame: bool, idx: u8, len: u32, size: u32) -> Option<u8> {
         let fx = self.fx.as_mut().unwrap();
-        let e = fx.cache.iter().find(|e| e.stat == stat && e.idx == idx && e.len == len && e.size == size)?;
+        let e = fx
+            .cache
+            .iter()
+            .find(|e| e.stat == stat && e.frame == frame && e.idx == idx && e.len == len && e.size == size)?;
         let (slot, site) = (e.slot, e.site);
         if fx.site_on.is_none() {
             fx.site_hit[site] = true;
@@ -2995,7 +3142,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// スタックトップの base[idx] の番地を、後で使うなら隠れローカルに残す（TEEL）
-    fn cache_add(&mut self, stat: u32, idx: u8, len: u32, size: u32) {
+    fn cache_add(&mut self, stat: u32, frame: bool, idx: u8, len: u32, size: u32) {
         let fx = self.fx.as_mut().unwrap();
         let site = fx.sites;
         fx.sites += 1;
@@ -3013,8 +3160,15 @@ impl<'a> Compiler<'a> {
         fx.next += 1;
         fx.max = fx.max.max(fx.next);
         fx.dirty[slot as usize] = true;
-        fx.scopes.last_mut().unwrap().push(Local { name: String::new(), pos: Pos::default(), slot, ty: Ty::U32, ro: false });
-        fx.cache.push(AddrCache { stat, idx, len, size, slot, site });
+        fx.scopes.last_mut().unwrap().push(Local {
+            name: String::new(),
+            pos: Pos::default(),
+            slot,
+            ty: Ty::U32,
+            ro: false,
+            frame: None,
+        });
+        fx.cache.push(AddrCache { stat, frame, idx, len, size, slot, site });
         fx.em.imm(op::TEEL, slot as i64);
     }
 
@@ -3089,7 +3243,7 @@ impl<'a> Compiler<'a> {
                 let want = match ty {
                     Some(t) => {
                         let t = self.resolve_ty(t)?;
-                        if !t.is_value() {
+                        if !t.is_value() && !t.is_aggregate() {
                             return err(s.pos, self.not_local_msg(&t, "local variable"));
                         }
                         // 1 セルの参照には空にあたる値がない（スライス・str は空で始まる。DESIGN.md §4.8）
@@ -3100,6 +3254,15 @@ impl<'a> Compiler<'a> {
                     }
                     None => None,
                 };
+                // ローカルの配列・構造体（フレーム領域。DESIGN.md §4.9）
+                let agg = match (&want, init) {
+                    (Some(t), _) if t.is_aggregate() => Some(t.clone()),
+                    (None, Some(e)) => self.infer_agg(e)?,
+                    _ => None,
+                };
+                if let Some(t) = agg {
+                    return self.local_agg(name, *name_pos, s.pos, t, init.as_ref());
+                }
                 let init = match init {
                     Some(e) => {
                         let (te, t) = self.check(e, want.as_ref())?;
@@ -3114,6 +3277,10 @@ impl<'a> Compiler<'a> {
                 };
                 let t = want.or_else(|| init.as_ref().map(|i| i.1.clone())).unwrap();
                 let cells = t.cells();
+                if let (Some((te, _)), Ty::Ref(..) | Ty::Slice(..)) = (&init, &t) {
+                    let o = self.te_origin(te);
+                    self.note_origin(*name_pos, o);
+                }
                 let slot = self.declare_at(name, t, s.pos, *name_pos)?;
                 let fx = self.fx.as_mut().unwrap();
                 let reinit = (0..cells).any(|k| fx.dirty[(slot as u32 + k) as usize]) || !fx.loops.is_empty();
@@ -3235,6 +3402,13 @@ impl<'a> Compiler<'a> {
                     (Some(e), Some(t)) => {
                         let (te, et) = self.check(e, Some(&t))?;
                         let te = self.conv(&t, te, &et, e.pos)?;
+                        // ローカルを指す参照・スライスは返せない（DESIGN.md §4.9）
+                        if matches!(t, Ty::Ref(..) | Ty::Slice(..)) && self.te_origin(&te) == Origin::Local {
+                            return err(
+                                e.pos,
+                                "cannot return a reference to a local array or struct (it would not outlive the function)",
+                            );
+                        }
                         self.gen(&te);
                         self.em().op(if t.cells() == 2 { op::RET2 } else { op::RET1 });
                     }
@@ -3247,6 +3421,174 @@ impl<'a> Compiler<'a> {
             StmtKind::Block(b) => self.block(b)?,
         }
         Ok(())
+    }
+
+    /// ローカルの配列・構造体の宣言（DESIGN.md §4.9）。初期値はリテラルか、同じ型の集約型の場所
+    fn local_agg(&mut self, name: &str, name_pos: Pos, pos: Pos, t: Ty, init: Option<&Expr>) -> Res<()> {
+        if kw_type_name(name) {
+            return err(pos, format!("'{name}' is a built-in type name"));
+        }
+        if BUILTINS.contains(&name) {
+            return err(pos, format!("'{name}' is a built-in function"));
+        }
+        if self.lookup(name).is_some() {
+            return err(pos, format!("'{name}' is already declared (shadowing is not allowed)"));
+        }
+        let size = self.size_of(&t);
+        // 初期値は名前を見えるようにする前に書く（初期値の中では、まだ宣言していない）
+        let off = self.frame_alloc(size, pos)?;
+        let dst = Place::frame(off);
+        // ループの外なら場所は 0 で始まる（関数に入るときに 0 で埋まる）。ループの中は宣言のたびに書き直す
+        let fresh = self.fx.as_ref().unwrap().loops.is_empty();
+        match init {
+            Some(e) => self.store_agg(&dst, &t, e, fresh)?,
+            None if !fresh => self.zero_frame(off, size),
+            None => {}
+        }
+        self.record(name_pos, name.len(), name_pos, format!("var {name}: {}", self.tn(&t)));
+        let fx = self.fx.as_mut().unwrap();
+        fx.scopes.last_mut().unwrap().push(Local {
+            name: name.to_string(),
+            pos: name_pos,
+            slot: u8::MAX,
+            ty: t,
+            ro: false,
+            frame: Some(off),
+        });
+        Ok(())
+    }
+
+    /// `var x = e` の e が集約型の値（リテラル・集約型の変数・要素・フィールド・`*r`）なら、その型
+    fn infer_agg(&mut self, e: &Expr) -> Res<Option<Ty>> {
+        Ok(match &e.kind {
+            ExprKind::Paren(x) => self.infer_agg(x)?,
+            ExprKind::StructLit(name, _) => match self.syms.get(name) {
+                Some(Sym::Struct(i)) => Some(Ty::Struct(*i)),
+                _ => return err(e.pos, format!("'{name}' is not a struct")),
+            },
+            ExprKind::ArrayLit(es) => {
+                let Some(first) = es.first() else {
+                    return err(e.pos, "an empty array literal needs its type written");
+                };
+                let el = self.infer_elem(first)?;
+                Some(self.arr_ty(el, es.len() as i64, e.pos)?)
+            }
+            ExprKind::ArrayRep(x, n) => {
+                let el = self.infer_elem(x)?;
+                let n = self.const_int(n)?;
+                Some(self.arr_ty(el, n, e.pos)?)
+            }
+            ExprKind::Ident(n) => match self.lookup(n) {
+                Some(Found::Frame(_, t)) => Some(t),
+                Some(Found::Sym(Sym::Global(i))) if !self.const_ctx => match (&self.globals[i].loc, &self.globals[i].ty) {
+                    (GLoc::Mem(_), Some(t)) => Some(t.clone()),
+                    _ => None,
+                },
+                Some(Found::Sym(Sym::Const(i))) => match self.const_val(i)? {
+                    CVal::Rom(t, _) => Some(t),
+                    _ => None,
+                },
+                _ => None,
+            },
+            ExprKind::Index(..) | ExprKind::Field(..) => match self.static_place_ty(e)? {
+                Some(t) if t.is_aggregate() => Some(t),
+                _ => None,
+            },
+            ExprKind::Deref(x) => self.ref_place(x)?.map(|(_, t)| t),
+            _ => None,
+        })
+    }
+
+    /// 型を書かない配列リテラルの要素の型（最初の要素から。整数のリテラルは i32）
+    fn infer_elem(&mut self, x: &Expr) -> Res<Ty> {
+        if let Some(t) = self.infer_agg(x)? {
+            return Ok(t);
+        }
+        let (_, t) = self.check(x, None)?;
+        if matches!(t, Ty::Ref(..)) {
+            return err(x.pos, "arrays of references are not allowed (slices and str are allowed)");
+        }
+        Ok(t)
+    }
+
+    /// [el; n] の型（大きさを確かめる）
+    fn arr_ty(&self, el: Ty, n: i64, pos: Pos) -> Res<Ty> {
+        if n < 1 {
+            return err(pos, "array length must be at least 1");
+        }
+        let size = (self.size_of(&el) as i64).checked_mul(n);
+        if n > 0x7FFF_FFFF || size.is_none_or(|z| z > 0x7FFF_FFFF) {
+            return err(pos, "array is too large (max 2147483647 bytes)");
+        }
+        Ok(Ty::Arr(Box::new(el), n as u32))
+    }
+
+    // ---- 参照・スライスの由来（DESIGN.md §4.9）----
+
+    /// 型付きの式の値（参照・スライス）の由来
+    fn te_origin(&self, te: &TE) -> Origin {
+        match te {
+            TE::Local(s) => self.slot_origin(*s),
+            TE::Pair(r, _) | TE::IdxP(r, ..) | TE::Range(r, ..) => self.te_origin(r),
+            TE::Addr(p) => self.place_origin(p),
+            TE::FrameLit(..) => Origin::Local,
+            TE::Call(_, args) | TE::CallI(_, args, ..) => {
+                args.iter().map(|a| self.te_origin(a)).max().unwrap_or(Origin::Static)
+            }
+            TE::Select(_, a, b) => self.te_origin(a).max(self.te_origin(b)),
+            _ => Origin::Static,
+        }
+    }
+
+    /// 位置（の先頭の ref）の由来
+    fn place_origin(&self, p: &Place) -> Origin {
+        let o = match &p.base {
+            Base::Static(_) => Origin::Static,
+            Base::Frame(_) => Origin::Local,
+            Base::Dyn(te) => self.te_origin(te),
+        };
+        // 添字の式は由来に関係しない（番地の先頭がどこを指すかだけ）
+        o
+    }
+
+    /// ローカル変数（番号）の由来：引数は Param、変数は入れた値のうちいちばん強いもの
+    fn slot_origin(&self, s: u8) -> Origin {
+        let fx = self.fx.as_ref().unwrap();
+        match self.slot_pos(s) {
+            Some(p) => fx.origins.get(&p).copied().unwrap_or(Origin::Static),
+            None => Origin::Static,
+        }
+    }
+
+    /// ローカル変数（番号）の宣言の位置
+    fn slot_pos(&self, s: u8) -> Option<Pos> {
+        let fx = self.fx.as_ref().unwrap();
+        fx.scopes.iter().rev().flatten().find(|l| l.slot == s && l.frame.is_none() && !l.name.is_empty()).map(|l| l.pos)
+    }
+
+    /// ローカル変数（宣言の位置）に由来 o の値を入れる。強くなったら関数を作り直す
+    fn note_origin(&mut self, pos: Pos, o: Origin) {
+        let fx = self.fx.as_mut().unwrap();
+        let cur = fx.origins.get(&pos).copied().unwrap_or(Origin::Static);
+        if o > cur {
+            fx.origins.insert(pos, o);
+            fx.origin_grew = true;
+        }
+    }
+
+    /// グローバル・フィールド・要素に入れる参照・スライスは静的な値だけ（DESIGN.md §4.9）
+    fn check_static(&self, te: &TE, pos: Pos) -> Res<()> {
+        match self.te_origin(te) {
+            Origin::Static => Ok(()),
+            Origin::Param => err(
+                pos,
+                "cannot store a reference or slice parameter in a global variable, field or element (it may point to a local variable of the caller)",
+            ),
+            Origin::Local => err(
+                pos,
+                "cannot store a reference to a local array or struct in a global variable, field or element (it would outlive the function)",
+            ),
+        }
     }
 
     /// for i in a..b / a..=b（DESIGN.md §4.7）。i はループの中だけのローカルで、代入できない。
@@ -3288,7 +3630,14 @@ impl<'a> Compiler<'a> {
                 fx.next += 1;
                 fx.max = fx.max.max(fx.next);
                 fx.dirty[t as usize] = true;
-                fx.scopes.last_mut().unwrap().push(Local { name: String::new(), pos: Pos::default(), slot: t, ty: ty.clone(), ro: false });
+                fx.scopes.last_mut().unwrap().push(Local {
+                    name: String::new(),
+                    pos: Pos::default(),
+                    slot: t,
+                    ty: ty.clone(),
+                    ro: false,
+                    frame: None,
+                });
                 self.gen(&bound);
                 self.em().imm(op::STL, t as i64);
                 self.wrote_local(t);
@@ -3536,6 +3885,18 @@ impl<'a> Compiler<'a> {
                 te
             }
         };
+        // 参照・スライスの由来（DESIGN.md §4.9）
+        if matches!(ty, Ty::Ref(..) | Ty::Slice(..)) {
+            match &lv {
+                LV::Local(s, _) => {
+                    let o = self.te_origin(&rhs);
+                    if let Some(p) = self.slot_pos(*s) {
+                        self.note_origin(p, o);
+                    }
+                }
+                LV::Global(..) | LV::Mem(..) => self.check_static(&rhs, value.pos)?,
+            }
+        }
         match lv {
             LV::Local(s, t) => {
                 // x += c / x -= c（i32・u32 で c が i8 に収まる）は INCL
@@ -3633,8 +3994,9 @@ impl<'a> Compiler<'a> {
     /// 位置の ref を積み、LD*/ST* の u8 オフセットに入れる残りを返す
     fn gen_addr(&mut self, p: &Place) -> u32 {
         // stat：まだ ref を積んでいない間の静的なアドレス。実行時の ref が基点なら先に積む
+        let frame = matches!(p.base, Base::Frame(_));
         let (mut stat, mut have_ref) = match &p.base {
-            Base::Static(b) => (*b, false),
+            Base::Static(b) | Base::Frame(b) => (*b, false),
             Base::Dyn(te) => {
                 let te = (**te).clone();
                 self.gen(&te);
@@ -3651,30 +4013,30 @@ impl<'a> Compiler<'a> {
                         have_ref = true;
                         // ローカルを添字にした最初の要素の番地は、隠れローカルに残して使い回す（DESIGN.md §4.6）
                         if let (TE::Local(ix), true) = (i, self.em().reachable) {
-                            if let Some(slot) = self.cache_find(stat, *ix, *len, *size) {
+                            if let Some(slot) = self.cache_find(stat, frame, *ix, *len, *size) {
                                 self.em().ldl(slot);
                                 continue;
                             }
-                            self.push_base(stat);
+                            self.push_base(stat, frame);
                             self.em().ldl(*ix);
-                            self.em().imm(op::BCHK, *len as i64);
-                            self.em().imm(op::IDX, *size as i64);
-                            self.cache_add(stat, *ix, *len, *size);
+                            self.bchk(*len);
+                            self.idx(*size);
+                            self.cache_add(stat, frame, *ix, *len, *size);
                             continue;
                         }
-                        self.push_base(stat);
+                        self.push_base(stat, frame);
                     } else {
                         self.add_const(off);
                         off = 0;
                     }
                     self.gen(i);
-                    self.em().imm(op::BCHK, *len as i64);
-                    self.em().imm(op::IDX, *size as i64);
+                    self.bchk(*len);
+                    self.idx(*size);
                 }
                 Step::IndexV(i, n, size) => {
                     if !have_ref {
                         have_ref = true;
-                        self.push_base(stat);
+                        self.push_base(stat, frame);
                     } else {
                         self.add_const(off);
                         off = 0;
@@ -3682,12 +4044,12 @@ impl<'a> Compiler<'a> {
                     self.gen(i);
                     self.gen(n);
                     self.em().op(op::BCHKV);
-                    self.em().imm(op::IDX, *size as i64);
+                    self.idx(*size);
                 }
             }
         }
         if !have_ref {
-            self.push_base(stat);
+            self.push_base(stat, frame);
             return 0;
         }
         if off > 255 {
@@ -3697,12 +4059,62 @@ impl<'a> Compiler<'a> {
         off
     }
 
-    /// 静的なアドレスの ref を積む（bit31 が立っていれば ROM）
-    fn push_base(&mut self, stat: u32) {
-        if stat & 0x8000_0000 != 0 {
+    /// 静的なアドレスの ref を積む（bit31 が立っていれば ROM）。frame ならフレーム領域の中の位置（LADDR）。
+    /// 64KB より先は PUSH_I32（DESIGN.md §4.9）
+    fn push_base(&mut self, stat: u32, frame: bool) {
+        if frame {
+            self.em().imm(op::LADDR, stat as i64);
+        } else if stat & 0x8000_0000 != 0 && stat & 0x7FFF_0000 == 0 {
             self.em().imm(op::PUSH_ROM, (stat & 0xFFFF) as i64);
-        } else {
+        } else if stat & 0x8000_0000 != 0 {
+            self.em().push_const(stat);
+        } else if stat <= 0xFFFF {
             self.em().imm(op::GADDR, stat as i64);
+        } else {
+            self.em().push_const(stat);
+        }
+    }
+
+    /// ( dst src -- ) size バイトをコピーする（MCOPY size。u16 に入らなければ 65532 バイトずつ。DESIGN.md §4.9）
+    fn mcopy(&mut self, size: u32) {
+        if size <= 0xFFFF {
+            self.em().imm(op::MCOPY, size as i64);
+            return;
+        }
+        let (src, ts) = self.spill_top();
+        let (dst, td) = self.spill_top();
+        let mut k = 0u32;
+        while k < size {
+            let n = (size - k).min(0xFFFC);
+            self.gen(&dst);
+            self.add_const(k);
+            self.gen(&src);
+            self.add_const(k);
+            self.em().imm(op::MCOPY, n as i64);
+            k += n;
+        }
+        self.free_temp(td);
+        self.free_temp(ts);
+    }
+
+    /// 添字の検査（BCHK len。u16 に入らなければ PUSH_I32 len; BCHKV。DESIGN.md §4.9）
+    fn bchk(&mut self, len: u32) {
+        if len <= 0xFFFF {
+            self.em().imm(op::BCHK, len as i64);
+        } else {
+            self.em().push_const(len);
+            self.em().op(op::BCHKV);
+        }
+    }
+
+    /// ref + 添字 × size（IDX size。u16 に入らなければ PUSH_I32 size; MUL; ADD）
+    fn idx(&mut self, size: u32) {
+        if size <= 0xFFFF {
+            self.em().imm(op::IDX, size as i64);
+        } else {
+            self.em().push_const(size);
+            self.em().op(op::MUL);
+            self.em().op(op::ADD);
         }
     }
 
@@ -3873,7 +4285,7 @@ impl<'a> Compiler<'a> {
                 self.gen(i);
                 self.em().op(op::SWAP);
                 self.em().op(op::BCHKV);
-                self.em().imm(op::IDX, *size as i64);
+                self.idx(*size);
             }
             TE::Range(x, a, b, size) => self.gen_range(x, a.as_deref(), b.as_deref(), *size),
             TE::StrEq(a, b, ne) => {
@@ -3899,6 +4311,10 @@ impl<'a> Compiler<'a> {
                 self.place_label(yes);
                 self.gen(a);
                 self.place_label(end);
+            }
+            TE::FrameLit(off, ents, init) => {
+                self.store_ents(&Place::frame(*off), ents, *init);
+                self.push_base(*off, true);
             }
         }
     }
@@ -3972,7 +4388,7 @@ impl<'a> Compiler<'a> {
             Some(TE::Const(c)) => self.add_const(c.wrapping_mul(size)),
             Some(a) => {
                 self.gen(a);
-                self.em().imm(op::IDX, size as i64);
+                self.idx(size);
             }
         }
         // b - a
@@ -4167,6 +4583,9 @@ impl FnCtx {
             site_hit: Vec::new(),
             site_on: None,
             temp_overflow: false,
+            frame_size: 0,
+            origins: HashMap::new(),
+            origin_grew: false,
         }
     }
 }

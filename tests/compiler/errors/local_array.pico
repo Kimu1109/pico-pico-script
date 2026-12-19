@@ -1,6 +1,7 @@
-// 配列はローカル変数にできない（v0）
-// error: 5:5: local variable of type [u8; 4] is not allowed: arrays and structs can only be global variables
+// ローカルの配列・構造体は 1 つの関数で 65535 バイトまで（frame_size は u16。DESIGN.md §4.9）
+// error: 6:5: local arrays, structs and literal temporaries use more than 65535 bytes in this function
 
 fn f() {
-    var a: [u8; 4]
+    var a: [u8; 40000]
+    var b: [u8; 30000]
 }

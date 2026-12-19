@@ -1,6 +1,6 @@
-// リテラルへの参照は要素がすべて定数
-// error: 5:12: the elements of a literal after '&' must be constants (it is placed in ROM)
-fn g(a: &[i32]) {}
+// 定数でない要素のリテラルはフレーム領域に置くので、グローバルには入れられない（DESIGN.md §4.9）
+// error: 5:9: cannot store a reference to a local array or struct in a global variable, field or element (it would outlive the function)
+var g: &[i32] = &[0]
 fn f(x: i32) {
-    g(&[1, x])
+    g = &[1, x]
 }

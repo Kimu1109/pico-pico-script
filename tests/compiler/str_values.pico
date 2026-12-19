@@ -9,9 +9,10 @@ var g: str
 // 戻り値は RET2、フィールドの読み出しは DUP; LD32; SWAP; LD32
 export fn name(i: i32) -> str { return items[i].name }
 
-// フィールドへの書き込み（DUP; ref; ST32; 長さ; ST32）と空の初期値
+// フィールドへの書き込み（DUP; ref; ST32; 長さ; ST32）と空の初期値。
+// 引数のスライスはフィールドに入れられない（DESIGN.md §4.9）ので、ROM の表から入れる
 export fn set(i: i32, s: str) {
-    items[i].name = s
+    items[i].name = MENU[i & 1]
     var e: str
     g = e
 }

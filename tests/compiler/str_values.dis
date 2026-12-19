@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=32 rom=28 code=169
+; ppb version=3 flags=0x0000 globals=32 rom=28 code=198
 .native print_str 2 0 0xb9a2    ; #0
 .export name -> func 1
 .export set -> func 2
@@ -23,108 +23,124 @@
   0011  RET2
 
 .func 2 args=3 locals=5 max_stack=3 ret=0    ; set (export)
-  0012  GADDR 8
+  0012  PUSH_ROM 8
   0015  LDL0
-  0016  BCHK 2
-  0019  IDX 12
-  001c  DUP
-  001d  LDL1
-  001e  ST32 0
-  0020  LDL2
-  0021  ST32 4
-  0023  LDL3
-  0024  LDL 4
-  0026  STG 1
-  0029  STG 0
-  002c  RET
+  0016  PUSH_1
+  0017  AND
+  0018  BCHK 2
+  001b  IDX 8
+  001e  DUP
+  001f  LD32 0
+  0021  SWAP
+  0022  LD32 4
+  0024  STL 3
+  0026  STL 4
+  0028  GADDR 8
+  002b  LDL0
+  002c  BCHK 2
+  002f  IDX 12
+  0032  DUP
+  0033  LDL 4
+  0035  ST32 0
+  0037  LDL3
+  0038  ST32 4
+  003a  PUSH_0
+  003b  STL 4
+  003d  PUSH_0
+  003e  STL 3
+  0040  LDL3
+  0041  LDL 4
+  0043  STG 1
+  0046  STG 0
+  0049  RET
 
 .func 3 args=4 locals=4 max_stack=3 ret=0    ; ranges (export)
-  002d  PUSH_ROM 5    ; "ON"
-  0030  PUSH_I8 2
-  0032  CALLN 0    ; print_str
-  0034  LDL3
-  0035  LDL1
-  0036  ADDI8 1
-  0038  BCHKV
-  0039  DROP
-  003a  LDL2
-  003b  LDL3
-  003c  ADDI8 1
-  003e  BCHKV
-  003f  DROP
-  0040  LDL0
-  0041  LDL2
-  0042  IDX 1
-  0045  LDL3
-  0046  LDL2
-  0047  SUB
-  0048  CALLN 0    ; print_str
-  004a  PUSH_1
-  004b  LDL1
-  004c  ADDI8 1
-  004e  BCHKV
-  004f  DROP
-  0050  LDL0
-  0051  ADDI8 1
-  0053  LDL1
-  0054  ADDI8 -1
-  0056  CALLN 0    ; print_str
+  004a  PUSH_ROM 5    ; "ON"
+  004d  PUSH_I8 2
+  004f  CALLN 0    ; print_str
+  0051  LDL3
+  0052  LDL1
+  0053  ADDI8 1
+  0055  BCHKV
+  0056  DROP
+  0057  LDL2
   0058  LDL3
-  0059  LDL1
-  005a  ADDI8 1
-  005c  BCHKV
-  005d  DROP
-  005e  LDL0
-  005f  LDL3
-  0060  CALLN 0    ; print_str
-  0062  RET
+  0059  ADDI8 1
+  005b  BCHKV
+  005c  DROP
+  005d  LDL0
+  005e  LDL2
+  005f  IDX 1
+  0062  LDL3
+  0063  LDL2
+  0064  SUB
+  0065  CALLN 0    ; print_str
+  0067  PUSH_1
+  0068  LDL1
+  0069  ADDI8 1
+  006b  BCHKV
+  006c  DROP
+  006d  LDL0
+  006e  ADDI8 1
+  0070  LDL1
+  0071  ADDI8 -1
+  0073  CALLN 0    ; print_str
+  0075  LDL3
+  0076  LDL1
+  0077  ADDI8 1
+  0079  BCHKV
+  007a  DROP
+  007b  LDL0
+  007c  LDL3
+  007d  CALLN 0    ; print_str
+  007f  RET
 
 .func 4 args=2 locals=2 max_stack=4 ret=1    ; eq (export)
-  0063  LDL0
-  0064  LDL1
-  0065  PUSH_ROM 5    ; "ON"
-  0068  PUSH_I8 2
-  006a  CALL 6    ; __str_eq
-  006d  JNZ_S 0071
-  006f  JMP_S 0073
-  0071  PUSH_1
-  0072  RET1
-  0073  LDL0
-  0074  LDL1
-  0075  PUSH_ROM 24    ; "OFF"
-  0078  PUSH_I8 3
-  007a  CALL 6    ; __str_eq
-  007d  EQZ
-  007e  RET1
+  0080  LDL0
+  0081  LDL1
+  0082  PUSH_ROM 5    ; "ON"
+  0085  PUSH_I8 2
+  0087  CALL 6    ; __str_eq
+  008a  JNZ_S 008e
+  008c  JMP_S 0090
+  008e  PUSH_1
+  008f  RET1
+  0090  LDL0
+  0091  LDL1
+  0092  PUSH_ROM 24    ; "OFF"
+  0095  PUSH_I8 3
+  0097  CALL 6    ; __str_eq
+  009a  EQZ
+  009b  RET1
 
 .func 5 args=0 locals=0 max_stack=2 ret=0    ; drop2 (export)
-  007f  PUSH_0
-  0080  CALL 1    ; name
-  0083  DROP
-  0084  DROP
-  0085  RET
+  009c  PUSH_0
+  009d  CALL 1    ; name
+  00a0  DROP
+  00a1  DROP
+  00a2  RET
 
 .func 6 args=4 locals=5 max_stack=3 ret=1    ; __str_eq
-  0086  LDL1
-  0087  LDL3
-  0088  BR_NE 00a7
-  008a  PUSH_0
-  008b  STL 4
-  008d  JMP_S 00a0
-  008f  LDL0
-  0090  LDL 4
-  0092  ADD
-  0093  LD8_U 0
-  0095  LDL2
-  0096  LDL 4
-  0098  ADD
-  0099  LD8_U 0
-  009b  BR_NE 00a7
-  009d  INCL 4, 1
-  00a0  LDL 4
-  00a2  LDL1
-  00a3  BR_LT_U 008f
-  00a5  PUSH_1
-  00a6  RET1
+  00a3  LDL1
+  00a4  LDL3
+  00a5  BR_NE 00c4
   00a7  PUSH_0
-  00a8  RET1
+  00a8  STL 4
+  00aa  JMP_S 00bd
+  00ac  LDL0
+  00ad  LDL 4
+  00af  ADD
+  00b0  LD8_U 0
+  00b2  LDL2
+  00b3  LDL 4
+  00b5  ADD
+  00b6  LD8_U 0
+  00b8  BR_NE 00c4
+  00ba  INCL 4, 1
+  00bd  LDL 4
+  00bf  LDL1
+  00c0  BR_LT_U 00ac
+  00c2  PUSH_1
+  00c3  RET1
+  00c4  PUSH_0
+  00c5  RET1
