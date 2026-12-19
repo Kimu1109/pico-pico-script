@@ -56,7 +56,7 @@ config PPS_MAX_FRAMES
 	default 32
 
 config PPS_RAM_SIZE
-	int "Globals + arena (bytes)"
+	int "Globals + arena + frame region for local arrays (bytes, may exceed 64KB)"
 	default 8192
 
 config PPS_MAX_SLOTS

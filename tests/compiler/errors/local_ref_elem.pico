@@ -1,0 +1,7 @@
+// ローカルの配列の要素（スライス）に、ローカルの範囲は入れられない
+// error: 6:16: cannot store a reference to a local array or struct in a global variable, field or element (it would outlive the function)
+fn f() {
+    var buf: [u8; 4]
+    var names: [str; 2]
+    names[0] = buf[1..]
+}

@@ -1,0 +1,7 @@
+// 引数の参照の範囲も引数の由来。構造体のフィールドに入れられない
+// error: 6:21: cannot store a reference or slice parameter in a global variable, field or element (it may point to a local variable of the caller)
+struct Item { name: str }
+var items: [Item; 2]
+fn set(s: str) {
+    items[0].name = s[1..]
+}

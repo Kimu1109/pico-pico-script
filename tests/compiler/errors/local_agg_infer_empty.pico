@@ -1,0 +1,5 @@
+// 型を書かないローカルの配列リテラルは、最初の要素から型を決める（空は書けない）
+// error: 4:13: an array literal needs at least one element
+fn f() {
+    var a = []
+}

@@ -845,6 +845,11 @@ P12 は完了条件を満たしました（2026-12-18）。VM の Flash は §1 
 `print` で入る関数は `write_u32` 67 B・`write_i32` 23 B、文字列の比較の `__str_eq` は 35 B です。プレイグラウンドの `ppsc.wasm` は
 490,679 B から 562,224 B（+15%）に増えました。テストは上の各段階のとおりで、ctest は 298 件、NuttX の sim の `pps selftest` は 29 件すべて通ります。実機（RP2350）ではまだ確かめていません。
 
+P13 は完了条件を満たしました（2026-12-19）。VM の Flash は §1 の条件で 4,955 B（P12 から +250 B、リンク後 +236 B）、`pps_vm` は 112 B（+4 B）で、
+どちらも §1 の目標の内です（内訳は `bench/README.md`）。ctest は 316 件（ASan＋UBSan でも）、プレイグラウンドのテストもすべて通ります。
+ファジングのコーパスは version 3 で作り直しました（`tests/fuzz/README.md`）。posix の `pps_run` は 64KB を超える e2e のために RAM の上限を
+1MB にしたので、bss が 1MB に増えています（PC だけの話でマイコンのポートは変わりません）。NuttX の sim と実機（RP2350）ではまだ確かめていません。
+
 テスト用のネイティブ関数として、posix ポートは標準の2つ（`write_str(s: str)`、`millis() -> u32`。§4.8）と f32 の `write_f32(v: f32)`（`%g`）、VM テスト（`tests/vm/*.ppsa`）用の `print_i32(v: i32)`・`print_u32(v: u32)`・`print_str(s: str)`（1 行ずつ出す。P12 で標準から外し、posix のテスト用にだけ残した）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
 
 ## 9. 未決事項

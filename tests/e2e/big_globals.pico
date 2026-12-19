@@ -1,0 +1,42 @@
+// P13（DESIGN.md §4.9）：64KB を超えるグローバルと ROM の表。64KB より先の番地は PUSH_I32、
+// u16 に入らない要素数・コピーは BCHKV・何回かの MCOPY。RAM 領域を 400KB にして実行する
+// args: --ram 400000 --get tail
+// with: ../../std/std.pico
+// expect: 7 7 9
+// expect: 123456 5
+// expect: 80000 7
+// expect: far away
+// expect: 199999 3
+// expect: 1 2
+// expect: tail: 2a 00 00 00
+
+const TBL: [u16; 40000] = [7; 40000]        // ROM の 80000 バイト
+var big: [u32; 50000]                       // 200000 バイト
+var copy: [u16; 40000]                      // 80000 バイト：TBL を丸ごとコピー（MCOPY を 2 回）
+var after: [u8; 16]                         // 64KB より先
+export var tail: [u32; 1]
+
+fn last(s: &[u32]) -> u32 { return s[s.len - 1] }
+
+export fn main() {
+    copy = TBL
+    copy[39999] = 9
+    println(TBL[0], " ", copy[20000], " ", copy[39999])
+
+    big[49999] = 123456
+    big[1] = 5
+    println(last(&big), " ", big[1])
+
+    var r: &[u16] = &TBL
+    println(r.len * 2, " ", r[39999])
+    println("far away")                      // ROM の 64KB より先の文字列
+
+    var s = &mut big[10000..]
+    s[0] = 3
+    println(s.len * 5 - 1, " ", big[10000])
+
+    after[15] = 2
+    after[0] = 1
+    println(after[0], " ", after[15])
+    tail[0] = 42
+}

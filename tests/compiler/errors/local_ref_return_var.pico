@@ -1,0 +1,11 @@
+// ローカル変数の由来は、文の順によらず、その変数に入れる値のうちいちばん強いもの
+// error: 7:28: cannot return a reference to a local array or struct (it would not outlive the function)
+fn f(n: i32) -> str {
+    var buf: [u8; 4]
+    var r: str = "none"
+    for i in 0..n {
+        if i == 2 { return r }
+        r = buf[0..i]
+    }
+    return ""
+}

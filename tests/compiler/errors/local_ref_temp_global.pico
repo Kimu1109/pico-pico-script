@@ -1,0 +1,5 @@
+// &mut のリテラルはフレーム領域の一時的な値（ローカル由来）
+// error: 5:14: cannot store a reference to a local array or struct in a global variable, field or element (it would outlive the function)
+var g: &mut [u8] = &mut gb
+var gb: [u8; 2]
+fn f() { g = &mut [1, 2] }

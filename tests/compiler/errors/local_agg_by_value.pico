@@ -1,0 +1,8 @@
+// ローカルの配列・構造体は、値として渡せない（参照で渡す）
+// error: 7:7: a value of type [i32; 2] cannot be used here (use its elements or fields)
+fn g(a: &[i32; 2]) {}
+fn h(x: i32) {}
+fn f() {
+    var a = [1, 2]
+    h(a)
+}

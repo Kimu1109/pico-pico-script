@@ -1,0 +1,52 @@
+// P13（DESIGN.md §4.9）：ローカルの配列・構造体はフレーム領域（LADDR）に置く。関数表に frame=
+struct P { x: i16, y: i16 }
+
+extern fn send(data: &[u8]) -> i32
+
+fn sum(a: &[i32]) -> i32 {
+    var s = 0
+    for i in 0..a.len { s += a[i] }
+    return s
+}
+
+fn px(p: &P) -> i16 { return p.x }
+
+// 引数で受けたスライスは返してよい（呼び出し側では引数の由来になる）
+fn tail(s: &[u8]) -> &[u8] { return s[1..] }
+
+export fn locals(n: i32) -> i32 {
+    var buf: [u8; 8]                            // 0 で始まる（関数に入るときに埋まるので、コードはない）
+    buf[n] = 1                                  // LADDR 0; LDL0; BCHK 8; IDX 1
+    var a = [1, 2, 3]                           // [i32; 3]。定数だけの初期値は ROM の像から MCOPY
+    var p = P { x: 3, y: 0 }
+    var q: P = p                                // MCOPY 4
+    q.y = 9
+    var t = sum(&a) + sum(&a[1..]) + px(&q) as i32
+    t += send(&buf) + send(tail(&buf))          // ローカルのバッファをネイティブ関数に渡す
+    t += px(&P { x: q.y, y: 1 }) as i32         // 定数でないリテラルの一時的な値（フレーム領域）
+    t += px(&P { x: 5, y: 6 }) as i32           // 定数だけなら ROM
+    return t
+}
+
+// ループの中の宣言は宣言のたびに 0 で埋め直す：32 バイトまでは ST32 を並べ、それより大きければループ
+export fn loops() -> i32 {
+    var t = 0
+    for k in 0..3 {
+        var small: [u8; 8]
+        var big: [i32; 16]
+        small[k] = 1
+        big[k] = k
+        t += small[0] as i32 + big[2]
+        var m = [k, 0]                          // 初期値はすべての要素を書く
+        t += m[0]
+    }
+    return t
+}
+
+// 再帰でも呼び出しごとに別の場所
+export fn rec(n: i32) -> i32 {
+    var b: [i32; 2]
+    b[0] = n
+    if n > 0 { rec(n - 1) }
+    return b[0]
+}

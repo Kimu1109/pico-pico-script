@@ -1,0 +1,186 @@
+; ppb version=3 flags=0x0000 globals=0 rom=16 code=320
+.native send 2 1 0xb9bf    ; #0
+.export locals -> func 4
+.export loops -> func 5
+.export rec -> func 6
+; rom 0000: 01 00 00 00 02 00 00 00 03 00 00 00 05 00 06 00  ................
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=2 locals=5 max_stack=4 ret=1    ; sum
+  0001  PUSH_0
+  0002  STL 2
+  0004  PUSH_0
+  0005  STL 3
+  0007  LDL1
+  0008  STL 4
+  000a  JMP_S 001c
+  000c  LDL2
+  000d  LDL0
+  000e  LDL3
+  000f  LDL1
+  0010  BCHKV
+  0011  IDX 4
+  0014  LD32 0
+  0016  ADD
+  0017  STL 2
+  0019  INCL 3, 1
+  001c  LDL3
+  001d  LDL 4
+  001f  BR_LT_S 000c
+  0021  LDL2
+  0022  RET1
+
+.func 2 args=1 locals=1 max_stack=1 ret=1    ; px
+  0023  LDL0
+  0024  LD16_S 0
+  0026  RET1
+
+.func 3 args=2 locals=2 max_stack=2 ret=2    ; tail
+  0027  PUSH_1
+  0028  LDL1
+  0029  ADDI8 1
+  002b  BCHKV
+  002c  DROP
+  002d  LDL0
+  002e  ADDI8 1
+  0030  LDL1
+  0031  ADDI8 -1
+  0033  RET2
+
+.func 4 args=1 locals=2 max_stack=4 ret=1 frame=32    ; locals (export)
+  0034  LADDR 0
+  0037  LDL0
+  0038  BCHK 8
+  003b  IDX 1
+  003e  PUSH_1
+  003f  ST8 0
+  0041  LADDR 8
+  0044  PUSH_ROM 0
+  0047  MCOPY 12
+  004a  LADDR 20
+  004d  PUSH_ROM 8
+  0050  MCOPY 4
+  0053  LADDR 24
+  0056  LADDR 20
+  0059  MCOPY 4
+  005c  LADDR 26
+  005f  PUSH_I8 9
+  0061  ST16 0
+  0063  LADDR 8
+  0066  PUSH_I8 3
+  0068  CALL 1    ; sum
+  006b  LADDR 12
+  006e  PUSH_I8 2
+  0070  CALL 1    ; sum
+  0073  ADD
+  0074  LADDR 24
+  0077  CALL 2    ; px
+  007a  ADD
+  007b  STL 1
+  007d  LDL1
+  007e  LADDR 0
+  0081  PUSH_I8 8
+  0083  CALLN 0    ; send
+  0085  LADDR 0
+  0088  PUSH_I8 8
+  008a  CALL 3    ; tail
+  008d  CALLN 0    ; send
+  008f  ADD
+  0090  ADD
+  0091  STL 1
+  0093  LDL1
+  0094  LADDR 28
+  0097  LADDR 26
+  009a  LD16_S 0
+  009c  ST16 0
+  009e  LADDR 30
+  00a1  PUSH_1
+  00a2  ST16 0
+  00a4  LADDR 28
+  00a7  CALL 2    ; px
+  00aa  ADD
+  00ab  STL 1
+  00ad  LDL1
+  00ae  PUSH_ROM 12
+  00b1  CALL 2    ; px
+  00b4  ADD
+  00b5  STL 1
+  00b7  LDL1
+  00b8  RET1
+
+.func 5 args=0 locals=3 max_stack=3 ret=1 frame=80    ; loops (export)
+  00b9  PUSH_0
+  00ba  STL 0
+  00bc  PUSH_0
+  00bd  STL 1
+  00bf  JMP_S 0122
+  00c1  LADDR 0
+  00c4  PUSH_0
+  00c5  ST32 0
+  00c7  LADDR 4
+  00ca  PUSH_0
+  00cb  ST32 0
+  00cd  LADDR 8
+  00d0  STL 2
+  00d2  LDL2
+  00d3  PUSH_0
+  00d4  ST32 0
+  00d6  INCL 2, 4
+  00d9  LDL2
+  00da  LADDR 8
+  00dd  ADDI8 64
+  00df  BR_LT_U 00d2
+  00e1  LADDR 0
+  00e4  LDL1
+  00e5  BCHK 8
+  00e8  IDX 1
+  00eb  PUSH_1
+  00ec  ST8 0
+  00ee  LADDR 8
+  00f1  LDL1
+  00f2  BCHK 16
+  00f5  IDX 4
+  00f8  LDL1
+  00f9  ST32 0
+  00fb  LDL0
+  00fc  LADDR 0
+  00ff  LD8_U 0
+  0101  LADDR 16
+  0104  LD32 0
+  0106  ADD
+  0107  ADD
+  0108  STL 0
+  010a  LADDR 72
+  010d  LDL1
+  010e  ST32 0
+  0110  LADDR 76
+  0113  PUSH_0
+  0114  ST32 0
+  0116  LDL0
+  0117  LADDR 72
+  011a  LD32 0
+  011c  ADD
+  011d  STL 0
+  011f  INCL 1, 1
+  0122  LDL1
+  0123  PUSH_I8 3
+  0125  BR_LT_S 00c1
+  0127  LDL0
+  0128  RET1
+
+.func 6 args=1 locals=1 max_stack=2 ret=1 frame=8    ; rec (export)
+  0129  LADDR 0
+  012c  LDL0
+  012d  ST32 0
+  012f  LDL0
+  0130  PUSH_0
+  0131  BR_LE_S 013a
+  0133  LDL0
+  0134  ADDI8 -1
+  0136  CALL 6    ; rec
+  0139  DROP
+  013a  LADDR 0
+  013d  LD32 0
+  013f  RET1

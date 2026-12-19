@@ -1,0 +1,7 @@
+// ローカルの配列を指す参照はグローバルに入れられない（DESIGN.md §4.9）
+// error: 6:9: cannot store a reference to a local array or struct in a global variable, field or element (it would outlive the function)
+var g: &[u8] = ""
+fn f() {
+    var buf: [u8; 4]
+    g = &buf
+}

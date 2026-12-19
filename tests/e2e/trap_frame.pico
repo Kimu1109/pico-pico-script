@@ -1,0 +1,13 @@
+// ローカルの配列はフレーム領域（RAM 領域の末尾から）に置くので、深い再帰で足りなくなると CALL の時点で PPS_E_STACK
+// （DESIGN.md §4.9、spec/bytecode.md §2）
+// trap: STACK
+
+fn down(n: i32) -> i32 {
+    var buf: [u8; 2000]
+    buf[0] = n as u8
+    return down(n + 1) + buf[0] as i32
+}
+
+export fn main() {
+    down(0)
+}

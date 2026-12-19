@@ -1,0 +1,7 @@
+// 呼び出しの結果は、参照・スライスの引数のうちいちばん強い由来（ローカルを渡せばローカル由来）
+// error: 6:12: cannot return a reference to a local array or struct (it would not outlive the function)
+fn tail(s: &[u8]) -> &[u8] { return s[1..] }
+fn f() -> &[u8] {
+    var buf: [u8; 4]
+    return tail(&buf)
+}

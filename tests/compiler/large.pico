@@ -1,0 +1,17 @@
+// P13（DESIGN.md §4.9）：64KB を超えるグローバル。64KB より先の番地は PUSH_I32、u16 に入らない要素数・要素の大きさ・
+// コピーは PUSH_I32＋BCHKV、PUSH_I32＋MUL＋ADD、何回かの MCOPY
+struct Blk { d: [u8; 70000] }
+
+var small: [u8; 16]
+var big: [u8; 100000]                           // 要素数が u16 に入らない：BCHKV
+var after: [i32; 4]                             // 64KB より先：PUSH_I32
+var blks: [Blk; 2]                              // 要素の大きさが u16 に入らない：MUL・ADD
+export var whole: [u8; 70000]                   // export var も 64KB を超えてよい
+
+export fn f(i: i32) -> i32 {
+    big[i] = 1
+    after[1] = 2                                // 番地は定数：PUSH_I32
+    blks[i].d[3] = 4
+    blks[0] = blks[1]                           // 70000 バイト：MCOPY 65532 と MCOPY 4468
+    return big[99999] as i32 + after[i] + small[i] as i32
+}

@@ -21,7 +21,7 @@
 /* ---- 3. バッファ（すべて静的。VM は中で確保しない） ---- */
 #define STACK_CELLS 256u     /* 値スタック（4 バイト × セル） */
 #define MAX_FRAMES  32u      /* 呼び出しの深さ（8 バイト × フレーム） */
-#define RAM_SIZE    8192u    /* グローバル変数（＋アリーナ） */
+#define RAM_SIZE    8192u    /* グローバル変数＋ローカルの配列・構造体（フレーム領域）。4 の倍数 */
 #define MAX_SLOTS   16u      /* モジュールが使うネイティブ関数の数の上限（4 バイト × スロット） */
 #define VERIFY_BUF  2048u    /* 検証の作業領域（いちばん長い関数のコードのバイト数以上） */
 #define MODULE_MAX  16384u

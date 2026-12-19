@@ -224,19 +224,19 @@ export fn main() {
         ],
         src: `// 円周率を 400 桁：マチンの公式 π = 16·atan(1/5) − 4·atan(1/239)
 // atan(1/x) = 1/x − 1/(3x³) + 1/(5x⁵) − …（項が 0 になるまで足す）
-var pi: [u32; N]
-var term: [u32; N]
-var tmp: [u32; N]
+// 作業用の配列はローカルに置けます（関数の呼び出しの間だけ RAM を使う）
 
 // pi += coef · atan(1/x)（minus なら引く）
-fn add_atan(x: u32, coef: u32, minus: bool) {
+fn add_atan(pi: &mut [u32], x: u32, coef: u32, minus: bool) {
+    var term: [u32; N]
+    var tmp: [u32; N]
     set_int(&mut term, coef)
     div_small(&mut term, x)            // coef / x
     var k: u32 = 0
     var neg = minus
     while !is_zero(&term) {
         div_to(&mut tmp, &term, 2 * k + 1)
-        if neg { sub(&mut pi, &tmp) } else { add(&mut pi, &tmp) }
+        if neg { sub(pi, &tmp) } else { add(pi, &tmp) }
         div_small(&mut term, x * x)
         k += 1
         neg = !neg
@@ -245,9 +245,9 @@ fn add_atan(x: u32, coef: u32, minus: bool) {
 
 export fn main() {
     var t0 = millis()
-    set_int(&mut pi, 0)
-    add_atan(5, 16, false)
-    add_atan(239, 4, true)
+    var pi: [u32; N]                   // ローカルの配列は 0 で始まる
+    add_atan(&mut pi, 5, 16, false)
+    add_atan(&mut pi, 239, 4, true)
     print_number(&pi, 400)
     println(f"({millis() - t0} ms)")
 }
@@ -359,12 +359,10 @@ fn print_number(a: &[u32], digits: i32) {
             '6737113200 7093287091 2744374704 7230696977 2093101416',
         ],
         src: `// ネイピア数 e を 400 桁：e = 1/0! + 1/1! + 1/2! + …（項が 0 になるまで足す）
-var e: [u32; N]
-var term: [u32; N]
-
 export fn main() {
     var t0 = millis()
-    set_int(&mut e, 0)
+    var e: [u32; N]                    // ローカルの配列は 0 で始まる
+    var term: [u32; N]
     set_int(&mut term, 1)              // 1/0!
     var k: u32 = 1
     while !is_zero(&term) {

@@ -43,7 +43,7 @@ arm-none-eabi-gcc -std=c99 -Os -Ivm/include -DPPS_ENABLE_F32 -c vm/src/interp.c 
 | --- | --- | --- |
 | `stack` / `stack_cells` | 4 B | 呼び出しの連なりで、各関数の「ローカルの数＋作業の深さ（max_stack）」の和。足りなければ `PPS_E_STACK` |
 | `frames` / `max_frames` | 8 B（`PPS_FRAME_SIZE`） | 呼び出しの深さ（ホストから呼んだ関数を 1 と数える）。足りなければ `PPS_E_STACK` |
-| `ram` / `ram_size` | 1 B | モジュールのグローバル変数の大きさ（`globals_size`）以上。足りなければロードで `PPS_E_BADMOD`。**4 バイト境界**に置く |
+| `ram` / `ram_size` | 1 B | モジュールのグローバル変数の大きさ（`globals_size`）＋ローカルの配列・構造体（フレーム領域、末尾から使う）。グローバルより小さければロードで `PPS_E_BADMOD`、フレーム領域が足りなければ呼び出しで `PPS_E_STACK`。64KB を超えてよい。**4 バイト境界**に置き、大きさも 4 の倍数にする（ローカルの配列の要素が整列する） |
 | `native_slots` / `max_slots` | 4 B | モジュールが使うネイティブ関数の数以上（最大 256）。足りなければロードで `PPS_E_BADMOD` |
 | `verify_buf` / `verify_buf_size` | 1 B | いちばん長い関数のコードのバイト数以上（ロード時だけ使う。`PPS_TRUSTED_BYTECODE` なら NULL でよい） |
 
@@ -122,7 +122,7 @@ for (;;) {                                   /* 例：周期的に呼ぶ */
 ### `export var`：ホストからスクリプトの変数を読み書きする
 
 ```c
-uint16_t size;
+uint32_t size;                                            /* P13 で u16 から u32 に（64KB を超える export var） */
 int32_t off = pps_find_global(&g_vm, "speed", &size);    /* export var speed: i32 */
 uint8_t *p = (off >= 0) ? pps_global_ptr(&g_vm, off, 4) : NULL;
 if (p != NULL) {

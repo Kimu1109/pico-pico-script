@@ -1,0 +1,6 @@
+// 引数のスライスはローカルを指しているかもしれないので、グローバルに入れられない（P13 で互換を壊した。DESIGN.md §4.9）
+// error: 5:9: cannot store a reference or slice parameter in a global variable, field or element (it may point to a local variable of the caller)
+var g: str
+fn keep(s: str) {
+    g = s
+}

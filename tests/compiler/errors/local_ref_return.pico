@@ -1,0 +1,6 @@
+// ローカルの配列を指す参照は返せない
+// error: 5:12: cannot return a reference to a local array or struct (it would not outlive the function)
+fn f() -> &[u8; 4] {
+    var buf: [u8; 4]
+    return &buf
+}

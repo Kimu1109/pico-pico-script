@@ -1,0 +1,7 @@
+// 構造体リテラルのフィールドに、ローカルの範囲は書けない（ローカルの構造体の中でも）
+// error: 6:27: cannot store a reference to a local array or struct in a global variable, field or element (it would outlive the function)
+struct Item { name: str }
+fn f() {
+    var buf: [u8; 4]
+    var it = Item { name: buf[0..2] }
+}

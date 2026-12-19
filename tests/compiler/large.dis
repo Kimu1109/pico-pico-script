@@ -1,0 +1,55 @@
+; ppb version=3 flags=0x0000 globals=310032 rom=0 code=118
+.export f -> func 1
+.gexport whole 240032 70000
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=1 locals=3 max_stack=3 ret=1    ; f (export)
+  0001  GADDR 16
+  0004  LDL0
+  0005  PUSH_I32 100000
+  000a  BCHKV
+  000b  IDX 1
+  000e  PUSH_1
+  000f  ST8 0
+  0011  PUSH_I32 100020
+  0016  PUSH_I8 2
+  0018  ST32 0
+  001a  PUSH_I32 100032
+  001f  LDL0
+  0020  BCHK 2
+  0023  PUSH_I32 70000
+  0028  MUL
+  0029  ADD
+  002a  PUSH_I8 4
+  002c  ST8 3
+  002e  PUSH_I32 100032
+  0033  PUSH_I32 170032
+  0038  STL 1
+  003a  STL 2
+  003c  LDL2
+  003d  LDL1
+  003e  MCOPY 65532
+  0041  LDL2
+  0042  PUSH_I32 65532
+  0047  ADD
+  0048  LDL1
+  0049  PUSH_I32 65532
+  004e  ADD
+  004f  MCOPY 4468
+  0052  PUSH_I32 100015
+  0057  LD8_U 0
+  0059  PUSH_I32 100016
+  005e  LDL0
+  005f  BCHK 4
+  0062  IDX 4
+  0065  LD32 0
+  0067  ADD
+  0068  GADDR 0
+  006b  LDL0
+  006c  BCHK 16
+  006f  IDX 1
+  0072  LD8_U 0
+  0074  ADD
+  0075  RET1

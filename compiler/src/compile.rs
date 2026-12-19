@@ -673,7 +673,7 @@ impl<'a> Compiler<'a> {
             };
             let t = want.unwrap_or(t);
             if matches!(t, Ty::Ref(..) | Ty::Slice(..)) {
-                self.check_static(&te, e.pos)?;
+                self.check_static(&te, expr_start(e))?;
             }
             self.globals[i].ty = Some(t.clone());
             let zero = |x: &TE| matches!(x, TE::Const(0));
@@ -1447,7 +1447,7 @@ impl<'a> Compiler<'a> {
                 let (te, t) = self.check(e, Some(ty))?;
                 let te = self.conv(ty, te, &t, e.pos)?;
                 if !self.const_ctx {
-                    self.check_static(&te, e.pos)?;
+                    self.check_static(&te, expr_start(e))?;
                 }
                 match te {
                     TE::Pair(r, n) => {
@@ -3405,7 +3405,7 @@ impl<'a> Compiler<'a> {
                         // ローカルを指す参照・スライスは返せない（DESIGN.md §4.9）
                         if matches!(t, Ty::Ref(..) | Ty::Slice(..)) && self.te_origin(&te) == Origin::Local {
                             return err(
-                                e.pos,
+                                expr_start(e),
                                 "cannot return a reference to a local array or struct (it would not outlive the function)",
                             );
                         }
@@ -3894,7 +3894,7 @@ impl<'a> Compiler<'a> {
                         self.note_origin(p, o);
                     }
                 }
-                LV::Global(..) | LV::Mem(..) => self.check_static(&rhs, value.pos)?,
+                LV::Global(..) | LV::Mem(..) => self.check_static(&rhs, expr_start(value))?,
             }
         }
         match lv {
