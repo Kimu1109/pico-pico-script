@@ -1,0 +1,6 @@
+// format の最初の引数は &mut [u8] のバッファ（DESIGN.md §4.10）
+// error: 5:20: the first argument of 'format' must be a buffer of type &mut [u8], found &[u8; 4]
+var b: [u8; 4]
+fn f() {
+    var s = format(&b, 1)
+}

@@ -92,8 +92,10 @@ pub enum ExprKind {
     Float(f32),
     Bool(bool),
     Str(Vec<u8>),
-    /// f"..."（print・println の引数だけ。DESIGN.md §4.8）
+    /// f"..."（print・println・format の引数だけ。DESIGN.md §4.8・§4.10）
     FStr(Vec<FPartE>),
+    /// if 条件 { 式 } else { 式 }（if 式。DESIGN.md §4.10）
+    If(Box<Expr>, Box<Expr>, Box<Expr>),
     Ident(String),
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
@@ -122,7 +124,25 @@ pub enum ExprKind {
 #[derive(Clone, Debug)]
 pub enum FPartE {
     Lit(Vec<u8>),
-    Expr(Expr),
+    /// `{式}`・`{式:書式}`
+    Expr(Expr, Option<FmtSpec>),
+}
+
+/// f"..." の `{式:書式}` の書式（DESIGN.md §4.10）。`[0][幅][.桁数][x|X|b]`
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct FmtSpec {
+    /// 幅（右寄せ。足りない分を空白か 0 で埋める）
+    pub width: u8,
+    /// 0 で埋める（整数だけ）
+    pub zero: bool,
+    /// 基数（10・16・2）
+    pub radix: u8,
+    /// 16 進を大文字で書く
+    pub upper: bool,
+    /// f32 の小数の桁数（0〜9）
+    pub prec: Option<u8>,
+    /// 書式の位置（`:` の次の文字）
+    pub pos: Pos,
 }
 
 #[derive(Clone, Debug)]
@@ -150,8 +170,12 @@ pub enum StmtKind {
     Loop(Block),
     /// match SUBJECT { arms }（else の腕は最後に 1 つまで）
     Match { subject: Expr, arms: Vec<Arm>, els: Option<Block> },
-    Break,
-    Continue,
+    /// break・break LABEL
+    Break(Option<(String, Pos)>),
+    /// continue・continue LABEL
+    Continue(Option<(String, Pos)>),
+    /// LABEL: while・for・loop（ラベル付きのループ。DESIGN.md §4.10）
+    Labeled(String, Pos, Box<Stmt>),
     Return(Option<Expr>),
     Block(Block),
 }

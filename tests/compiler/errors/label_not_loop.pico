@@ -1,0 +1,5 @@
+// ラベルを付けられるのは while・for・loop だけ
+// error: 4:8: expected 'while', 'for' or 'loop' after a label, found 'if'
+fn f(c: bool) {
+    a: if c { }
+}

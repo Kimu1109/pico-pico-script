@@ -1,0 +1,8 @@
+// 外側のループと同じラベルは付けられない
+// error: 5:9: the label 'a' is already used by an enclosing loop
+fn f() {
+    a: loop {
+        a: while true { break a }
+        break
+    }
+}

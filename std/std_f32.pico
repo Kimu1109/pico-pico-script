@@ -1,3 +1,6 @@
-// f32 のポートが任意で用意する標準のネイティブ関数（DESIGN.md §4.8）。print・println で f32 を書くときに要る。
+// f32 のポートが任意で用意する標準のネイティブ関数（DESIGN.md §4.8・§4.10）。print・println・format で f32 を桁数の指定なしで書くときに要る。
 // ppsc main.pico std/std.pico std/std_f32.pico -o prog.ppb
 extern fn write_f32(v: f32)      // 改行しない。書式はポートが決める
+// format の {x}（桁数の指定なし）が使う。buf の位置 p から write_f32 と同じ書式で書き、書いた後の位置を返す
+// （入りきらない分は捨てる）。桁数を指定した {x:.2} は std.pico の pps_fmt_f32 を使うので、これは要らない
+extern fn fmt_f32(buf: &mut [u8], p: i32, v: f32) -> i32

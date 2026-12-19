@@ -1,0 +1,5 @@
+// 幅は 255 まで
+// error: 4:18: format width must be 0..255, found 300
+fn f(n: i32) {
+    println(f"{n:300}")
+}

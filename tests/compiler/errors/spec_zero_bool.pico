@@ -1,0 +1,5 @@
+// 0 で埋める書式は整数だけ
+// error: 4:18: format spec '05' cannot be used with a value of type bool
+fn f(b: bool) {
+    println(f"{b:05}")
+}

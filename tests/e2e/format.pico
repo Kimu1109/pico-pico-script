@@ -1,0 +1,72 @@
+// format と書式の指定（DESIGN.md §4.10）：幅・0 埋め・16 進・2 進、入りきらない分の切り捨て、
+// グローバル・ローカル・引数のバッファ、format の入れ子、print の書式（定数と実行時の値）
+// with: ../../std/std.pico
+// expect: T=25 C (6)
+// expect: [beef] [BEEF] [0000beef] [  -42] [-0042] [11001] [   ab] [ true]
+// expect: [ff] [7f] [ffff] [fffffff9] [-7] [    -7] [-00007] [4294967295]
+// expect: beef    -42|  true|x
+// expect: 0123 4
+// expect: [-1 3
+// expect: [] 0
+// expect: id=007 name=  led hex=0x00ff
+// expect: (12|3)
+// expect: line 12345678
+// expect: 8 3 0
+// expect: [  1] [ 10] [100] [1000]
+
+const AB = "ab"
+const LED = "led"
+var gbuf: [u8; 4]
+var g: i32 = 12345678
+
+fn label(out: &mut [u8], n: i32) -> str {
+    return format(out, "line ", n)
+}
+
+fn pad3(n: i32) -> i32 {
+    var tmp: [u8; 8]
+    var s = format(&mut tmp, f"{n:3}")
+    return s.len
+}
+
+export fn main() {
+    var buf: [u8; 64]
+    var t = 25
+    var s = format(&mut buf, "T=", t, " C")
+    println(s, " (", s.len, ")")
+
+    var x: u32 = 0xBEEF
+    var y: i32 = -42
+    var b = true
+    println(f"[{x:x}] [{x:X}] [{x:08x}] [{y:5}] [{y:05}] [{t:b}] [{AB:5}] [{b:5}]")
+    var k: i8 = -1
+    var m: i8 = 127
+    var h: i16 = -1
+    var neg = -7
+    var big: u32 = 4294967295
+    println(f"[{k:x}] [{m:x}] [{h:x}] [{neg:x}] [{neg}] [{neg:6}] [{neg:06}] [{big}]")
+
+    println(format(&mut buf, f"{x:04x} {y:6}|{b:6}|", "x"))
+
+    // 入りきらない分は捨てる
+    var s4 = format(&mut gbuf, "0123456789", t)
+    println(s4, " ", s4.len)
+    var s5 = format(&mut gbuf[1..], "[", -12345, "]")
+    println(s5, " ", s5.len)
+    var s0 = format(&mut gbuf[0..0], "abc")
+    println("[", s0, "] ", s0.len)
+
+    var id: u8 = 7
+    var v: u16 = 255
+    println(format(&mut buf, f"id={id:03} name={LED:5} hex=0x{v:04x}"))
+
+    // 入れ子：内側の結果を外側の値にする
+    var inner: [u8; 8]
+    println(format(&mut buf, "(", format(&mut inner, 12, "|", 3), ")"))
+
+    println(label(&mut buf, g))
+    println(pad3(5) + pad3(1234) + 1, " ", pad3(0) , " ", format(&mut buf).len)
+
+    // print の書式（定数は畳み込む）
+    println(f"[{1:3}] [{10:3}] [{100:3}] [{1000:3}]")
+}

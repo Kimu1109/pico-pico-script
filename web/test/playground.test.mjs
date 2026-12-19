@@ -62,7 +62,7 @@ for (const name of fs.readdirSync(e2eDir).filter((f) => f.endsWith('.pico')).sor
     const src = fs.readFileSync(path.join(e2eDir, name), 'utf8');
     const reqs = directives(src, 'requires').filter((r) => r !== 'f32'); // ページの VM は f32 あり
     if (reqs.length || ['args', 'load'].some((k) => directives(src, k).length)) continue;
-    // // with: の std/std.pico はページの std.pico と board.pico に置き換える（std_f32.pico の write_f32 はボードにある）
+    // // with: の std/std.pico はページの std.pico と board.pico に置き換える（std_f32.pico の write_f32・fmt_f32 はボードにある）
     const files = [{ name, src }];
     let usesStd = false;
     for (const w of directives(src, 'with')) {

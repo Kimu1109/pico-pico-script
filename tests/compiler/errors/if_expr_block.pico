@@ -1,0 +1,7 @@
+// if 式の枝は式 1 つだけ（文の並びは書けない）
+// error: 5:9: expected '}' (an 'if' expression branch holds a single expression), found number
+fn f(c: bool) -> i32 {
+    var x = if c { 1
+        2 } else { 3 }
+    return x
+}

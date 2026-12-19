@@ -1,0 +1,33 @@
+// requires: f32
+// f32 の書式（DESIGN.md §4.10）：小数の桁数（std.pico の pps_fmt_f32、四捨五入）と幅、NaN・無限大、
+// 桁数のない format（ポートの fmt_f32、posix では %g）
+// with: ../../std/std.pico
+// with: ../../std/std_f32.pico
+// expect: 3.14 3.142 3 -2.0 0.50 100.000
+// expect: [    3.14] [-1.5] [nan] [inf] [-inf] [ -inf]
+// expect: 2147483520.0 0.000000001
+// expect: v=2.5 w=0.333333 r=1e+10|
+// expect: t=-0.13 C
+// expect: [1.2]
+
+export fn main() {
+    var pi: f32 = 3.14159
+    var n: f32 = -1.96
+    var half: f32 = 0.5
+    var hundred: f32 = 99.99999
+    println(f"{pi:.2} {pi:.3} {pi:.0} {n:.1} {half:.2} {hundred:.3}")
+    var zero: f32 = 0.0
+    var inf = 1.0 / zero
+    var m15: f32 = -1.5
+    println(f"[{pi:8.2}] [{m15:.1}] [{zero / zero:.2}] [{inf:.1}] [{-inf:.1}] [{-inf:5.1}]")
+    var big: f32 = 2147483520.0
+    var tiny: f32 = 0.000000001
+    println(f"{big:.1} {tiny:.9}")
+
+    var buf: [u8; 64]
+    println(format(&mut buf, f"v={2.5} w={1.0 / 3.0} r={1.0e10}|"))
+    var t: f32 = -0.125
+    println(format(&mut buf, f"t={t:.2} C"))
+    var small: [u8; 3]
+    println("[", format(&mut small, 1.25, "x"), "]")
+}

@@ -1,0 +1,6 @@
+// 値を返さない関数の呼び出しは if 式の枝にできない
+// error: 5:20: function 'g' does not return a value
+fn g() {}
+fn f(c: bool) {
+    var x = if c { g() } else { g() }
+}

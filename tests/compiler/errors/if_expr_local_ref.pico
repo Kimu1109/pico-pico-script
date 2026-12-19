@@ -1,0 +1,7 @@
+// if 式の結果もローカル由来を追う（DESIGN.md §4.9）
+// error: 6:12: cannot return a reference to a local array or struct (it would not outlive the function)
+var g: [u8; 4]
+fn f(c: bool) -> &[u8] {
+    var a: [u8; 4]
+    return if c { g[0..2] } else { a[0..2] }
+}

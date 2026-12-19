@@ -10,6 +10,7 @@
 PPS_WEB_IMPORT("write_str") void write_str(const char *s, uint32_t len);
 PPS_WEB_IMPORT("millis") uint32_t millis(void);
 PPS_WEB_IMPORT("write_f32") void web_write_f32(float v);
+PPS_WEB_IMPORT("fmt_f32") int32_t web_fmt_f32(uint8_t *buf, uint32_t len, int32_t p, float v);
 PPS_WEB_IMPORT("led_set") void web_led_set(uint8_t n, bool on);
 PPS_WEB_IMPORT("button_read") bool web_button_read(uint8_t n);
 PPS_WEB_IMPORT("delay_ms") void web_delay_ms(uint32_t ms);

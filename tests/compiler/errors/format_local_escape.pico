@@ -1,0 +1,7 @@
+// ローカルのバッファに書いた format の結果は返せない（DESIGN.md §4.9）
+// with: ../../../std/std.pico
+// error: 6:12: cannot return a reference to a local array or struct (it would not outlive the function)
+fn f(x: i32) -> str {
+    var buf: [u8; 16]
+    return format(&mut buf, x)
+}

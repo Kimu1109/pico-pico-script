@@ -1,5 +1,5 @@
 /*
- * natives.c — 標準のネイティブ関数 write_str / millis（DESIGN.md §4.8、std/std.pico）、f32 の write_f32
+ * natives.c — 標準のネイティブ関数 write_str / millis（DESIGN.md §4.8、std/std.pico）、f32 の write_f32・fmt_f32
  *              （std/std_f32.pico）と、テスト用の print_i32 / print_u32 / print_str（VM テストの tests/vm の .ppsa が
  *              使う。1 行ずつ出す）・check / test_add（戻り値のあるネイティブ呼び出しのテスト用）
  *
@@ -80,6 +80,40 @@ static pps_status n_write_f32(pps_vm *vm, const uint32_t *args, uint32_t *ret)
     }
     return PPS_OK;
 }
+
+/* fmt_f32(buf: &mut [u8], p: i32, v: f32) -> i32（std/std_f32.pico、DESIGN.md §4.10）：write_f32 と同じ書式で
+ * buf の位置 p から書き、書いた後の位置を返す。入りきらない分は捨てる */
+static pps_status n_fmt_f32(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    uint32_t len = args[1], p = args[2], n, k;
+    uint8_t *buf;
+    char tmp[32];
+    float f;
+    int w;
+    memcpy(&f, &args[3], sizeof f);
+    if (p >= len) { /* 負の位置（大きな u32）も含めて、何も書かない */
+        *ret = p;
+        return PPS_OK;
+    }
+    buf = pps_mem_rw(vm, args[0], len);
+    if (buf == NULL) {
+        return PPS_E_MEM;
+    }
+    if (f != f) {
+        w = snprintf(tmp, sizeof tmp, "nan");
+    } else {
+        w = snprintf(tmp, sizeof tmp, "%g", (double)f);
+    }
+    n = w < 0 ? 0u : (uint32_t)w;
+    if (n > len - p) {
+        n = len - p;
+    }
+    for (k = 0; k < n; k++) {
+        buf[p + k] = (uint8_t)tmp[k];
+    }
+    *ret = p + n;
+    return PPS_OK;
+}
 #endif
 
 /* 単調時計のミリ秒（u32 でラップする） */
@@ -125,12 +159,13 @@ static pps_status n_test_add(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 static const struct {
     const char *name;
     uint8_t n_args, n_ret, n_types; /* n_types：types の個数（str は 2 セルで型コードは 1 つ） */
-    uint8_t types[3];
+    uint8_t types[4];
     pps_native_fn fn;
 } base[] = {
     { "write_str", 2, 0, 2, { PPS_T_VOID, PPS_T_SLICE + PPS_T_U8 }, n_write_str },
 #ifdef PPS_ENABLE_F32
     { "write_f32", 1, 0, 2, { PPS_T_VOID, PPS_T_F32 },           n_write_f32 },
+    { "fmt_f32",   4, 1, 4, { PPS_T_I32, PPS_T_SLICE_MUT + PPS_T_U8, PPS_T_I32, PPS_T_F32 }, n_fmt_f32 },
 #endif
     { "print_i32", 1, 0, 2, { PPS_T_VOID, PPS_T_I32 },           n_print_i32 },
     { "print_u32", 1, 0, 2, { PPS_T_VOID, PPS_T_U32 },           n_print_u32 },

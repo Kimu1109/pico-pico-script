@@ -24,10 +24,9 @@ type        = IDENT                                            (* bool i8 u8 i16
 block       = { NL } '{' { NL } [ stmt { NL { NL } stmt } { NL } ] '}' ;   (* 最後の文の後は NL なしで '}' でもよい *)
 stmt        = var_decl
             | if_stmt
-            | 'while' expr block
-            | 'loop' block
-            | 'break'
-            | 'continue'
+            | [ IDENT ':' ] ( 'while' expr block | 'loop' block )    (* ラベル（DESIGN.md §4.10）。for も同じ *)
+            | 'break' [ IDENT ]
+            | 'continue' [ IDENT ]
             | 'return' [ expr ]
             | block
             | expr [ assign_op expr ] ;                        (* 代入、または関数呼び出しの文 *)
@@ -50,7 +49,9 @@ cast_expr   = unary { 'as' type } ;
 unary       = ( '-' | '!' | '~' ) unary | postfix ;
 postfix     = primary { '[' expr ']' | '.' IDENT }
             | IDENT '(' [ expr { ',' expr } [ ',' ] ] ')' { '[' expr ']' | '.' IDENT } ;
-primary     = INT | FLOAT | STRING | 'true' | 'false' | IDENT | '(' expr ')' ;
+primary     = INT | FLOAT | STRING | 'true' | 'false' | IDENT | '(' expr ')' | if_expr ;
+if_expr     = 'if' expr if_branch { NL } 'else' ( if_expr | if_branch ) ;   (* DESIGN.md §4.10。文の先頭の if は if_stmt *)
+if_branch   = { NL } '{' { NL } expr { NL } '}' ;
 
 (* 字句（DESIGN.md §4.1） *)
 IDENT       = ( letter | '_' ) { letter | digit | '_' } ;      (* 予約語を除く *)
@@ -59,5 +60,6 @@ INT         = digit { digit | '_' }
             | '0b' ( '0' | '1' ) { '0' | '1' | '_' } ;         (* 先頭と末尾に _ は置けない *)
 FLOAT       = digit { digit } '.' digit { digit } [ ( 'e' | 'E' ) [ '+' | '-' ] digit { digit } ] ;
 STRING      = '"' { char | escape } '"' ;                      (* 改行を含められない *)
+(* f"..." の {式} は {式:書式} とも書ける。書式 = [ '0' ] [ 幅 ] [ '.' 桁数 ] [ 'x' | 'X' | 'b' ]（DESIGN.md §4.10） *)
 escape      = '\n' | '\t' | '\r' | '\\' | '\"' | '\0' | '\x' hexdigit hexdigit ;
 (* コメント：// 行末まで、/* ... */（入れ子なし。改行を含むものは改行1つとして扱う） *)

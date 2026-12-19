@@ -1,0 +1,5 @@
+// 桁数は 9 まで
+// error: 4:18: format precision must be 0..9, found 12
+fn f(x: f32) {
+    println(f"{x:.12}")
+}

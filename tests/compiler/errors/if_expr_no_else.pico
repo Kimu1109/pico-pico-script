@@ -1,0 +1,5 @@
+// if 式には else が要る（DESIGN.md §4.10）
+// error: 4:22: an 'if' expression needs an 'else' branch
+fn f(c: bool) -> i32 {
+    return if c { 1 }
+}

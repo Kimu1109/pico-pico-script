@@ -1,0 +1,5 @@
+// 書式は [0][幅][.桁数][x|X|b]
+// error: 4:18: invalid format spec '5d' (expected [0][width][.precision][x|X|b])
+fn f(n: i32) {
+    println(f"{n:5d}")
+}

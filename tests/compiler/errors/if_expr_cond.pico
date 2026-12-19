@@ -1,0 +1,5 @@
+// if 式の条件は bool
+// error: 4:15: condition must be bool, found i32
+fn f(n: i32) -> i32 {
+    return if n { 1 } else { 0 }
+}

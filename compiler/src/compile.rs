@@ -193,6 +193,13 @@ enum TE {
     StrEq(Box<TE>, Box<TE>, bool),
     /// 値を残さない式の並び（print・println）
     Seq(Vec<TE>),
+    /// format（DESIGN.md §4.10）：バッファ（2 セル）と、位置を返す呼び出しの並び。呼び出しの引数の
+    /// FmtBuf・FmtPos は、バッファと今の位置（一時ローカル）を読む。結果は buf[0..位置]
+    Format(Box<TE>, Vec<TE>),
+    /// format の中のバッファ（2 セル）
+    FmtBuf,
+    /// format の中の今の位置
+    FmtPos,
     /// 条件で選ぶ（条件、真のとき、偽のとき。どちらも同じセル数）
     Select(Box<TE>, Box<TE>, Box<TE>),
     /// リテラルの一時的な値（DESIGN.md §4.9）：フレーム領域の off に平らにしたリテラルを書き、その ref を積む。
@@ -200,10 +207,90 @@ enum TE {
     FrameLit(u32, Vec<LitEnt>, bool),
 }
 
-/// print の 1 つの部分：文字列の定数か、書き出す関数に渡す値
+/// print・format の 1 つの部分：文字列の定数か、書き出す値（書式は u32 にまとめたもの。DESIGN.md §4.10）
 enum PrintItem {
     Lit(Vec<u8>),
-    Val(TE),
+    /// str（bool は "true"・"false" を選ぶ値）、書式
+    Str(TE, u32, Pos),
+    /// 整数（符号付きか）、書式
+    Int(TE, bool, u32, Pos),
+    /// f32、書式（桁数があるときだけ Some）
+    F32(TE, Option<u32>, Pos),
+}
+
+/// 隣り合う文字列の定数を 1 つにまとめる（空のものは捨てる）
+fn merge_lits(items: Vec<PrintItem>) -> Vec<PrintItem> {
+    let mut out = Vec::new();
+    let mut lit: Vec<u8> = Vec::new();
+    for it in items {
+        match it {
+            PrintItem::Lit(s) => lit.extend_from_slice(&s),
+            it => {
+                if !lit.is_empty() {
+                    out.push(PrintItem::Lit(std::mem::take(&mut lit)));
+                }
+                out.push(it);
+            }
+        }
+    }
+    if !lit.is_empty() {
+        out.push(PrintItem::Lit(lit));
+    }
+    out
+}
+
+/// 幅に足りない分を左に詰める
+fn pad_left(s: &[u8], width: u8, c: u8) -> Vec<u8> {
+    let mut v = vec![c; (width as usize).saturating_sub(s.len())];
+    v.extend_from_slice(s);
+    v
+}
+
+/// 書式の文字列（エラーの表示用）
+fn spec_text(s: &FmtSpec) -> String {
+    let mut t = String::new();
+    if s.zero {
+        t.push('0');
+    }
+    if s.width > 0 {
+        t += &s.width.to_string();
+    }
+    if let Some(p) = s.prec {
+        t += &format!(".{p}");
+    }
+    match (s.radix, s.upper) {
+        (16, false) => t.push('x'),
+        (16, true) => t.push('X'),
+        (2, _) => t.push('b'),
+        _ => {}
+    }
+    t
+}
+
+/// 定数の整数を書式どおりの文字列にする（std.pico の fmt_i32・fmt_u32 と同じ結果。DESIGN.md §4.10）
+fn fmt_int_const(v: i64, t: &Ty, s: &FmtSpec) -> Vec<u8> {
+    let neg = v < 0 && t.is_signed();
+    let mag = v.unsigned_abs();
+    let digits = match (s.radix, s.upper) {
+        (16, false) => format!("{mag:x}"),
+        (16, true) => format!("{mag:X}"),
+        (2, _) => format!("{mag:b}"),
+        _ => mag.to_string(),
+    };
+    let len = digits.len() + neg as usize;
+    let pad = (s.width as usize).saturating_sub(len);
+    let mut out = Vec::new();
+    if !s.zero {
+        out.resize(pad, b' ');
+    }
+    if neg {
+        out.push(b'-');
+    }
+    if s.zero {
+        out.resize(out.len() + pad, b'0');
+    }
+    out.extend_from_slice(digits.as_bytes());
+    out
 }
 
 /// 2 回読んでも同じで、副作用のない（読むだけの）式
@@ -317,7 +404,7 @@ struct Local {
 }
 
 /// 組み込みの関数の名前（予約。DESIGN.md §4.7）
-pub const BUILTINS: &[&str] = &["min", "max", "abs", "assert", "trap", "print", "println"];
+pub const BUILTINS: &[&str] = &["min", "max", "abs", "assert", "trap", "print", "println", "format"];
 
 /// 配列の要素の番地の再利用（DESIGN.md §4.6）：`base[i]` の番地を隠れローカルに残したもの
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -345,8 +432,10 @@ struct FnCtx {
     next: u32,
     max: u32,
     ret: Option<Ty>,
-    /// (break 先, continue 先)
-    loops: Vec<(usize, usize)>,
+    /// (break 先, continue 先, ラベル)
+    loops: Vec<(usize, usize, Option<String>)>,
+    /// 次に始めるループのラベル（`LABEL: while ...`。DESIGN.md §4.10）
+    next_label: Option<String>,
     em: Emitter,
     /// 一度でも使ったローカル番号（再利用時は 0 で初期化し直す）
     dirty: [bool; 256],
@@ -410,6 +499,8 @@ pub struct Compiler<'a> {
     max_errors: usize,
     /// エラーになったトップレベルの宣言の名前（使う宣言・文のエラーは出さない）
     bad_names: HashSet<String>,
+    /// format のコードを作っている間のバッファ（ref・要素数）と位置（DESIGN.md §4.10）
+    fmt_ctx: Option<(TE, TE, TE)>,
 }
 
 fn kw_type_name(n: &str) -> bool {
@@ -454,6 +545,7 @@ fn new_compiler(decls: &[Decl], fmap: Option<Vec<Option<u16>>>) -> Compiler<'_> 
         errors: Vec::new(),
         max_errors: 1,
         bad_names: HashSet::new(),
+        fmt_ctx: None,
     }
 }
 
@@ -2088,7 +2180,26 @@ impl<'a> Compiler<'a> {
             ExprKind::Float(f) => Ok((TE::Const(f.to_bits()), Ty::F32)),
             ExprKind::Bool(b) => Ok((TE::Const(*b as u32), Ty::Bool)),
             ExprKind::Str(s) => Ok((self.str_lit(s, e.pos)?, Ty::Slice(Box::new(Ty::U8), false))),
-            ExprKind::FStr(_) => err(e.pos, "f\"...\" can only be used as an argument of print or println"),
+            ExprKind::FStr(_) => err(e.pos, "f\"...\" can only be used as an argument of print, println or format"),
+            ExprKind::If(c, a, b) => {
+                // if 式（DESIGN.md §4.10）：両方の枝が同じ型。条件が定数なら片方だけ
+                let tc = self.cond(c)?;
+                let ((ta, t1), (tb, t2)) = self.check_pair(a, b, hint)?;
+                if t1 != t2 {
+                    return err(
+                        b.pos,
+                        format!("'if' expression branches have different types: {} and {}", self.tn(&t1), self.tn(&t2)),
+                    );
+                }
+                if !t1.is_value() {
+                    return err(e.pos, format!("an 'if' expression cannot produce a value of type {}", self.tn(&t1)));
+                }
+                Ok(match tc {
+                    TE::Const(0) => (tb, t1),
+                    TE::Const(_) => (ta, t1),
+                    c => (TE::Select(Box::new(c), Box::new(ta), Box::new(tb)), t1),
+                })
+            }
             ExprKind::Paren(x) => self.check(x, hint),
             ExprKind::Ident(n) => match self.lookup_at(n, e.pos) {
                 None => err(e.pos, format!("unknown name '{n}'")),
@@ -2740,6 +2851,9 @@ impl<'a> Compiler<'a> {
         if n == "print" || n == "println" {
             return self.print(n == "println", args, pos);
         }
+        if n == "format" {
+            return self.format(args, pos);
+        }
         let want = match n {
             "min" | "max" => 2,
             _ => 1,
@@ -2803,8 +2917,8 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// print・println（DESIGN.md §4.8）：値ごとに write_str・write_i32・write_u32・write_f32 を呼ぶ並び。
-    /// 隣り合う文字列の定数（定数の整数・bool と、println の改行を含む）は 1 つにまとめる
+    /// print・println（DESIGN.md §4.8・§4.10）：値ごとに write_str・write_i32・write_u32・write_f32（書式があれば
+    /// pps_write_*）を呼ぶ並び。隣り合う文字列の定数（定数の整数・bool と、println の改行を含む）は 1 つにまとめる
     fn print(&mut self, ln: bool, args: &[Expr], pos: Pos) -> Res<(TE, Option<Ty>)> {
         if self.const_ctx {
             return err(pos, format!("'{}' is not allowed in constant expressions", if ln { "println" } else { "print" }));
@@ -2812,6 +2926,94 @@ impl<'a> Compiler<'a> {
         if !ln && args.is_empty() {
             return err(pos, "'print' takes at least 1 argument (use 'println()' for an empty line)");
         }
+        let mut items = self.fmt_items(args)?;
+        if ln {
+            items.push(PrintItem::Lit(b"\n".to_vec()));
+        }
+        let mut seq = Vec::new();
+        for it in merge_lits(items) {
+            let call = match it {
+                PrintItem::Lit(s) => {
+                    let v = self.str_lit(&s, pos)?;
+                    self.std_call("write_str", vec![v], pos)?
+                }
+                PrintItem::Str(v, 0, p) => self.std_call("write_str", vec![v], p)?,
+                PrintItem::Str(v, spec, p) => self.std_call("pps_write_str", vec![v, TE::Const(spec)], p)?,
+                PrintItem::Int(v, signed, 0, p) => {
+                    self.std_call(if signed { "write_i32" } else { "write_u32" }, vec![v], p)?
+                }
+                PrintItem::Int(v, signed, spec, p) => {
+                    self.std_call(if signed { "pps_write_i32" } else { "pps_write_u32" }, vec![v, TE::Const(spec)], p)?
+                }
+                PrintItem::F32(v, None, p) => self.std_call("write_f32", vec![v], p)?,
+                PrintItem::F32(v, Some(spec), p) => self.std_call("pps_write_f32", vec![v, TE::Const(spec)], p)?,
+            };
+            seq.push(call);
+        }
+        Ok((TE::Seq(seq), None))
+    }
+
+    /// format(buf, ...)（DESIGN.md §4.10）：値ごとに fmt_str・fmt_i32・fmt_u32・pps_fmt_f32・fmt_f32 を呼んで位置を進め、
+    /// 書いた部分 buf[0..位置] を返す。入りきらない分は捨てる
+    fn format(&mut self, args: &[Expr], pos: Pos) -> Res<(TE, Option<Ty>)> {
+        if self.const_ctx {
+            return err(pos, "'format' is not allowed in constant expressions");
+        }
+        let Some(first) = args.first() else {
+            return err(pos, "'format' needs a buffer of type &mut [u8] as its first argument");
+        };
+        let want = Ty::Slice(Box::new(Ty::U8), true);
+        let (tb, t) = self.check(first, Some(&want))?;
+        let buf = match t {
+            Ty::Slice(ref e, true) | Ty::Ref(ref e, true) if matches!(**e, Ty::U8) || matches!(**e, Ty::Arr(ref x, _) if **x == Ty::U8) => {
+                self.conv(&want, tb, &t, first.pos)?
+            }
+            _ => {
+                return err(
+                    first.pos,
+                    format!("the first argument of 'format' must be a buffer of type &mut [u8], found {}", self.tn(&t)),
+                )
+            }
+        };
+        let items = self.fmt_items(&args[1..])?;
+        let mut calls = Vec::new();
+        let head = || vec![TE::FmtBuf, TE::FmtPos];
+        for it in merge_lits(items) {
+            let call = match it {
+                PrintItem::Lit(s) => {
+                    let v = self.str_lit(&s, pos)?;
+                    let mut a = head();
+                    a.extend([v, TE::Const(0)]);
+                    self.std_call("fmt_str", a, pos)?
+                }
+                PrintItem::Str(v, spec, p) => {
+                    let mut a = head();
+                    a.extend([v, TE::Const(spec)]);
+                    self.std_call("fmt_str", a, p)?
+                }
+                PrintItem::Int(v, signed, spec, p) => {
+                    let mut a = head();
+                    a.extend([v, TE::Const(spec)]);
+                    self.std_call(if signed { "fmt_i32" } else { "fmt_u32" }, a, p)?
+                }
+                PrintItem::F32(v, None, p) => {
+                    let mut a = head();
+                    a.push(v);
+                    self.std_call("fmt_f32", a, p)?
+                }
+                PrintItem::F32(v, Some(spec), p) => {
+                    let mut a = head();
+                    a.extend([v, TE::Const(spec)]);
+                    self.std_call("pps_fmt_f32", a, p)?
+                }
+            };
+            calls.push(call);
+        }
+        Ok((TE::Format(Box::new(buf), calls), Some(Ty::Slice(Box::new(Ty::U8), false))))
+    }
+
+    /// print・format の引数を部分に分ける（f"..." は中身に展開する）
+    fn fmt_items(&mut self, args: &[Expr]) -> Res<Vec<PrintItem>> {
         let mut items = Vec::new();
         for a in args {
             match &a.kind {
@@ -2819,46 +3021,53 @@ impl<'a> Compiler<'a> {
                     for part in parts {
                         match part {
                             FPartE::Lit(s) => items.push(PrintItem::Lit(s.clone())),
-                            FPartE::Expr(e) => self.print_value(e, &mut items)?,
+                            FPartE::Expr(e, spec) => self.print_value(e, spec.as_ref(), &mut items)?,
                         }
                     }
                 }
-                _ => self.print_value(a, &mut items)?,
+                _ => self.print_value(a, None, &mut items)?,
             }
         }
-        if ln {
-            items.push(PrintItem::Lit(b"\n".to_vec()));
-        }
-        let mut seq = Vec::new();
-        let mut lit: Vec<u8> = Vec::new();
-        for it in items {
-            match it {
-                PrintItem::Lit(s) => lit.extend_from_slice(&s),
-                PrintItem::Val(te) => {
-                    if !lit.is_empty() {
-                        let v = self.str_lit(&std::mem::take(&mut lit), pos)?;
-                        seq.push(self.write_call("write_str", v, pos)?);
-                    }
-                    seq.push(te);
-                }
-            }
-        }
-        if !lit.is_empty() {
-            let v = self.str_lit(&lit, pos)?;
-            seq.push(self.write_call("write_str", v, pos)?);
-        }
-        Ok((TE::Seq(seq), None))
+        Ok(items)
     }
 
-    /// print の引数の値 1 つ
-    fn print_value(&mut self, e: &Expr, items: &mut Vec<PrintItem>) -> Res<()> {
+    /// print・format の値 1 つ。書式（DESIGN.md §4.10）は型に合うかを調べ、定数ならここで文字列にする
+    fn print_value(&mut self, e: &Expr, spec: Option<&FmtSpec>, items: &mut Vec<PrintItem>) -> Res<()> {
+        let sp = spec.copied().unwrap_or(FmtSpec { radix: 10, ..FmtSpec::default() });
+        let enc = |s: &FmtSpec| -> u32 {
+            s.width as u32
+                | (s.zero as u32) << 8
+                | if s.radix == 10 { 0 } else { (s.radix as u32) << 16 }
+                | (s.upper as u32) << 24
+                | (s.prec.unwrap_or(0) as u32) << 28
+        };
+        let int_only = sp.zero || sp.radix != 10;
+        let what = |t: &str| format!("format spec '{}' cannot be used with a value of type {t}", spec_text(&sp));
         if let ExprKind::Str(s) = &e.kind {
-            items.push(PrintItem::Lit(s.clone()));
+            if int_only || sp.prec.is_some() {
+                return err(sp.pos, what("str"));
+            }
+            items.push(PrintItem::Lit(pad_left(s, sp.width, b' ')));
             return Ok(());
         }
         if self.is_untyped(e)? {
-            // 型の付いていない整数の定数はそのまま 10 進にする
-            items.push(PrintItem::Lit(self.eval_untyped(e)?.to_string().into_bytes()));
+            if sp.prec.is_some() {
+                return err(sp.pos, what("i32"));
+            }
+            // 型の付いていない整数の定数は i32 として書く（書式がなければそのまま 10 進）
+            let v = self.eval_untyped(e)?;
+            if spec.is_none() {
+                items.push(PrintItem::Lit(v.to_string().into_bytes()));
+            } else {
+                let c = self.int_const(&Ty::I32, v, e.pos)?;
+                // 16 進・2 進は u32 のビットとして書く（-1 は ffffffff）
+                let s = if sp.radix == 10 {
+                    fmt_int_const(c as i32 as i64, &Ty::I32, &sp)
+                } else {
+                    fmt_int_const(c as i64, &Ty::U32, &sp)
+                };
+                items.push(PrintItem::Lit(s));
+            }
             return Ok(());
         }
         let (te, t) = self.check(e, None)?;
@@ -2866,59 +3075,132 @@ impl<'a> Compiler<'a> {
         if matches!(t, Ty::Fn(..)) {
             return err(e.pos, format!("cannot print a value of type {}", self.tn(&t)));
         }
-        if t.is_bytes() {
-            items.push(PrintItem::Val(self.write_call("write_str", te, e.pos)?));
-        } else if r == Ty::Bool {
-            match te {
-                TE::Const(v) => items.push(PrintItem::Lit(if v != 0 { b"true".to_vec() } else { b"false".to_vec() })),
-                c => {
-                    let (t, f) = (self.str_lit(b"true", e.pos)?, self.str_lit(b"false", e.pos)?);
-                    let v = TE::Select(Box::new(c), Box::new(t), Box::new(f));
-                    items.push(PrintItem::Val(self.write_call("write_str", v, e.pos)?));
-                }
+        let tn = self.tn(&t);
+        if t.is_bytes() || r == Ty::Bool {
+            if int_only || sp.prec.is_some() {
+                return err(sp.pos, what(&tn));
             }
-        } else if r.is_int() {
-            match te {
-                // 定数はここで 10 進にする
-                TE::Const(v) => items.push(PrintItem::Lit(cell_value(&r, v).to_string().into_bytes())),
-                te => {
-                    let f = if r.is_signed() { "write_i32" } else { "write_u32" };
-                    items.push(PrintItem::Val(self.write_call(f, te, e.pos)?));
+            let v = if r == Ty::Bool {
+                match te {
+                    TE::Const(v) => {
+                        let s: &[u8] = if v != 0 { b"true" } else { b"false" };
+                        items.push(PrintItem::Lit(pad_left(s, sp.width, b' ')));
+                        return Ok(());
+                    }
+                    c => {
+                        let (t, f) = (self.str_lit(b"true", e.pos)?, self.str_lit(b"false", e.pos)?);
+                        TE::Select(Box::new(c), Box::new(t), Box::new(f))
+                    }
                 }
+            } else {
+                te
+            };
+            items.push(PrintItem::Str(v, enc(&sp), e.pos));
+        } else if r.is_int() {
+            if sp.prec.is_some() {
+                return err(sp.pos, what(&tn));
+            }
+            // 符号付きの 16 進・2 進は同じ幅の符号なしとして書く（i8 の -1 は ff）
+            let (te, r) = if r.is_signed() && sp.radix != 10 {
+                let u = match r {
+                    Ty::I8 => Ty::U8,
+                    Ty::I16 => Ty::U16,
+                    _ => Ty::U32,
+                };
+                match te {
+                    TE::Const(v) => (TE::Const(normalize(&u, v)), u),
+                    te => (TE::Cast(Box::new(te), r.clone(), u.clone()), u),
+                }
+            } else {
+                (te, r)
+            };
+            match te {
+                // 定数はここで文字列にする
+                TE::Const(v) => items.push(PrintItem::Lit(fmt_int_const(cell_value(&r, v), &r, &sp))),
+                te => items.push(PrintItem::Int(te, r.is_signed(), enc(&sp), e.pos)),
             }
         } else if r == Ty::F32 {
-            items.push(PrintItem::Val(self.write_call("write_f32", te, e.pos)?));
+            if int_only {
+                return err(sp.pos, what("f32"));
+            }
+            match sp.prec {
+                None if sp.width > 0 => {
+                    return err(sp.pos, "a width for f32 needs a precision (e.g. '{x:8.2}')");
+                }
+                None => items.push(PrintItem::F32(te, None, e.pos)),
+                Some(_) => items.push(PrintItem::F32(te, Some(enc(&sp)), e.pos)),
+            }
         } else {
-            return err(e.pos, format!("cannot print a value of type {}", self.tn(&t)));
+            return err(e.pos, format!("cannot print a value of type {tn}"));
         }
         Ok(())
     }
 
-    /// print が使う書き出す関数を名前で探して呼ぶ（引数は 1 つで、型は決まっている。戻り値はない）
-    fn write_call(&mut self, name: &str, arg: TE, pos: Pos) -> Res<TE> {
-        let (want, decl, file) = match name {
-            "write_str" => (Ty::Slice(Box::new(Ty::U8), false), "extern fn write_str(s: str)", "std/std.pico"),
-            "write_i32" => (Ty::I32, "fn write_i32(v: i32)", "std/std.pico"),
-            "write_u32" => (Ty::U32, "fn write_u32(v: u32)", "std/std.pico"),
-            _ => (Ty::F32, "extern fn write_f32(v: f32)", "std/std_f32.pico"),
+    /// print・format が使う標準の関数（std/std.pico・std/std_f32.pico）を名前で探して呼ぶ。型は決まっている
+    fn std_call(&mut self, name: &str, args: Vec<TE>, pos: Pos) -> Res<TE> {
+        let s = || Ty::Slice(Box::new(Ty::U8), false);
+        let b = || Ty::Slice(Box::new(Ty::U8), true);
+        let (want, ret, decl, file): (Vec<Ty>, Option<Ty>, &str, &str) = match name {
+            "write_str" => (vec![s()], None, "extern fn write_str(s: str)", "std/std.pico"),
+            "write_i32" => (vec![Ty::I32], None, "fn write_i32(v: i32)", "std/std.pico"),
+            "write_u32" => (vec![Ty::U32], None, "fn write_u32(v: u32)", "std/std.pico"),
+            "write_f32" => (vec![Ty::F32], None, "extern fn write_f32(v: f32)", "std/std_f32.pico"),
+            "pps_write_str" => (vec![s(), Ty::U32], None, "fn pps_write_str(s: str, spec: u32)", "std/std.pico"),
+            "pps_write_i32" => (vec![Ty::I32, Ty::U32], None, "fn pps_write_i32(v: i32, spec: u32)", "std/std.pico"),
+            "pps_write_u32" => (vec![Ty::U32, Ty::U32], None, "fn pps_write_u32(v: u32, spec: u32)", "std/std.pico"),
+            "pps_write_f32" => {
+                (vec![Ty::F32, Ty::U32], None, "fn pps_write_f32(v: f32, spec: u32)", "std/std_f32.pico")
+            }
+            "fmt_str" => (
+                vec![b(), Ty::I32, s(), Ty::U32],
+                Some(Ty::I32),
+                "fn fmt_str(buf: &mut [u8], p: i32, s: str, spec: u32) -> i32",
+                "std/std.pico",
+            ),
+            "fmt_i32" => (
+                vec![b(), Ty::I32, Ty::I32, Ty::U32],
+                Some(Ty::I32),
+                "fn fmt_i32(buf: &mut [u8], p: i32, v: i32, spec: u32) -> i32",
+                "std/std.pico",
+            ),
+            "fmt_u32" => (
+                vec![b(), Ty::I32, Ty::U32, Ty::U32],
+                Some(Ty::I32),
+                "fn fmt_u32(buf: &mut [u8], p: i32, v: u32, spec: u32) -> i32",
+                "std/std.pico",
+            ),
+            "pps_fmt_f32" => (
+                vec![b(), Ty::I32, Ty::F32, Ty::U32],
+                Some(Ty::I32),
+                "fn pps_fmt_f32(buf: &mut [u8], p: i32, v: f32, spec: u32) -> i32",
+                "std/std_f32.pico",
+            ),
+            _ => (
+                vec![b(), Ty::I32, Ty::F32],
+                Some(Ty::I32),
+                "extern fn fmt_f32(buf: &mut [u8], p: i32, v: f32) -> i32",
+                "std/std_f32.pico",
+            ),
         };
-        let (params, ret, target) = match self.syms.get(name).copied() {
+        let fmt = name.starts_with("fmt") || name.starts_with("pps_fmt");
+        let (user, ing) = if fmt { ("format", "formatting") } else { ("print", "printing") };
+        let (params, r, target) = match self.syms.get(name).copied() {
             Some(Sym::Func(i)) => {
                 self.func_sig(i)?;
                 (self.funcs[i].params.clone(), self.funcs[i].ret.clone(), Ok(i))
             }
             Some(Sym::Extern(i)) => (self.externs[i].params.clone(), self.externs[i].ret.clone(), Err(i)),
-            _ => return err(pos, format!("printing this needs '{decl}' (pass {file} to the compiler)")),
+            _ => return err(pos, format!("{ing} this needs '{decl}' (pass {file} to the compiler)")),
         };
-        if params != [want] || ret.is_some() {
-            return err(pos, format!("'{name}' must be declared as '{decl}' to be used by print"));
+        if params != want || r != ret {
+            return err(pos, format!("'{name}' must be declared as '{decl}' to be used by {user}"));
         }
         Ok(match target {
             Ok(i) => {
                 self.note_use(i);
-                TE::Call(self.fidx(i), vec![arg])
+                TE::Call(self.fidx(i), args)
             }
-            Err(i) => TE::CallN(self.native_id(i, pos)?, vec![arg], None),
+            Err(i) => TE::CallN(self.native_id(i, pos)?, args, ret),
         })
     }
 
@@ -3226,6 +3508,7 @@ impl<'a> Compiler<'a> {
             }
             StmtKind::While { cond, .. } => self.mentions_bad(&[cond], &[]),
             StmtKind::For { start, end, .. } => self.mentions_bad(&[start, end], &[]),
+            StmtKind::Labeled(_, _, inner) => self.stmt_mentions_bad(inner),
             StmtKind::Match { subject, arms, .. } => {
                 let mut es = vec![subject];
                 for a in arms {
@@ -3284,6 +3567,7 @@ impl<'a> Compiler<'a> {
                 fx.had_err = true;
                 fx.scopes.truncate(n_scopes);
                 fx.loops.truncate(n_loops);
+                fx.next_label = None;
                 let quiet = self.stmt_mentions_bad(s);
                 if let StmtKind::Var { name, .. } = &s.kind {
                     self.fx.as_mut().unwrap().bad_locals.insert(name.clone());
@@ -3626,13 +3910,30 @@ impl<'a> Compiler<'a> {
             StmtKind::For { var, var_pos, start, end, inclusive, body } => {
                 self.for_stmt(var, *var_pos, start, end, *inclusive, body)?;
             }
-            StmtKind::Break | StmtKind::Continue => {
-                let Some(&(brk, cont)) = self.fx.as_ref().unwrap().loops.last() else {
-                    let w = if matches!(s.kind, StmtKind::Break) { "break" } else { "continue" };
-                    return err(s.pos, format!("'{w}' outside of a loop"));
+            StmtKind::Break(label) | StmtKind::Continue(label) => {
+                let is_break = matches!(s.kind, StmtKind::Break(_));
+                let w = if is_break { "break" } else { "continue" };
+                let loops = &self.fx.as_ref().unwrap().loops;
+                let found = match label {
+                    None => loops.last(),
+                    Some((name, _)) => loops.iter().rev().find(|l| l.2.as_deref() == Some(name.as_str())),
                 };
-                let l = if matches!(s.kind, StmtKind::Break) { brk } else { cont };
+                let Some(&(brk, cont, _)) = found else {
+                    return match label {
+                        None => err(s.pos, format!("'{w}' outside of a loop")),
+                        Some((name, p)) => err(*p, format!("no enclosing loop has the label '{name}'")),
+                    };
+                };
+                let l = if is_break { brk } else { cont };
                 self.jump(op::JMP, l);
+            }
+            StmtKind::Labeled(name, pos, inner) => {
+                let fx = self.fx.as_mut().unwrap();
+                if fx.loops.iter().any(|l| l.2.as_deref() == Some(name.as_str())) {
+                    return err(*pos, format!("the label '{name}' is already used by an enclosing loop"));
+                }
+                fx.next_label = Some(name.clone());
+                self.stmt(inner)?;
             }
             StmtKind::Return(v) => {
                 let fx = self.fx.as_ref().unwrap();
@@ -3772,6 +4073,7 @@ impl<'a> Compiler<'a> {
             TE::Pair(r, _) | TE::IdxP(r, ..) | TE::Range(r, ..) => self.te_origin(r),
             TE::Addr(p) => self.place_origin(p),
             TE::FrameLit(..) => Origin::Local,
+            TE::Format(buf, _) => self.te_origin(buf),
             TE::Call(_, args) | TE::CallI(_, args, ..) => {
                 args.iter().map(|a| self.te_origin(a)).max().unwrap_or(Origin::Static)
             }
@@ -4089,7 +4391,9 @@ impl<'a> Compiler<'a> {
 
     /// ループの本体。break は end へ、continue は cont へ（end・cont は呼び出し側が置く）
     fn loop_body(&mut self, body: &Block, end: usize, cont: usize) -> Res<()> {
-        self.fx.as_mut().unwrap().loops.push((end, cont));
+        let fx = self.fx.as_mut().unwrap();
+        let label = fx.next_label.take();
+        fx.loops.push((end, cont, label));
         self.block(body)?;
         self.fx.as_mut().unwrap().loops.pop();
         Ok(())
@@ -4556,6 +4860,35 @@ impl<'a> Compiler<'a> {
                 self.store_ents(&Place::frame(*off), ents, *init);
                 self.push_base(*off, true);
             }
+            TE::Format(buf, calls) => {
+                // バッファを 2 回読める形にし、位置を一時ローカルに置く。呼び出しごとに位置を書き直す
+                let (r, n, temps) = self.spill_pair(buf);
+                self.em().op(op::PUSH_0);
+                let (p, tp) = self.spill_top();
+                let saved = self.fmt_ctx.replace((r.clone(), n, p.clone()));
+                for c in calls {
+                    self.gen(c);
+                    let TE::Local(slot) = p else { unreachable!() };
+                    self.em().imm(op::STL, slot as i64);
+                    self.wrote_local(slot);
+                }
+                self.fmt_ctx = saved;
+                self.gen(&r);
+                self.gen(&p);
+                self.free_temp(tp);
+                for t in temps.into_iter().rev() {
+                    self.free_temp(t);
+                }
+            }
+            TE::FmtBuf => {
+                let (r, n, _) = self.fmt_ctx.clone().expect("FmtBuf outside of format");
+                self.gen(&r);
+                self.gen(&n);
+            }
+            TE::FmtPos => {
+                let (_, _, p) = self.fmt_ctx.clone().expect("FmtPos outside of format");
+                self.gen(&p);
+            }
         }
     }
 
@@ -4815,6 +5148,7 @@ impl FnCtx {
             max: 0,
             ret,
             loops: Vec::new(),
+            next_label: None,
             em: Emitter::default(),
             dirty: [false; 256],
             cache: Vec::new(),
@@ -4908,8 +5242,13 @@ fn expr_names<'e>(e: &'e Expr, out: &mut Vec<&'e str>) {
             a.iter().chain(b).for_each(|y| expr_names(y, out));
         }
         ExprKind::ArrayLit(xs) => xs.iter().for_each(|x| expr_names(x, out)),
+        ExprKind::If(c, a, b) => {
+            expr_names(c, out);
+            expr_names(a, out);
+            expr_names(b, out);
+        }
         ExprKind::FStr(ps) => ps.iter().for_each(|p| {
-            if let FPartE::Expr(x) = p {
+            if let FPartE::Expr(x, _) = p {
                 expr_names(x, out)
             }
         }),

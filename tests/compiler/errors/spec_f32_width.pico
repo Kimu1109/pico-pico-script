@@ -1,0 +1,5 @@
+// f32 の幅には桁数が要る
+// error: 4:18: a width for f32 needs a precision (e.g. '{x:8.2}')
+fn f(x: f32) {
+    println(f"{x:8}")
+}

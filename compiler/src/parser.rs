@@ -526,11 +526,24 @@ impl Parser {
             }
             Tok::Kw(Kw::Break) => {
                 self.next();
-                StmtKind::Break
+                StmtKind::Break(self.loop_label()?)
             }
             Tok::Kw(Kw::Continue) => {
                 self.next();
-                StmtKind::Continue
+                StmtKind::Continue(self.loop_label()?)
+            }
+            // LABEL: while・for・loop（DESIGN.md §4.10）
+            Tok::Ident(name) if self.peek_at(1) == &Tok::P(":") => {
+                let name = name.clone();
+                self.next();
+                self.next();
+                if !matches!(self.peek(), Tok::Kw(Kw::While | Kw::For | Kw::Loop)) {
+                    return self.unexpected("'while', 'for' or 'loop' after a label");
+                }
+                self.enter()?;
+                let s = self.stmt();
+                self.depth -= 1;
+                StmtKind::Labeled(name, pos, Box::new(s?))
             }
             Tok::Kw(Kw::Return) => {
                 self.next();
@@ -571,6 +584,49 @@ impl Parser {
             }
         };
         Ok(Stmt { kind, pos })
+    }
+
+    /// break・continue の後ろのラベル（同じ行の名前）
+    fn loop_label(&mut self) -> Res<Option<(String, Pos)>> {
+        match self.peek() {
+            Tok::Ident(_) => Ok(Some(self.ident()?)),
+            _ => Ok(None),
+        }
+    }
+
+    /// if 式（DESIGN.md §4.10）：`if 条件 { 式 } else { 式 }`。`else if` を続けられる。else は省略できない
+    fn if_expr(&mut self) -> Res<Expr> {
+        let pos = self.next().pos; // if
+        let cond = self.head_expr()?;
+        let a = self.if_expr_branch()?;
+        let mut j = 0;
+        while self.peek_at(j) == &Tok::Newline {
+            j += 1;
+        }
+        if self.peek_at(j) != &Tok::Kw(Kw::Else) {
+            return err(self.pos(), "an 'if' expression needs an 'else' branch");
+        }
+        self.skip_newlines();
+        self.next(); // else
+        self.enter()?;
+        let b = if self.is_kw(Kw::If) { self.if_expr() } else { self.if_expr_branch() };
+        self.depth -= 1;
+        let b = b?;
+        Ok(Expr { kind: ExprKind::If(Box::new(cond), Box::new(a), Box::new(b)), pos })
+    }
+
+    /// if 式の枝 `{ 式 }`（式は 1 つだけ）
+    fn if_expr_branch(&mut self) -> Res<Expr> {
+        self.skip_newlines();
+        self.expect_p("{")?;
+        self.skip_newlines();
+        let e = self.inner_expr()?;
+        self.skip_newlines();
+        if !self.is_p("}") {
+            return self.unexpected("'}' (an 'if' expression branch holds a single expression)");
+        }
+        self.next();
+        Ok(e)
     }
 
     fn if_stmt(&mut self) -> Res<Stmt> {
@@ -779,6 +835,9 @@ impl Parser {
     fn primary(&mut self) -> Res<Expr> {
         let pos = self.pos();
         let tok = self.peek().clone();
+        if tok == Tok::Kw(Kw::If) {
+            return self.if_expr();
+        }
         if matches!(tok, Tok::Newline | Tok::Eof | Tok::P(_) | Tok::Kw(_))
             && !matches!(tok, Tok::P("(" | "[") | Tok::Kw(Kw::True | Kw::False))
         {
@@ -794,14 +853,14 @@ impl Parser {
                 for part in parts {
                     match part {
                         FPart::Lit(s) => out.push(FPartE::Lit(s)),
-                        FPart::Expr(toks) => {
+                        FPart::Expr(toks, spec) => {
                             let mut p = Parser { toks, i: 0, depth: self.depth, no_struct: false, errors: Vec::new(), max: 1, stopped: false };
                             let e = p.expr()?;
                             p.skip_newlines();
                             if p.peek() != &Tok::Eof {
                                 return p.unexpected("'}'");
                             }
-                            out.push(FPartE::Expr(e));
+                            out.push(FPartE::Expr(e, spec));
                         }
                     }
                 }

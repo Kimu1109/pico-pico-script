@@ -4,6 +4,7 @@
 //! 二項演算子・`,`・代入演算子などで終わる行の後の改行は捨てる。
 
 use crate::diag::{Diag, Pos};
+use crate::ast::FmtSpec;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
@@ -85,8 +86,8 @@ const CONTINUES: &[&str] = &[
 #[derive(Clone, Debug, PartialEq)]
 pub enum FPart {
     Lit(Vec<u8>),
-    /// `{ }` の中の式（最後は Newline・Eof）
-    Expr(Vec<Token>),
+    /// `{ }` の中の式（最後は Newline・Eof）と書式（`{式:書式}`、DESIGN.md §4.10）
+    Expr(Vec<Token>, Option<FmtSpec>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -421,7 +422,35 @@ fn lex_fstring(chars: &[char], i: &mut usize, pos: Pos) -> Result<Vec<FPart>, Di
                         _ => *i += 1,
                     }
                 }
-                let text: String = chars[s..*i].iter().collect();
+                // 書式の `:`（文字リテラルの中の `:` は除く）
+                let mut colon = None;
+                let mut k = s;
+                while k < *i {
+                    match chars[k] {
+                        '\'' => {
+                            k += 1;
+                            while k < *i && chars[k] != '\'' {
+                                k += if chars[k] == '\\' { 2 } else { 1 };
+                            }
+                        }
+                        ':' => {
+                            colon = Some(k);
+                            break;
+                        }
+                        _ => {}
+                    }
+                    k += 1;
+                }
+                let e_end = colon.unwrap_or(*i);
+                let text: String = chars[s..e_end].iter().collect();
+                let spec = match colon {
+                    Some(c) => {
+                        let spec_text: String = chars[c + 1..*i].iter().collect();
+                        let spos = Pos { col: pos.col + (c + 1 - start) as u32, ..pos };
+                        Some(parse_fmt_spec(&spec_text, spos)?)
+                    }
+                    None => None,
+                };
                 *i += 1;
                 if text.trim().is_empty() {
                     return Err(Diag::new(at, "empty '{ }' in f\"...\" (write '{{' for a '{')"));
@@ -430,7 +459,7 @@ fn lex_fstring(chars: &[char], i: &mut usize, pos: Pos) -> Result<Vec<FPart>, Di
                     parts.push(FPart::Lit(std::mem::take(&mut lit)));
                 }
                 let toks = lex_at(&text, Pos { col: at.col + 1, ..pos })?;
-                parts.push(FPart::Expr(toks));
+                parts.push(FPart::Expr(toks, spec));
             }
             c => {
                 let mut buf = [0u8; 4];
@@ -442,6 +471,60 @@ fn lex_fstring(chars: &[char], i: &mut usize, pos: Pos) -> Result<Vec<FPart>, Di
         parts.push(FPart::Lit(lit));
     }
     Ok(parts)
+}
+
+/// 書式 `[0][幅][.桁数][x|X|b]`（DESIGN.md §4.10）。幅は 0〜255、桁数は 0〜9
+fn parse_fmt_spec(t: &str, pos: Pos) -> Result<FmtSpec, Diag> {
+    let bad = || Diag::new(pos, format!("invalid format spec '{t}' (expected [0][width][.precision][x|X|b])"));
+    let b = t.as_bytes();
+    let mut k = 0;
+    let mut spec = FmtSpec { radix: 10, pos, ..FmtSpec::default() };
+    if b.first() == Some(&b'0') {
+        spec.zero = true;
+        k = 1;
+    }
+    let ws = k;
+    while k < b.len() && b[k].is_ascii_digit() {
+        k += 1;
+    }
+    if k > ws {
+        let w: u32 = t[ws..k].parse().map_err(|_| bad())?;
+        if w > 255 {
+            return Err(Diag::new(pos, format!("format width must be 0..255, found {w}")));
+        }
+        spec.width = w as u8;
+    }
+    if k < b.len() && b[k] == b'.' {
+        k += 1;
+        let ps = k;
+        while k < b.len() && b[k].is_ascii_digit() {
+            k += 1;
+        }
+        if k == ps {
+            return Err(bad());
+        }
+        let p: u32 = t[ps..k].parse().unwrap_or(u32::MAX);
+        if p > 9 {
+            return Err(Diag::new(pos, format!("format precision must be 0..9, found {}", &t[ps..k])));
+        }
+        spec.prec = Some(p as u8);
+    }
+    if k < b.len() {
+        match b[k] {
+            b'x' => spec.radix = 16,
+            b'X' => {
+                spec.radix = 16;
+                spec.upper = true;
+            }
+            b'b' => spec.radix = 2,
+            _ => return Err(bad()),
+        }
+        k += 1;
+    }
+    if k != b.len() || t.is_empty() {
+        return Err(bad());
+    }
+    Ok(spec)
 }
 
 #[cfg(test)]
@@ -490,9 +573,23 @@ mod tests {
         assert_eq!(p.len(), 4);
         assert_eq!(p[0], FPart::Lit(b"a".to_vec()));
         assert_eq!(p[2], FPart::Lit(b"{b}".to_vec()));
-        let FPart::Expr(e) = &p[3] else { panic!() };
+        let FPart::Expr(e, None) = &p[3] else { panic!() };
         assert_eq!(e[0].tok, Tok::Ident("y".into()));
         assert_eq!(e[0].pos.col, 14);
+        let t = toks("f\"{x:05x}{c == ':'}{f:8.2}{y:X}{z:b}\"");
+        let Tok::FStr(p) = &t[0] else { panic!("{t:?}") };
+        let spec = |k: usize| match &p[k] {
+            FPart::Expr(_, s) => s.map(|s| (s.width, s.zero, s.radix, s.upper, s.prec, s.pos.col)),
+            _ => panic!(),
+        };
+        assert_eq!(spec(0), Some((5, true, 16, false, None, 6)));
+        assert_eq!(spec(1), None);
+        assert_eq!(spec(2), Some((8, false, 10, false, Some(2), 23)));
+        assert_eq!(spec(3), Some((0, false, 16, true, None, 30)));
+        assert_eq!(spec(4), Some((0, false, 2, false, None, 35)));
+        for bad in ["f\"{x:}\"", "f\"{x:y}\"", "f\"{x:5.}\"", "f\"{x:256}\"", "f\"{x:.10}\"", "f\"{x:x5}\""] {
+            assert!(lex(bad).is_err(), "{bad}");
+        }
         assert_eq!(toks("f\"\"")[0], Tok::FStr(vec![]));
         assert_eq!(toks("f (x)")[0], Tok::Ident("f".into()));
         for bad in ["f\"{\"", "f\"}\"", "f\"{}\"", "f\"{\"a\"}\"", "f\"{x\n}\""] {

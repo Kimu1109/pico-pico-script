@@ -1,0 +1,5 @@
+// 小数の桁数は f32 だけ
+// error: 4:18: format spec '.2' cannot be used with a value of type i32
+fn f(n: i32) {
+    println(f"{n:.2}")
+}

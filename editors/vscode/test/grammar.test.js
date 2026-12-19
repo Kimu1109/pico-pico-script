@@ -76,7 +76,9 @@ async function main() {
         '    var k = min(abs(-3), 4) as u16',
         '    k <<= 2',
         '    gpio_write(25, true)',
-        '    println(f"t={{k}} {LIMIT + 1} ok")',
+        '    println(f"t={{k}} {LIMIT + 1} ok {k:04x}")',
+        '    outer: while true { loop { break outer } }',
+        '    var z = if k > 0 { format(&mut buf, k) } else { s }',
         '    return 0',
         '}',
     ].join('\n');
@@ -117,6 +119,9 @@ async function main() {
         'f"': 'string.quoted.double.format.pico',
         '{{': 'constant.character.escape.pico',
         't=': 'string.quoted.double.format.pico',
+        ':04x': 'constant.other.format-spec.pico',
+        'outer': 'entity.name.label.pico',
+        'format': 'support.function.builtin.pico',
     };
     for (const [text, scope] of Object.entries(want)) {
         assert.strictEqual(scopeOf(t, text), scope, `scope of '${text}'`);
@@ -126,6 +131,8 @@ async function main() {
     assert.ok(t.some(([s, sc]) => s === '"' && sc === 'string.quoted.double.pico'));
     // f"..." の { } の中は式として色付けする
     assert.ok(t.some(([s, , scopes]) => s === 'LIMIT' && scopes.includes('meta.embedded.expression.pico')));
+    // break の後のラベル
+    assert.strictEqual(scopeOf(t, 'outer', 1), 'entity.name.label.pico');
 
     // 文書と e2e の .pico がすべて色付けでき、invalid（不正なエスケープなど）がない
     const sources = [];

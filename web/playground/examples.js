@@ -210,6 +210,35 @@ export fn main() {
 `,
     },
     {
+        name: '書式と format・if 式',
+        expect: ['  1 0x01 00000001 odd', '  2 0x02 00000010 even', '  3 0x03 00000011 odd', 'line: t=23.46 n=-0042', 'found 1 2'],
+        src: `// {式:書式} で幅・0 埋め・16 進・2 進・小数の桁数を指定できます
+var line: [u8; 32]
+var grid: [[u8; 4]; 3]
+
+export fn main() {
+    for i in 1..=3 {
+        var kind = if i % 2 == 0 { "even" } else { "odd" }   // if 式
+        println(f"{i:3} 0x{i:02x} {i:08b} {kind}")
+    }
+    // format は決まった大きさのバッファに書き、書いた部分を str で返す
+    var t: f32 = 23.456
+    var s = format(&mut line, f"t={t:.2} n={-42:05}")
+    println("line: ", s)
+    // ラベル付きの break で外側のループを抜ける
+    grid[1][2] = 9
+    rows: for y in 0..3 {
+        for x in 0..4 {
+            if grid[y][x] != 0 {
+                println(f"found {y} {x}")
+                break rows
+            }
+        }
+    }
+}
+`,
+    },
+    {
         name: '円周率を 400 桁（多倍長）',
         expect: [
             '3.',

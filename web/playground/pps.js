@@ -54,6 +54,15 @@ export async function loadVM(bytes, board) {
         board: {
             write_str: (p, n) => board.write(str(p, n)),
             write_f32: (v) => board.write(formatG(v)),
+            // format の f32（桁数の指定なし）：buf[p..] に書き、次の位置を返す。入りきらない分は捨てる
+            fmt_f32: (buf, len, p, v) => {
+                len >>>= 0;
+                if (p < 0 || p >= len) return p;
+                const b = enc.encode(formatG(v));
+                const n = Math.min(b.length, len - p);
+                new Uint8Array(mem.buffer, buf + p, n).set(b.subarray(0, n));
+                return p + n;
+            },
             millis: () => board.millis() >>> 0,
             led_set: (n, on) => board.led(n, !!on),
             button_read: (n) => (board.button(n) ? 1 : 0),

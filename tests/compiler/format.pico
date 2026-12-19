@@ -1,0 +1,10 @@
+// format と書式の指定（DESIGN.md §4.10）：バッファを一時ローカルに置き、fmt_* の呼び出しで位置を進めて
+// buf[0..位置] を返す。定数の書式はコンパイル時に文字列にし、実行時の値は spec の u32 を渡す
+// with: ../../std/std.pico
+var out: [u8; 16]
+
+export fn show(x: i32, h: u32, b: bool) -> i32 {
+    var s = format(&mut out, "x=", x, f" h={h:04x} {b:5}|{255:x}")
+    println(f"[{x:3}] {h:X}")
+    return s.len
+}

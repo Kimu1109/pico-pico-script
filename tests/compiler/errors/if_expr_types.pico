@@ -1,0 +1,6 @@
+// if 式の両方の枝は同じ型
+// error: 4:31: 'if' expression branches have different types: i32 and bool
+fn f(c: bool) -> i32 {
+    var x = if c { 1 } else { true }
+    return x
+}

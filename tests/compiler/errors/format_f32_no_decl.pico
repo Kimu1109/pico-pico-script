@@ -1,0 +1,7 @@
+// format の f32（桁数の指定なし）はポートの fmt_f32 を使う
+// with: ../../../std/std.pico
+// error: 6:28: formatting this needs 'extern fn fmt_f32(buf: &mut [u8], p: i32, v: f32) -> i32' (pass std/std_f32.pico to the compiler)
+fn f(x: f32) {
+    var b: [u8; 16]
+    var s = format(&mut b, x)
+}

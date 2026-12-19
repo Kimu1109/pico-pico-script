@@ -1,0 +1,6 @@
+// ループの外のラベルの付いた break（ループの後ろ）
+// error: 5:11: no enclosing loop has the label 'a'
+fn f() {
+    a: loop { break a }
+    break a
+}

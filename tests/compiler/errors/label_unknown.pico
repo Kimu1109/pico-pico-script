@@ -1,0 +1,7 @@
+// break・continue のラベルは外側のループのもの（DESIGN.md §4.10）
+// error: 5:15: no enclosing loop has the label 'outer'
+fn f() {
+    for i in 0..3 {
+        break outer
+    }
+}

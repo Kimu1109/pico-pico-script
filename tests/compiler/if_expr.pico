@@ -1,0 +1,31 @@
+// if 式（DESIGN.md §4.10）：条件で枝を選ぶ（Select）、条件が定数なら片方だけ、2 セルの値
+// ラベル付きの break・continue：外側のループの終わり・続きへ飛ぶ
+const ON = true
+
+export fn pick(c: bool, a: i32) -> i32 {
+    return if c { a } else if a > 0 { 1 } else { 2 }
+}
+
+export fn konst() -> i32 {
+    return if ON { 7 } else { 9 }
+}
+
+export fn slice(c: bool, s: &[u8]) -> &[u8] {
+    return if c { s } else { s[1..] }
+}
+
+export fn labels(n: i32) -> i32 {
+    var acc = 0
+    outer: for i in 0..n {
+        inner: while true {
+            if acc > 10 { break outer }
+            if acc % 2 == 0 {
+                acc += 1
+                continue outer
+            }
+            acc += i
+            break inner
+        }
+    }
+    return acc
+}

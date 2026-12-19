@@ -1,29 +1,222 @@
 // 標準のライブラリ（DESIGN.md §4.8）。スクリプトと一緒にコンパイラに渡す：ppsc main.pico std/std.pico -o prog.ppb
-// ポートが用意するネイティブ関数は write_str と millis の 2 つ。print・println はここの関数を名前で呼ぶ。
-// 使わない関数はモジュールに入らない。
+// ポートが用意するネイティブ関数は write_str と millis の 2 つ。print・println・format はここの関数を名前で呼ぶ。
+// 使わない関数はモジュールに入らない（f32 の関数も、使わなければ f32 なしの VM で動く）。
+// pps_ で始まる名前はコンパイラが使う内部の関数。
 extern fn write_str(s: str)      // 改行しない。出力先はポートが決める
 extern fn millis() -> u32        // 起動からのミリ秒（約49日でラップする）
 
 const PPS_DIGITS = "0123456789"
 
 // 10 進で書き出す（上の桁から 1 桁ずつ write_str。バッファは使わない）
-fn write_u32(v: u32) {
-    var d: u32 = 1
-    while v / d >= 10 {
-        d *= 10
+fn write_u32(_v: u32) {
+    var _d: u32 = 1
+    while _v / _d >= 10 {
+        _d *= 10
     }
-    while d > 0 {
-        var k = (v / d % 10) as i32
-        write_str(PPS_DIGITS[k..k + 1])
-        d /= 10
+    while _d > 0 {
+        var _k = (_v / _d % 10) as i32
+        write_str(PPS_DIGITS[_k.._k + 1])
+        _d /= 10
     }
 }
 
-fn write_i32(v: i32) {
-    if v < 0 {
+fn write_i32(_v: i32) {
+    if _v < 0 {
         write_str("-")
-        write_u32(0 - v as u32)
+        write_u32(0 - _v as u32)
     } else {
-        write_u32(v as u32)
+        write_u32(_v as u32)
     }
+}
+
+// ---- 書式（DESIGN.md §4.10）----
+// spec は f"{x:書式}" をコンパイラが 1 つの u32 にしたもの：
+//   bit 0〜7 幅、bit 8 0 で埋める、bit 16〜23 基数（0 なら 10、16、2）、bit 24 大文字の 16 進、bit 28〜31 f32 の小数の桁数
+// fmt_* は buf の位置 p から書き、書いた後の位置を返す。入りきらない分は捨てる（位置は buf.len で止まる）。
+// ローカル変数は、スクリプトのグローバルの名前とぶつからないよう _ で始める。
+// 文字列の表は関数の中に書く（const にすると、使わないプログラムの ROM にも入る）。
+
+fn pps_fmt_put(_b: &mut [u8], _p: i32, _s: str) -> i32 {
+    var _q = _p
+    for _i in 0.._s.len {
+        if _q >= _b.len {
+            return _q
+        }
+        _b[_q] = _s[_i]
+        _q += 1
+    }
+    return _q
+}
+
+fn pps_fmt_pad(_b: &mut [u8], _p: i32, _n: i32, _c: u8) -> i32 {
+    var _q = _p
+    for _i in 0.._n {
+        if _q >= _b.len {
+            return _q
+        }
+        _b[_q] = _c
+        _q += 1
+    }
+    return _q
+}
+
+// 数字だけを _d の後ろ詰めで書き、桁数を返す（_d は 33 バイト。幅は見ない）
+fn pps_fmt_digits(_d: &mut [u8], _v: u32, _spec: u32) -> i32 {
+    var _base = _spec >> 16 & 255
+    if _base == 0 {
+        _base = 10
+    }
+    var _off: u32 = 0
+    if _spec >> 24 & 1 != 0 {
+        _off = 16
+    }
+    var _n = 0
+    var _x = _v
+    loop {
+        _d[32 - _n] = "0123456789abcdef0123456789ABCDEF"[_off + _x % _base]
+        _n += 1
+        _x /= _base
+        if _x == 0 {
+            break
+        }
+    }
+    return _n
+}
+
+fn pps_fmt_num(_b: &mut [u8], _p: i32, _v: u32, _neg: bool, _spec: u32) -> i32 {
+    var _d: [u8; 33]
+    var _n = pps_fmt_digits(&mut _d, _v, _spec)
+    var _len = _n
+    if _neg {
+        _len += 1
+    }
+    var _w = (_spec & 255) as i32
+    var _zero = _spec >> 8 & 1 != 0
+    var _q = _p
+    if !_zero && _w > _len {
+        _q = pps_fmt_pad(_b, _q, _w - _len, ' ')
+    }
+    if _neg {
+        _q = pps_fmt_put(_b, _q, "-")
+    }
+    if _zero && _w > _len {
+        _q = pps_fmt_pad(_b, _q, _w - _len, '0')
+    }
+    return pps_fmt_put(_b, _q, _d[33 - _n..])
+}
+
+fn fmt_str(_b: &mut [u8], _p: i32, _s: str, _spec: u32) -> i32 {
+    var _w = (_spec & 255) as i32
+    var _q = _p
+    if _w > _s.len {
+        _q = pps_fmt_pad(_b, _q, _w - _s.len, ' ')
+    }
+    return pps_fmt_put(_b, _q, _s)
+}
+
+fn fmt_u32(_b: &mut [u8], _p: i32, _v: u32, _spec: u32) -> i32 {
+    return pps_fmt_num(_b, _p, _v, false, _spec)
+}
+
+fn fmt_i32(_b: &mut [u8], _p: i32, _v: i32, _spec: u32) -> i32 {
+    if _v < 0 {
+        return pps_fmt_num(_b, _p, 0 - _v as u32, true, _spec)
+    }
+    return pps_fmt_num(_b, _p, _v as u32, false, _spec)
+}
+
+// f32 を小数の桁数（spec の bit 28〜31）で書く。四捨五入する。NaN は nan、
+// 絶対値が 2^31 以上（無限大を含む）は inf・-inf と書く
+fn pps_fmt_f32(_b: &mut [u8], _p: i32, _v: f32, _spec: u32) -> i32 {
+    var _d: [u8; 24]
+    var _n = 0
+    var _w = _spec & 255
+    if _v != _v {
+        return fmt_str(_b, _p, "nan", _w)
+    }
+    var _a = _v
+    if _v < 0.0 {
+        _a = -_v
+        _d[0] = '-'
+        _n = 1
+    }
+    if _a >= 2147483648.0 {
+        _n = pps_fmt_put(&mut _d, _n, "inf")
+        return fmt_str(_b, _p, _d[0.._n], _w)
+    }
+    var _prec = _spec >> 28
+    var _scale: u32 = 1
+    for _i in 0.._prec as i32 {
+        _scale *= 10
+    }
+    var _ip = _a as i32 as u32
+    var _f = ((_a - _ip as f32) * _scale as f32 + 0.5) as i32 as u32
+    if _f >= _scale {
+        _f -= _scale
+        _ip += 1
+    }
+    _n = fmt_u32(&mut _d, _n, _ip, 0)
+    if _prec > 0 {
+        _d[_n] = '.'
+        _n = fmt_u32(&mut _d, _n + 1, _f, _prec | 256)
+    }
+    return fmt_str(_b, _p, _d[0.._n], _w)
+}
+
+// ---- 書式付きの print（バッファは数字の分だけ）----
+
+fn pps_write_pad(_n: i32, _zero: bool) {
+    var _k = _n
+    while _k > 0 {
+        var _m = min(_k, 16)
+        write_str(if _zero { "0000000000000000"[0.._m] } else { "                "[0.._m] })
+        _k -= _m
+    }
+}
+
+fn pps_write_str(_s: str, _spec: u32) {
+    var _w = (_spec & 255) as i32
+    if _w > _s.len {
+        pps_write_pad(_w - _s.len, false)
+    }
+    write_str(_s)
+}
+
+fn pps_write_num(_v: u32, _neg: bool, _spec: u32) {
+    var _d: [u8; 33]
+    var _n = pps_fmt_digits(&mut _d, _v, _spec)
+    var _len = _n
+    if _neg {
+        _len += 1
+    }
+    var _w = (_spec & 255) as i32
+    var _zero = _spec >> 8 & 1 != 0
+    if !_zero && _w > _len {
+        pps_write_pad(_w - _len, false)
+    }
+    if _neg {
+        write_str("-")
+    }
+    if _zero && _w > _len {
+        pps_write_pad(_w - _len, true)
+    }
+    write_str(_d[33 - _n..])
+}
+
+fn pps_write_u32(_v: u32, _spec: u32) {
+    pps_write_num(_v, false, _spec)
+}
+
+fn pps_write_i32(_v: i32, _spec: u32) {
+    if _v < 0 {
+        pps_write_num(0 - _v as u32, true, _spec)
+    } else {
+        pps_write_num(_v as u32, false, _spec)
+    }
+}
+
+fn pps_write_f32(_v: f32, _spec: u32) {
+    var _d: [u8; 24]
+    var _n = pps_fmt_f32(&mut _d, 0, _v, _spec & 0xFFFFFF00)
+    pps_write_str(_d[0.._n], _spec & 255)
 }

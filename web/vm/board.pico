@@ -3,8 +3,9 @@
 // ppsbind が std.pico とこのファイルからグルーコードを作り、中身は JavaScript（web/playground/worker.js）が用意する。
 // ppsbind-include: "board.h"
 
-// f32 の print（std/std_f32.pico と同じ宣言。書式は C の %g と同じ）
+// f32 の print と format（std/std_f32.pico と同じ宣言。書式は C の %g と同じ）
 extern fn write_f32(v: f32)          // ppsbind: web_write_f32
+extern fn fmt_f32(buf: &mut [u8], p: i32, v: f32) -> i32   // ppsbind: web_fmt_f32
 
 // 画面の LED（0〜7）とボタン（0〜1）
 extern fn led_set(n: u8, on: bool)   // ppsbind: web_led_set

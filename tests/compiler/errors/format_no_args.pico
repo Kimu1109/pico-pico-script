@@ -1,0 +1,5 @@
+// format にはバッファが要る
+// error: 4:13: 'format' needs a buffer of type &mut [u8] as its first argument
+fn f() {
+    var s = format()
+}

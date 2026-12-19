@@ -1,0 +1,72 @@
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=85
+.export pick -> func 1
+.export konst -> func 2
+.export slice -> func 3
+.export labels -> func 4
+
+.func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
+  0000  RET
+
+.func 1 args=2 locals=2 max_stack=2 ret=1    ; pick (export)
+  0001  LDL0
+  0002  JNZ_S 000f
+  0004  LDL1
+  0005  PUSH_0
+  0006  BR_GT_S 000c
+  0008  PUSH_I8 2
+  000a  JMP_S 000d
+  000c  PUSH_1
+  000d  JMP_S 0010
+  000f  LDL1
+  0010  RET1
+
+.func 2 args=0 locals=0 max_stack=1 ret=1    ; konst (export)
+  0011  PUSH_I8 7
+  0013  RET1
+
+.func 3 args=3 locals=3 max_stack=2 ret=2    ; slice (export)
+  0014  LDL0
+  0015  JNZ_S 0025
+  0017  PUSH_1
+  0018  LDL2
+  0019  ADDI8 1
+  001b  BCHKV
+  001c  DROP
+  001d  LDL1
+  001e  ADDI8 1
+  0020  LDL2
+  0021  ADDI8 -1
+  0023  JMP_S 0027
+  0025  LDL1
+  0026  LDL2
+  0027  RET2
+
+.func 4 args=1 locals=4 max_stack=2 ret=1    ; labels (export)
+  0028  PUSH_0
+  0029  STL 1
+  002b  PUSH_0
+  002c  STL 2
+  002e  LDL0
+  002f  STL 3
+  0031  JMP_S 004f
+  0033  LDL1
+  0034  PUSH_I8 10
+  0036  BR_LE_S 003a
+  0038  JMP_S 0053
+  003a  LDL1
+  003b  PUSH_I8 2
+  003d  REM_S
+  003e  JNZ_S 0045
+  0040  INCL 1, 1
+  0043  JMP_S 004c
+  0045  LDL1
+  0046  LDL2
+  0047  ADD
+  0048  STL 1
+  004a  JMP_S 004c
+  004c  INCL 2, 1
+  004f  LDL2
+  0050  LDL3
+  0051  BR_LT_S 0033
+  0053  LDL1
+  0054  RET1

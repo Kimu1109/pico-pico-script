@@ -1,0 +1,6 @@
+// 16 進の書式は整数だけ
+// error: 5:18: format spec 'x' cannot be used with a value of type str
+const S = "abc"
+fn f() {
+    println(f"{S:x}")
+}

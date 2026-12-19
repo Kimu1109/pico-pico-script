@@ -112,6 +112,30 @@
     "keywords": {
       "patterns": [
         {
+          "comment": "ラベル付きのループ（DESIGN.md §4.10）：outer: for ...",
+          "match": "^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(:)(?=\\s*(while|for|loop)\\b)",
+          "captures": {
+            "1": {
+              "name": "entity.name.label.pico"
+            },
+            "2": {
+              "name": "punctuation.separator.label.pico"
+            }
+          }
+        },
+        {
+          "comment": "break LABEL・continue LABEL",
+          "match": "\\b(break|continue)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.pico"
+            },
+            "2": {
+              "name": "entity.name.label.pico"
+            }
+          }
+        },
+        {
           "name": "keyword.control.pico",
           "match": "\\b(if|else|while|loop|for|in|break|continue|return|match)\\b"
         },
@@ -194,6 +218,11 @@
               "contentName": "source.pico",
               "patterns": [
                 {
+                  "comment": "書式 {x:05x}・{f:8.2}（DESIGN.md §4.10）",
+                  "name": "constant.other.format-spec.pico",
+                  "match": ":0?[0-9]*(\\.[0-9]+)?[xXb]?(?=\\})"
+                },
+                {
                   "include": "#keywords"
                 },
                 {
@@ -243,7 +272,7 @@
     "calls": {
       "patterns": [
         {
-          "match": "\\b(min|max|abs|assert|trap|print|println)\\s*(?=\\()",
+          "match": "\\b(min|max|abs|assert|trap|print|println|format)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "support.function.builtin.pico"

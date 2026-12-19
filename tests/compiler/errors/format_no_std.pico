@@ -1,0 +1,5 @@
+// format は std/std.pico の関数を使う
+// error: 4:25: formatting this needs 'fn fmt_i32(buf: &mut [u8], p: i32, v: i32, spec: u32) -> i32' (pass std/std.pico to the compiler)
+fn f(buf: &mut [u8], x: i32) {
+    var s = format(buf, x)
+}
