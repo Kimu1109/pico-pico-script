@@ -1,0 +1,41 @@
+; requires: !trusted
+; LADDR の検証（spec §6 手順5）：off は関数の frame_size より小さい。PPS_TRUSTED_BYTECODE では省くので、frame.ppsa から分けた
+.native print_i32 1 0
+.globals 8
+
+; rec(n)：自分のフレームの値（入るときは 0）を出し、n を書き、n > 0 なら rec(n-1) を呼んでから、もう一度出す
+.func rec 1 1 0
+.frame 8
+la:
+    LADDR 4
+    LD32 0
+    CALLN print_i32
+    LADDR 4
+    LDL0
+    ST32 0
+    LDL0
+    JZ_S done
+    LDL0
+    ADDI8 -1
+    CALL rec
+done:
+    LADDR 4
+    LD32 0
+    CALLN print_i32
+    RET
+
+.func main 0 0 0 export
+    PUSH_I8 2
+    CALL rec
+    PUSH_1
+    CALL rec
+    RET
+
+; rec は関数 1、frame_size は関数表の +8
+; entry: main
+; patch: funcs+12+8 4
+; load: BADMOD
+
+; entry: main
+; patch: funcs+12+8 0
+; load: BADMOD

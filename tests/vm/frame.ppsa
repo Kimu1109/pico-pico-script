@@ -154,15 +154,6 @@ a2call:
 ; trap: STACK
 ; trap-at: a2call
 
-; 検証：LADDR の off は frame_size より小さい（rec は関数 1、frame_size は関数表の +8）
-; entry: main
-; patch: funcs+12+8 4
-; load: BADMOD
-
-; entry: main
-; patch: funcs+12+8 0
-; load: BADMOD
-
 ; 関数表の reserved（+10）は 0
 ; entry: main
 ; patch: funcs+12+10 1
