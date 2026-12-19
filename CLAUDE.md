@@ -36,7 +36,7 @@ Rust（ルートの Cargo workspace：`tools/`、`compiler/`、`bind/rust/`、`t
 
 ```sh
 cargo build && cargo test
-cargo run -q -p ppsc --bin pps -- build|check|run|dis|asm|bind|lsp ...   # まとめたコマンド（DESIGN.md §5.1、// with: を読む）
+cargo run -q -p ppsc --bin pps -- build|check|run|upload|dis|asm|bind|lsp ...   # まとめたコマンド（DESIGN.md §5.1、// with: を読む）
 cargo run -q -p ppstools --bin ppsasm -- in.ppsa -o out.ppb
 cargo run -q -p ppstools --bin ppsdis -- out.ppb [--pc PC]   # 隣に .ppd があればソースの行も
 cargo run -q -p ppsc -- prog.pico [more.pico...] -o prog.ppb [--disasm] [-g] [--max-errors N]   # -g：デバッグ情報 prog.ppd（spec/debug.md）
@@ -48,7 +48,7 @@ sh bind/size/measure.sh   # バインドの Flash 使用量（ARM、要 rustup t
 NuttX ポート（`vm/port/nuttx`、NSH のコマンド `pps`）と大きさの計測。使い方は `vm/port/nuttx/README.md`、結果は `bench/README.md`：
 
 ```sh
-sh vm/port/nuttx/build.sh sim               # NuttX の sim でビルドし、NSH から pps selftest を走らせる
+sh vm/port/nuttx/build.sh sim               # NuttX の sim でビルドし、NSH から pps selftest と pps upload（pps recv）を確かめる
 sh vm/port/nuttx/build.sh rp2350 [usbnsh]   # RP2350（Pico 2）向け。picotool があれば UF2 も作る
 sh bench/measure_vm.sh                      # VM の Flash・RAM（arm-none-eabi-gcc -Os、DESIGN.md §1 の条件）
 sh bench/measure_lua.sh                     # Lua 5.4 との比較（P5）：PC での時間・RAM と ARM での Flash

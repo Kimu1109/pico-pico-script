@@ -54,6 +54,7 @@ if(CONFIG_PICO_PICO_SCRIPT)
     pps_main.c
     pps_natives.c
     pps_tests.c
+    pps_recv.c
     ${PPS_VM}/src/interp.c
     ${PPS_VM}/src/loader.c
     ${PPS_VM}/src/verify.c

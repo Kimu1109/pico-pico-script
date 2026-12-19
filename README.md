@@ -31,7 +31,7 @@ export fn tick() {
 - **Flash から直接実行（XIP）**：モジュールを RAM にコピーせずに実行できます。
 - **安いネイティブ関数呼び出し**：C・C++・Rust の関数を、表を引くだけの仕組みでつなげます（`bind/README.md`）。
 - **デバッグ情報**：`ppsc -g` で別ファイルの `.ppd` を出し、トラップの位置と呼び出し元をソースの行で示せます。
-- **道具**：まとめたコマンド `pps`（build・check・run・dis・asm・bind）、言語サーバー `pps lsp` と VS Code の拡張、
+- **道具**：まとめたコマンド `pps`（build・check・run・upload・dis・asm・bind）、言語サーバー `pps lsp` と VS Code の拡張、
   CI が作る RP2350（Pico 2）向けの UF2、ブラウザで動くプレイグラウンド（コンパイラと VM を WebAssembly に）。
 
 Lua 5.4 との比較（`bench/README.md`）：Flash は Lua（32 ビット設定、パーサなし）のリンク後 69,708 B に対して pps は 4,904 B。
@@ -55,6 +55,7 @@ pps run hello.pico            # -g でコンパイルして、C の VM のホス
 pps build hello.pico -g       # hello.ppb とデバッグ情報 hello.ppd
 pps check hello.pico          # 型検査だけ（エラーは見つけた順に 20 個まで。--max-errors N で変える）
 pps dis hello.ppb             # 逆アセンブル（隣の .ppd があればソースの行も）
+pps upload hello.pico         # USB シリアルで実機（NuttX の NSH）に送って実行（vm/port/nuttx/README.md）
 ```
 
 一緒にコンパイルするファイルは、スクリプトの行頭に `// with: ../std/std.pico` のように書きます（そのファイルからの相対パス）。

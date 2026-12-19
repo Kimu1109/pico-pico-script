@@ -71,6 +71,14 @@ config PPS_MODULE_MAX
 	int "Largest .ppb loaded from a file (bytes)"
 	default 16384
 
+config PPS_MOUNT_TMPFS
+	bool "Mount tmpfs at /tmp when it is missing"
+	default y
+	depends on FS_TMPFS && !DISABLE_MOUNTPOINT
+	---help---
+		pps recv PATH・pps FILE の前に、/tmp がなければ tmpfs をマウントする（RAM の上なので電源を切ると消える）。
+		RP2350 のボードの初期化は tmpfs をマウントしないため。build.sh rp2350 は FS_TMPFS を有効にする。
+
 config PPS_BENCH_LUA
 	bool "pps bench: compare with Lua 5.4 (DESIGN.md P5)"
 	default n

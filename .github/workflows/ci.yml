@@ -134,7 +134,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: install tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi kconfig-frontends-nox genromfs xxd
-      - name: sim (NSH で pps selftest と、Lua との比較 pps bench)
+      - name: sim (NSH で pps selftest、Lua との比較 pps bench、pps upload → pps recv)
         run: PPS_BENCH=1 sh vm/port/nuttx/build.sh sim
       # UF2 を作るための picotool（USB の機能は使わないので libusb なしでビルドする）
       - uses: actions/cache@v4

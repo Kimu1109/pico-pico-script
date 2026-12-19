@@ -10,7 +10,7 @@ MODULE    = $(CONFIG_PICO_PICO_SCRIPT)
 PPS_VM := $(if $(wildcard $(CURDIR)/vm/src/interp.c),$(CURDIR)/vm,$(abspath $(CURDIR)/../..))
 
 VPATH  += $(PPS_VM)/src
-CSRCS   = interp.c loader.c verify.c mem.c pps_natives.c pps_tests.c
+CSRCS   = interp.c loader.c verify.c mem.c pps_natives.c pps_tests.c pps_recv.c
 MAINSRC = pps_main.c
 
 CFLAGS += ${INCDIR_PREFIX}$(PPS_VM)/include ${INCDIR_PREFIX}$(PPS_VM)/src

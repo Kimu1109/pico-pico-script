@@ -129,11 +129,18 @@ endif()
 add_executable(pps_nuttx_host
     ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_main.c
     ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_natives.c
-    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_tests.c)
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_tests.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_recv.c)
 target_include_directories(pps_nuttx_host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nuttx ${PROJECT_SOURCE_DIR}/vm/port/nuttx)
 target_link_libraries(pps_nuttx_host PRIVATE ppsvm)
 set_target_properties(pps_nuttx_host PROPERTIES C_EXTENSIONS ON) # clock_gettime / open
 add_test(NAME nuttx.host_selftest COMMAND pps_nuttx_host selftest)
+if(PPS_BUILD_TOOLS)
+    # pps upload ⇔ pps recv（DESIGN.md §8 P14）。偽の NSH（tests/tools/fake_nsh.sh）が pps_nuttx_host を動かす
+    add_test(NAME tools.pps_upload
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/pps_upload.sh ${PPS_CARGO_DIR}/debug/pps
+                     $<TARGET_FILE:pps_nuttx_host> ${CMAKE_BINARY_DIR}/pps_upload ${PROJECT_SOURCE_DIR})
+endif()
 
 if(PPS_BUILD_TOOLS)
     # 生成して置いてあるファイル（pps_tests.c・pps_natives.[ch]）が、もとの .pico と合っていること

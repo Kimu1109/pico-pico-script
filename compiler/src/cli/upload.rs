@@ -1,0 +1,176 @@
+//! pps upload — モジュールを実機の NSH に送る（DESIGN.md §10.3・§8 P14、通信は `crate::upload`）
+//!
+//!   pps upload <in.pico>... | <module.ppb> [--port PORT | --exec CMD] [--run [EXPORT]] [--save PATH] [--timeout SECS]
+//!
+//! - `.pico` は `-g` 付きでコンパイルする（`// with:` も読む）。`.ppb` なら隣の `.ppd` があれば使う。
+//! - `--save` がなければ `pps recv - EXPORT` で受けてすぐ実行し、出力を `nsh> ` が出るまで流す。
+//!   `--save PATH` なら `pps recv PATH` でファイルに書き、`--run` があれば続けて `pps PATH EXPORT` を実行する。
+//! - トラップの pc は手元のデバッグ情報でソースの位置にして表示する（マイコンにデバッグ情報を置かない）。
+//! - シリアルポートは普通のファイルとして開き、`stty` で raw・115200 bps にする（Linux・macOS）。
+//!   既定のポートは Linux が `/dev/ttyACM0`、macOS が最初の `/dev/cu.usbmodem*`。
+//! - `--exec CMD`：シリアルポートの代わりに、`sh -c CMD` の標準入出力と話す（NuttX の sim、テストの偽の機器）。
+//! - 環境変数 `PPS_UPLOAD_TRACE` があれば、やりとりを標準エラーに出す。
+
+use std::fs::OpenOptions;
+use std::path::Path;
+use std::process::{Command, ExitCode, Stdio};
+use std::time::Duration;
+
+use ppstools::debug::Ppd;
+
+use crate::upload::{session, Options};
+
+const U: &str = "upload <in.pico>... | <module.ppb> [--port PORT | --exec CMD] [--run [EXPORT]] [--save PATH] [--timeout SECS]";
+
+fn usage() -> ExitCode {
+    eprintln!("usage: pps {U}");
+    ExitCode::from(2)
+}
+
+fn is_input(s: &str) -> bool {
+    s.ends_with(".pico") || s.ends_with(".ppb")
+}
+
+pub fn main(args: &[String]) -> ExitCode {
+    let (mut inputs, mut port, mut exec) = (Vec::new(), None::<String>, None::<String>);
+    let mut opts = Options::default();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        let mut value = || {
+            i += 1;
+            args.get(i).cloned()
+        };
+        match a {
+            "--port" => match value() {
+                Some(v) => port = Some(v),
+                None => return usage(),
+            },
+            "--exec" => match value() {
+                Some(v) => exec = Some(v),
+                None => return usage(),
+            },
+            "--save" => match value() {
+                Some(v) => opts.save = Some(v),
+                None => return usage(),
+            },
+            "--timeout" => match value().and_then(|v| v.parse::<f64>().ok()).filter(|t| *t > 0.0) {
+                Some(t) => opts.timeout = Some(Duration::from_secs_f64(t)),
+                None => return usage(),
+            },
+            "--run" => {
+                opts.run = true;
+                // 続く引数が入力でもオプションでもなければ、呼ぶエクスポートの名前
+                if let Some(n) = args.get(i + 1).filter(|n| !n.starts_with('-') && !is_input(n)) {
+                    opts.export = Some(n.clone());
+                    i += 1;
+                }
+            }
+            s if s.starts_with('-') => return usage(),
+            s => inputs.push(s.to_string()),
+        }
+        i += 1;
+    }
+    if inputs.is_empty() || (port.is_some() && exec.is_some()) {
+        return usage();
+    }
+    let (module, ppd) = match load(&inputs) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(1);
+        }
+    };
+    let result = match exec {
+        Some(cmd) => via_command(&cmd, &module, ppd.as_ref(), &opts),
+        None => via_serial(port.as_deref(), &module, ppd.as_ref(), &opts),
+    };
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("pps upload: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// 送るモジュールとデバッグ情報
+fn load(inputs: &[String]) -> Result<(Vec<u8>, Option<Ppd>), String> {
+    if inputs.len() == 1 && inputs[0].ends_with(".ppb") {
+        let bytes = std::fs::read(&inputs[0]).map_err(|e| format!("{}: {e}", inputs[0]))?;
+        let ppd_path = format!("{}.ppd", inputs[0].strip_suffix(".ppb").unwrap_or(&inputs[0]));
+        let ppd = std::fs::read_to_string(&ppd_path).ok().and_then(|t| Ppd::parse(&t).ok());
+        return Ok((bytes, ppd));
+    }
+    if inputs.iter().any(|i| !i.ends_with(".pico")) {
+        return Err("pps upload: give .pico files or one .ppb".into());
+    }
+    let all = super::pps::expand_with(inputs)?;
+    let mut srcs = Vec::new();
+    for f in &all {
+        srcs.push(std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?);
+    }
+    let out = crate::compile_sources(&srcs).map_err(|d| d.render(&all))?;
+    let ppd = crate::debug_info(&out, &all);
+    Ok((out.module.to_bytes(), Some(ppd)))
+}
+
+fn via_command(cmd: &str, module: &[u8], ppd: Option<&Ppd>, opts: &Options) -> Result<bool, String> {
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(cmd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{cmd}: {e}"))?;
+    let stdout = child.stdout.take().expect("piped stdout");
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let r = session(stdout, &mut stdin, module, ppd, opts, &mut std::io::stdout());
+    drop(stdin);
+    let _ = child.kill();
+    let _ = child.wait();
+    r
+}
+
+fn default_port() -> Result<String, String> {
+    if cfg!(target_os = "macos") {
+        let mut found: Vec<String> = std::fs::read_dir("/dev")
+            .map_err(|e| format!("/dev: {e}"))?
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("cu.usbmodem"))
+            .map(|n| format!("/dev/{n}"))
+            .collect();
+        found.sort();
+        found.into_iter().next().ok_or_else(|| "no /dev/cu.usbmodem* found; give --port".into())
+    } else {
+        Ok("/dev/ttyACM0".into())
+    }
+}
+
+fn via_serial(port: Option<&str>, module: &[u8], ppd: Option<&Ppd>, opts: &Options) -> Result<bool, String> {
+    if cfg!(windows) {
+        return Err("serial ports are supported on Linux and macOS only".into());
+    }
+    let port = match port {
+        Some(p) => p.to_string(),
+        None => default_port()?,
+    };
+    if !Path::new(&port).exists() {
+        return Err(format!("{port}: no such port (connect the board, or give --port)"));
+    }
+    let file = OpenOptions::new().read(true).write(true).open(&port).map_err(|e| format!("{port}: {e}"))?;
+    // raw モード（行の編集・エコー・改行の変換をしない）と速さ。stty は標準入力の端末を設定する（Linux・macOS 共通）
+    let st = Command::new("stty")
+        .args(["raw", "-echo", "115200"])
+        .stdin(file.try_clone().map_err(|e| format!("{port}: {e}"))?)
+        .status()
+        .map_err(|e| format!("stty: {e}"))?;
+    if !st.success() {
+        return Err(format!("stty could not configure {port}"));
+    }
+    let reader = file.try_clone().map_err(|e| format!("{port}: {e}"))?;
+    let mut writer = file;
+    session(reader, &mut writer, module, ppd, opts, &mut std::io::stdout())
+}

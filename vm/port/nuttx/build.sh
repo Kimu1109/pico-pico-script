@@ -2,7 +2,7 @@
 # NuttX に pps を入れてビルドする（README.md を参照。CI の nuttx ジョブもこれを使う）。
 #
 #   sh vm/port/nuttx/build.sh sim               NuttX の sim（Linux 上で動く NuttX）でビルドし、
-#                                               NSH から pps selftest を走らせて結果を確かめる
+#                                               NSH から pps selftest を走らせ、cargo があれば pps upload → pps recv も確かめる
 #   sh vm/port/nuttx/build.sh rp2350 [CONFIG]   Raspberry Pi Pico 2（RP2350）向けにビルドする。
 #                                               CONFIG は nsh（UART0、既定）か usbnsh（USB の CDC/ACM）。
 #                                               picotool が PATH にあれば nuttx.uf2 も作る
@@ -73,6 +73,8 @@ configure() { # configure BOARD:CONFIG
     fi
     ./tools/configure.sh -l "$1" >/dev/null
     kconfig-tweak --enable PICO_PICO_SCRIPT
+    # pps recv PATH・pps FILE のための /tmp（RAM の上の tmpfs。pps が無ければマウントする、Kconfig の PPS_MOUNT_TMPFS）
+    kconfig-tweak --enable FS_TMPFS
     if [ "${PPS_BENCH:-0}" = 1 ]; then
         kconfig-tweak --enable PPS_BENCH_LUA
         kconfig-tweak --set-val PPS_STACKSIZE 16384
@@ -100,6 +102,29 @@ sim)
     if [ -n "$bench_cmd" ]; then
         printf '%s\n' "$out" | grep -q '^bench ok' || { echo "pps bench failed" >&2; exit 1; }
         echo "OK: pps bench"
+    fi
+    # PC の pps upload から NSH の pps recv へ送る（DESIGN.md §8 P14）。sim の標準入出力を機器の代わりにする
+    if command -v cargo >/dev/null 2>&1; then
+        (cd "$root" && cargo build -q -p ppsc --bin pps)
+        pps="$root/target/debug/pps"
+        dev="cd '$NUTTX_DIR' && exec ./nuttx"
+        e2e="$root/tests/e2e"
+        std_expect=$(printf '%s\n' -5 4000000000 hello '0 7 10 4294967295 -2147483648 2147483647' ab-1 true)
+        got=$(cd "$e2e" && timeout 60 "$pps" upload std.pico --exec "$dev") || { echo "pps upload failed" >&2; exit 1; }
+        [ "$got" = "$std_expect" ] || { printf 'pps upload: unexpected output\n%s\n' "$got" >&2; exit 1; }
+        got=$(cd "$e2e" && timeout 60 "$pps" upload std.pico --save /tmp/std.ppb --run main --exec "$dev") ||
+            { echo "pps upload --save --run failed" >&2; exit 1; }
+        [ "$got" = "$(printf 'saved %s bytes to /tmp/std.ppb\n%s' "$(cd "$e2e" && "$pps" build std.pico -o /tmp/pps-std.ppb && wc -c </tmp/pps-std.ppb | tr -d ' ')" "$std_expect")" ] ||
+            { printf 'pps upload --save --run: unexpected output\n%s\n' "$got" >&2; exit 1; }
+        if got=$(cd "$e2e" && timeout 60 "$pps" upload trap_backtrace.pico --exec "$dev"); then
+            echo "pps upload: expected a trap" >&2; exit 1
+        fi
+        printf '%s\n' "$got" | grep -qx '  at get (inc/backtrace_lib.pico:5:5)' &&
+            printf '%s\n' "$got" | grep -qx '  called from main (trap_backtrace.pico:26:9)' ||
+            { printf 'pps upload: no backtrace\n%s\n' "$got" >&2; exit 1; }
+        echo "OK: pps upload (pps recv - / pps recv PATH on tmpfs / backtrace)"
+    else
+        echo "cargo がないので pps upload の確認は飛ばします" >&2
     fi
     ;;
 rp2350)

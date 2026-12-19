@@ -10,6 +10,8 @@ nsh> pps selftest NAME        # 1件だけ
 nsh> pps info                 # VM の構成と RAM の使用量
 nsh> pps /data/prog.ppb main  # ファイルのモジュールを読んで export fn main を呼ぶ
 nsh> pps bench [REPEAT]       # Lua 5.4 との比較（PPS_BENCH=1 でビルドしたときだけ。bench/README.md）
+nsh> pps recv - [EXPORT]      # 標準入力からモジュールを受け取って実行する（PC の pps upload が使う）
+nsh> pps recv /tmp/prog.ppb   # 受け取ってファイルに書く
 ```
 
 ネイティブ関数は posix の `pps_run` と同じ、標準の `write_str`・`millis`（`std/std.pico`）と `test_add` です（posix の VM テスト用の `check`・`print_*` と、任意の `write_f32` はありません。`std/std_f32.pico` を使う e2e テストは埋め込みません）。
@@ -74,6 +76,37 @@ Lua は `setjmp` を使うので `CONFIG_ARCH_SETJMP_H` を選び、数学ライ
 
 設定（`CONFIG_PPS_*`）：f32 命令、TRUSTED、computed goto、値スタック・呼び出しスタック・RAM 領域・スロット・
 検証用バッファの大きさ、ファイルから読むモジュールの最大の大きさ、タスクのスタック。
+
+## PC から送って動かす（pps upload）
+
+UF2 を作り直さずに、PC の `pps upload` で USB シリアル（`usbnsh`）か UART（`nsh`）の NSH にスクリプトを送れます
+（docs/DESIGN.md §5.1「実機への転送」）。`.pico` は `-g` でコンパイルし、トラップの pc を手元の `.ppd` でソースの位置にして表示します。
+
+```sh
+pps upload prog.pico std/std.pico                  # 送ってすぐ main を呼ぶ（pps recv -）。出力は nsh> が出るまで流れる
+pps upload prog.pico --run step                    # export fn step を呼ぶ
+pps upload prog.pico --save /tmp/prog.ppb          # /tmp（tmpfs）に書くだけ。後で NSH から pps /tmp/prog.ppb
+pps upload prog.pico --save /tmp/prog.ppb --run    # 書いてから pps /tmp/prog.ppb main
+pps upload prog.ppb --port /dev/ttyUSB0            # .ppb もそのまま（隣に .ppd があれば使う）。ポートを指定
+```
+
+- 既定のポートは Linux が `/dev/ttyACM0`、macOS が最初の `/dev/cu.usbmodem*` です。`stty` で raw・115200 bps にします。
+  ほかのプログラム（picocom など）がポートを開いていれば閉じてください。Windows には対応していません。
+- 送る本体は base64 と CRC32 付きで、壊れていれば `pps recv: error: CRC mismatch` などで止まります（ファイルは残りません）。
+  `pps recv -` で受けられる大きさは `CONFIG_PPS_MODULE_MAX`（既定 16 KB）までです。
+- `/tmp` は RAM の上の tmpfs で、電源を切ると消えます。`build.sh` は `CONFIG_FS_TMPFS` を有効にし、`pps` は `/tmp` がなければ
+  マウントします（`CONFIG_PPS_MOUNT_TMPFS`）。
+- `--exec CMD` を付けると、シリアルポートの代わりに `sh -c CMD` の標準入出力と話します。NuttX の sim に送るには
+  `pps upload prog.pico --exec 'cd build-nuttx/nuttx && exec ./nuttx'` です（`build.sh sim` はこれで確かめます）。
+- うまくいかないときは、環境変数 `PPS_UPLOAD_TRACE=1` でやりとりを標準エラーに出せます。
+
+### 実機で pps FILE を確かめる手順
+
+1. この README の「実機で動かす」で、`usbnsh` の UF2（`pps recv` と tmpfs の入った、2026-12-19 以降のもの）を書き込みます。
+2. 端末を閉じてから、PC で `pps upload tests/e2e/std.pico --save /tmp/std.ppb` を実行し、`saved N bytes to /tmp/std.ppb` を確かめます。
+3. 端末でつなぎ直し、`nsh> ls -l /tmp` で `std.ppb` があること、`nsh> pps /tmp/std.ppb` で `-5`・`4000000000`・`hello` … が出ることを確かめます。
+4. 端末を閉じ、`pps upload tests/e2e/trap_backtrace.pico` で、トラップがソースの位置（`at get (inc/backtrace_lib.pico:5:5)` など）で出ることを確かめます。
+5. 結果を `bench/README.md` の「実機での確認」に記録してください。
 
 ## 実機で動かす
 

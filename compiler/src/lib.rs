@@ -16,6 +16,7 @@ pub mod parser;
 pub mod project;
 pub mod testing;
 pub mod types;
+pub mod upload;
 
 pub use compile::Output;
 pub use diag::Diag;

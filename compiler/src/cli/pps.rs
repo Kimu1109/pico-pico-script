@@ -4,6 +4,8 @@
 //!   pps check <in.pico>...
 //!   pps run <in.pico>... [--export NAME] [-- pps_run のオプション...]
 //!   pps run <module.ppb> [--export NAME] [-- pps_run のオプション...]
+//!   pps upload <in.pico|module.ppb>... [--port PORT | --exec CMD] [--run [EXPORT]] [--save PATH]
+//!                                実機の NSH に送る（NuttX の pps recv、DESIGN.md §10.3）
 //!   pps dis | asm | bind ...     ppsdis・ppsasm・ppsbind と同じ
 //!   pps lsp                      言語サーバー（標準入出力）
 //!
@@ -20,6 +22,9 @@ commands:
   check <in.pico>... [--max-errors N]               type-check only (at most N errors, default 20, 0 = no limit)
   run <in.pico|module.ppb>... [--export NAME] [-- pps_run options...]
                                                     compile with -g and run with pps_run
+  upload <in.pico|module.ppb>... [--port PORT | --exec CMD] [--run [EXPORT]] [--save PATH]
+                                                    send to NSH on a board (pps recv) and run it,
+                                                    or save it with --save (and run it with --run)
   dis <module.ppb> [--ppd FILE] [--pc PC]...        disassemble (ppsdis)
   asm <in.ppsa> -o <out.ppb>                        assemble (ppsasm)
   bind DECL.pico... -o OUT.c --table NAME [--header OUT.h]   C bindings (ppsbind)
@@ -37,6 +42,7 @@ pub fn main(prog: &str, args: &[String]) -> ExitCode {
         "build" => build(rest),
         "check" => check(rest),
         "run" => run(rest),
+        "upload" => super::upload::main(rest),
         "dis" => ppstools::cli::dis::main(&format!("{prog} dis"), rest),
         "asm" => ppstools::cli::asm::main(&format!("{prog} asm"), rest),
         "bind" => super::bind::main(&format!("{prog} bind"), rest),
@@ -62,7 +68,7 @@ fn usage(line: &str) -> ExitCode {
 }
 
 /// 入力に、最初の入力の `// with:` のファイルを足す（すでに入力にあるものは足さない）
-fn expand_with(inputs: &[String]) -> Result<Vec<String>, String> {
+pub(crate) fn expand_with(inputs: &[String]) -> Result<Vec<String>, String> {
     let mut all: Vec<String> = inputs.to_vec();
     let first = Path::new(&inputs[0]);
     let src = std::fs::read_to_string(first).map_err(|e| format!("{}: {e}", first.display()))?;

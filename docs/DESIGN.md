@@ -578,6 +578,7 @@ PC の道具を1つのコマンド `pps`（Rust、クレート `ppsc` のバイ�
 | `pps build <in.pico>... [-o out.ppb] [-g] [--disasm] [--max-errors N]` | コンパイル（`ppsc` と同じ）。`-o` を省くと、最初の入力の拡張子を `.ppb` にしたファイル |
 | `pps check <in.pico>... [--max-errors N]` | 型検査だけ（何も書かない） |
 | `pps run <in.pico>... [--export NAME] [-- オプション...]` | `-g` でコンパイルして（一時ディレクトリに書く）、C の VM のホスト `pps_run` で export fn NAME（既定 `main`）を呼ぶ。`.ppb` を1つ渡せばそのまま実行。`--` の後ろは `pps_run` のオプション（`--set` など）。終了コードは `pps_run` のもの |
+| `pps upload <in.pico>... \| <module.ppb> [--port PORT \| --exec CMD] [--run [EXPORT]] [--save PATH]` | 実機の NSH に送る（P14、下の「実機への転送」） |
 | `pps dis`・`pps asm`・`pps bind` | `ppsdis`・`ppsasm`・`ppsbind` と同じ |
 | `pps lsp` | 言語サーバー（LSP、標準入出力） |
 
@@ -594,6 +595,23 @@ PC の道具を1つのコマンド `pps`（Rust、クレート `ppsc` のバイ�
   - ホバー・定義へ移動・補完は、エラーの後ろの部分でも効く（構文のエラーは、読み飛ばした部分を除いて解析する。P16）
 - **VS Code の拡張**（`editors/vscode/`）：`.pico` の色付け（TextMate 文法）と、`pps lsp` を起動して言語サーバーにつなぐ部分。
   `pps` の場所は設定 `pps.path`（既定は `PATH` の `pps`）。
+
+- **実機への転送**（P14、§9 の 14）：`pps upload` は `.pico` を `-g` でコンパイルし（`// with:` も読む。`.ppb` なら隣の `.ppd` を使う）、
+  シリアルポートの NSH に NuttX のアプリのコマンド `pps recv` を打って本体を送ります。
+  - 送る形（`vm/port/nuttx/pps_recv.h`）：見出しの行 `PPB <長さ> <CRC32 の 16 進 8 桁>`、RFC 4648 の base64 の行（76 文字ずつ）、
+    終わりの行 `end`。CRC32 は zlib と同じもの。`pps recv` は始めに `pps recv: ready`、終わりに `pps recv: ok N bytes` か
+    `pps recv: error: 理由` を 1 行で返します。PC の側は、この目印の行とプロンプト `nsh> `（後ろの端末の制御列は除く）だけを見るので、
+    端末のエコーがあってもかまいません。
+  - `--save` がなければ `pps recv - EXPORT`：`CONFIG_PPS_MODULE_MAX`（既定 16KB、ファイルから読むときと同じバッファ）に受けて、
+    すぐ export fn EXPORT（既定 `main`）を呼びます。`--save PATH` なら `pps recv PATH` でファイルに書き（CRC が合わなければ消す）、
+    `--run` があれば続けて `pps PATH EXPORT` を実行します。
+  - 実行の出力は `nsh> ` が出るまで画面に流し、トラップの pc（`trap: ... at pc=N`・`called from pc=N`）は手元の `.ppd` で
+    `pps_run` と同じ形のソースの位置にします（マイコンにデバッグ情報を置かない）。トラップ・ロードの失敗なら終了コード 1。
+  - シリアルポートは普通のファイルとして開き、`stty raw -echo 115200` をかけます（Linux・macOS。Windows は対応しない）。
+    既定のポートは Linux が `/dev/ttyACM0`、macOS が最初の `/dev/cu.usbmodem*`。`--exec CMD` なら、シリアルポートの代わりに
+    `sh -c CMD` の標準入出力と話します（NuttX の sim や、テストの偽の機器）。
+  - 実機のファイルシステムは tmpfs（RAM の上、電源を切ると消える）だけです。`build.sh` は `CONFIG_FS_TMPFS` を有効にし、
+    `pps` は `/tmp` がなければ tmpfs をマウントします（Kconfig の `PPS_MOUNT_TMPFS`。RP2350 のボードの初期化はマウントしない）。
 
 UF2：CI の NuttX のジョブで picotool（2.3.1、libusb なし）をビルドし、RP2350 向けの UF2（`usbnsh` で `pps bench` 入り、`nsh`）を
 成果物 `pps-rp2350-uf2` として残します（`vm/port/nuttx/README.md`）。
@@ -803,6 +821,7 @@ uint32_t pps_trap_caller_pc(const pps_vm *vm, uint16_t level); /* level 段上�
 | P11 | プレイグラウンド（§5.2） | wasm のコンパイラと VM で、言語ガイドの例と e2e テストの一部をコンパイル・実行して出力を確かめるテスト（Node）がある。トラップのバックトレースがソースの位置で出るテストがある。CI がページをビルドし、main で GitHub Pages に公開する |
 | P12 | 文字列（§4.8） | §4.8 の機能（フィールド・ROM の表・戻り値・範囲・`==`・`match`・`print`／`println`・`f"..."`・空の初期値）に `tests/compiler/` のゴールデンと `tests/e2e/` の実行テスト、型エラーのテストがある。`RET2`・n_ret = 2・version 2 に `tests/vm/` のテスト（拒否されるべきモジュールを含む）がある。`str` の引数を3言語のバインドで受け取る e2e がある。使われない関数を入れないことのテストがある。e2e・ベンチ・NuttX・プレイグラウンドを `println` に移す。VM の Flash を測って `bench/README.md` に記録 |
 | P13 | ローカルの配列・構造体と 64KB の制限の解除（§4.9、version 3） | ローカルの配列・構造体（再帰・参照・範囲・リテラル）にゴールデン・e2e・型エラー（参照が外に出る例を含む）のテストがある。`LADDR`・12 B の関数表・32 B のヘッダ・フレーム領域の溢れ（`PPS_E_STACK`）・アリーナとの衝突に `tests/vm/` のテスト（拒否されるべきモジュールを含む）がある。64KB を超えるグローバル・ROM の表を読み書きする e2e がある（posix）。C の API の変更をポート・3 言語のバインド・`web/vm/` に入れる。プレイグラウンドの多倍長の例を、ローカルの配列を使う形に直す。VM の Flash と `pps_vm` を測って `bench/README.md` に記録（§1 の目標の内） |
+| P14 | 実機への転送（§5.1 の `pps upload`、NuttX の `pps recv` と tmpfs） | `pps recv` を NuttX の sim で確かめるテストと、`pps upload` を偽の機器で確かめるテストがある。実機の設定で tmpfs が使え、`pps FILE` を実機で確かめる手順を `vm/port/nuttx/README.md` に書く |
 | P16 | 複数のエラー（§5） | 複数のエラーのテスト（コマンド・言語サーバー・プレイグラウンド）がある。エラーを重ねて出さないことのテストがある |
 
 P6 は2段階で進め、段階ごとに実機で測ります（測り方と結果は `bench/README.md`）。P5 で、遅い理由が命令の数（レジスタ型の Lua の約2倍）と、`-Os` で振り分けが1か所にまとめられることだと分かったためです。
@@ -863,6 +882,14 @@ P13 は完了条件を満たしました（2026-12-19）。VM の Flash は §1 
 ファジングのコーパスは version 3 で作り直しました（`tests/fuzz/README.md`）。posix の `pps_run` は 64KB を超える e2e のために RAM の上限を
 1MB にしたので、bss が 1MB に増えています（PC だけの話でマイコンのポートは変わりません）。NuttX の sim と実機（RP2350）ではまだ確かめていません。
 
+P14 は完了条件を満たしました（2026-12-19）。VM（`vm/src`）は変えていません。NuttX のアプリに `pps recv`（`vm/port/nuttx/pps_recv.c`）を、
+PC に `pps upload`（`compiler/src/upload.rs`・`cli/upload.rs`）を足しました。テストは、偽の NSH（`tests/tools/fake_nsh.sh`）が PC で
+ビルドした NuttX のアプリを動かす `tests/tools/pps_upload.sh`（CTest の `tools.pps_upload`：受けて実行・エコーあり・`--save`・`--run`・
+バックトレース・壊れた本体の拒否・`pps recv` のない機器・プロンプトの出ない機器）、Rust の単体テスト（CRC32・base64・制御列）、
+`build.sh sim` での NuttX の sim への `pps upload`（`pps recv -`、tmpfs の `/tmp` への `pps recv PATH`、バックトレース）です。
+RP2350（`usbnsh`）のファームウェアの text は 225,132 B から 233,092 B（+7,960 B）に増えました。大半は tmpfs で、`pps recv` は約 0.9 KB です。
+実機で確かめる手順は `vm/port/nuttx/README.md` の「実機で pps FILE を確かめる手順」にあり、実機ではまだ確かめていません。
+
 テスト用のネイティブ関数として、posix ポートは標準の2つ（`write_str(s: str)`、`millis() -> u32`。§4.8）と f32 の `write_f32(v: f32)`（`%g`）、VM テスト（`tests/vm/*.ppsa`）用の `print_i32(v: i32)`・`print_u32(v: u32)`・`print_str(s: str)`（1 行ずつ出す。P12 で標準から外し、posix のテスト用にだけ残した）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
 
 ## 9. 未決事項
@@ -895,9 +922,13 @@ P13 は完了条件を満たしました（2026-12-19）。VM の Flash は §1 
 
 13. **複数のエラー**（2026-12-19）：§10.5（E）の「確認すること」をおすすめの案で決めた（§5、P16）。上限は既定 20 個（`--max-errors N`）、エラーが 1 つでもあれば `.ppb`・`.ppd` は書かない。
 
+14. **実機への転送**（2026-12-19）：§10.3（C）の「確認すること」をすべておすすめの案で決めた（§5.1「実機への転送」、P14）。
+    転送は自前の `pps recv`（base64＋CRC32。zmodem は使わない）、PC は Linux と macOS（Windows は後で）、ファイルシステムは
+    tmpfs だけ（Flash の上の littlefs などは見送る）、受信のバッファは 16KB（ファイルから読むときの `CONFIG_PPS_MODULE_MAX` を共用）。
+
 後で決めるもの（v1 では見送る）：
 
-次の 3 つは §10 に案（未承認）をまとめた：実機への転送（C）、文字列の組み立て・if 式・ラベル付きの break（D）、複数のエラー（E）。A・B は決めた（12）。E は決めた（13）。
+§10 に案をまとめたもののうち、A・B は 12、E は 13、C は 14 で決めた。D（文字列の組み立て・if 式・ラベル付きの break）は §10 を参照。
 
 - ネイティブ番号の固定モード（§6.1）
 - コルーチン `SUSPEND`（コンパイラが状態機械に変換し、状態は寿命の長いアリーナに置く）
@@ -905,13 +936,12 @@ P13 は完了条件を満たしました（2026-12-19）。VM の Flash は §1 
 - 決まった大きさのバッファへの文字列の組み立て（数値の書式を含む）、if 式、ラベル付きの break
 - i64（タイムスタンプ用）
 - 外部から受け取るバイトコードの署名検証
-- 実機への転送（`pps upload`：USB シリアルで NSH に `.ppb` を送る）
 
 済んだもの：比較＋分岐の融合命令は P5 で出現頻度を測り、P6 の段階2で入れた（§8）。
 
 ## 10. 次の候補（P13〜P16、未承認の案）
 
-2026-12-18 に、§9 の「後で決めるもの」から次の 5 つ（A〜E）を選び、案をまとめました。**A・B は同じ日にユーザーの了承を得て、§9 の 12・§4.9・§8 の P13 に組み込みました。C・D はまだ了承を得ていません。E は 2026-12-19 に了承を得て、§9 の 13・§5・§8 の P16 に組み込みました。**
+2026-12-18 に、§9 の「後で決めるもの」から次の 5 つ（A〜E）を選び、案をまとめました。**A・B は同じ日にユーザーの了承を得て、§9 の 12・§4.9・§8 の P13 に組み込みました。D はまだ了承を得ていません。E は 2026-12-19 に了承を得て、§9 の 13・§5・§8 の P16 に、C も同じ日に了承を得て、§9 の 14・§5.1・§8 の P14 に組み込みました。**
 実装を始める前に、各案の「確認すること」をユーザーに聞き、決まったら §9 の「決定済み」に移して、§4・§8 と spec/bytecode.md に組み込みます。
 案の中の「おすすめ」は、まとめたときの提案です。
 
@@ -1025,7 +1055,7 @@ RAM 領域： | グローバル | アリーナ →        ← フレーム領域
 
 **見込み**：VM の Flash は +10〜30 B（ヘッダの読み取りが広くなる）。`pps_vm` は変わらない。
 
-### 10.3 C：実機への転送（`pps upload`）と NuttX のファイルシステム
+### 10.3 C：実機への転送（`pps upload`）と NuttX のファイルシステム（了承済み。§5.1・§9 の 14）
 
 今は実機でスクリプトを変えるたびに UF2 を作り直しています。また、2026-12-18 の実機の確認（`bench/results/2026-12-18-rp2350-p12.md`）では、
 UF2 に書き込めるファイルシステムがなく、`pps FILE` を確かめられませんでした。

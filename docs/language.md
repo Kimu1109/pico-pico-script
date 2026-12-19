@@ -495,6 +495,8 @@ pps run prog.pico std/std.pico      # pps run はいつも -g でコンパイル
 ```
 
 マイコンが表示した pc は、`ppsdis prog.ppb --pc 16` でソースの位置にできます（[`spec/debug.md`](../spec/debug.md)）。
+NuttX の実機には `pps upload prog.pico std/std.pico` で送って実行でき、トラップは手元の `.ppd` でソースの位置になります
+（[`vm/port/nuttx/README.md`](../vm/port/nuttx/README.md)）。
 
 ## 15. ないもの
 

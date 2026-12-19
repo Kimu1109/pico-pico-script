@@ -5,15 +5,18 @@
  *   pps selftest [NAME]      同上。NAME を付けるとそのテストだけ
  *   pps info                 VM の構成と RAM の使用量を表示する
  *   pps FILE.ppb [EXPORT]    ファイルからモジュールを読んで EXPORT（省略時 main）を呼ぶ
+ *   pps recv - [EXPORT]      標準入力からモジュールを受け取り（pps_recv.h、PC の pps upload）、そのまま呼ぶ
+ *   pps recv PATH            標準入力から受け取ってファイル PATH に書く（後で pps PATH で実行）
  *   pps bench [REPEAT]       Lua 5.4 との比較（bench/、CONFIG_PPS_BENCH_LUA のときだけ）
  *
- * VM に渡すバッファはすべて静的に確保する（大きさは Kconfig の CONFIG_PPS_*）。ネイティブ関数の表は
+ * VM に渡すバッファはすべて静的に確保する（大きさは Kconfig の CONFIG_PPS_*。pps recv - はファイルと同じ CONFIG_PPS_MODULE_MAX のバッファに受ける）。ネイティブ関数の表は
  * natives.pico から ppsbind で生成したもの（pps_natives.c）で、name_hash の昇順なので natives_sorted = 1。
  * このファイルはホスト側なので printf を使う（VM 本体の制約 DESIGN.md §7 は vm/src にだけ適用）。
  */
 #include <nuttx/config.h>
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -24,12 +27,16 @@
 #  include <nuttx/clock.h> /* perf_gettime・perf_getfreq */
 #endif
 
+#ifdef CONFIG_PPS_MOUNT_TMPFS
+#  include <sys/mount.h>
+#endif
 #ifdef CONFIG_PPS_BENCH_LUA
 #  include <stdlib.h>
 #  include "bench.h"
 #endif
 #include "pps_host.h"
 #include "pps_natives.h"
+#include "pps_recv.h"
 #include "pps_tests.h"
 #include "pps_vm.h"
 
@@ -280,13 +287,47 @@ static void info(void)
     );
 }
 
+/* /tmp がなければ tmpfs をマウントする（Kconfig の PPS_MOUNT_TMPFS。RP2350 のボードの初期化はマウントしない） */
+static void ensure_tmp(void)
+{
+#ifdef CONFIG_PPS_MOUNT_TMPFS
+    struct stat st;
+    if (stat("/tmp", &st) != 0 && mount(NULL, "/tmp", "tmpfs", 0, NULL) != 0) {
+        printf("cannot mount tmpfs at /tmp\n");
+    }
+#endif
+}
+
+/* モジュールを読んで entry を呼び、結果を表示する（トラップなら pc と呼び出し元。PC の pps upload がソースの位置にする） */
+static int run_module(uint32_t size, const char *entry)
+{
+    struct run_result r = run((const uint8_t *)g_module, size, entry);
+    fflush(stdout);
+    if (r.load != PPS_OK) {
+        printf("load failed: %s (pc=%" PRIu32 ")\n", status_name(r.load), pps_trap_pc(&g_vm));
+        print_callers(); /* __init でのトラップなら呼び出し元がある */
+        return 1;
+    }
+    if (r.no_entry) {
+        printf("export not found: %s\n", entry);
+        return 1;
+    }
+    if (r.call != PPS_OK) {
+        printf("trap: %s at pc=%" PRIu32 "\n", status_name(r.call), pps_trap_pc(&g_vm));
+        print_callers();
+        return 1;
+    }
+    return 0;
+}
+
 static int run_file(const char *path, const char *entry)
 {
-    struct run_result r;
     ssize_t n;
     size_t size = 0;
-    int fd = open(path, O_RDONLY);
+    int fd;
 
+    ensure_tmp();
+    fd = open(path, O_RDONLY);
     if (fd < 0) {
         printf("%s: cannot open\n", path);
         return 2;
@@ -304,24 +345,25 @@ static int run_file(const char *path, const char *entry)
         }
     }
     close(fd);
+    return run_module((uint32_t)size, entry);
+}
 
-    r = run((const uint8_t *)g_module, (uint32_t)size, entry);
-    fflush(stdout);
-    if (r.load != PPS_OK) {
-        printf("load failed: %s (pc=%" PRIu32 ")\n", status_name(r.load), pps_trap_pc(&g_vm));
-        print_callers(); /* __init でのトラップなら呼び出し元がある */
+/* pps recv - [EXPORT] ／ pps recv PATH */
+static int recv_cmd(int argc, char *argv[])
+{
+    uint32_t size;
+    if (argc < 3 || (strcmp(argv[2], "-") != 0 && argc > 3) || argc > 4) {
+        printf("usage: pps recv - [EXPORT] | pps recv PATH\n");
+        return 2;
+    }
+    if (strcmp(argv[2], "-") != 0) {
+        ensure_tmp();
+        return pps_recv(stdin, stdout, argv[2], NULL, 0, &size);
+    }
+    if (pps_recv(stdin, stdout, NULL, (uint8_t *)g_module, (uint32_t)sizeof(g_module), &size) != 0) {
         return 1;
     }
-    if (r.no_entry) {
-        printf("export not found: %s\n", entry);
-        return 1;
-    }
-    if (r.call != PPS_OK) {
-        printf("trap: %s at pc=%" PRIu32 "\n", status_name(r.call), pps_trap_pc(&g_vm));
-        print_callers();
-        return 1;
-    }
-    return 0;
+    return run_module(size, argc == 4 ? argv[3] : "main");
 }
 
 #ifdef CONFIG_PPS_BENCH_LUA
@@ -389,8 +431,11 @@ int main(int argc, char *argv[])
         return bench(argc >= 3 ? (unsigned)strtoul(argv[2], NULL, 10) : 3u);
     }
 #endif
+    if (strcmp(argv[1], "recv") == 0) {
+        return recv_cmd(argc, argv);
+    }
     if (argc > 3 || argv[1][0] == '-') {
-        printf("usage: pps [selftest [NAME] | info | FILE.ppb [EXPORT]"
+        printf("usage: pps [selftest [NAME] | info | FILE.ppb [EXPORT] | recv - [EXPORT] | recv PATH"
 #ifdef CONFIG_PPS_BENCH_LUA
                " | bench [REPEAT]"
 #endif
