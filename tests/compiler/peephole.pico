@@ -36,3 +36,25 @@ export fn entry(n: i32) -> i32 {
     }
     return s + u + v
 }
+
+// PUSH 2^k; MUL → PUSH k; SHL、PUSH_0; x; SUB → x; NEG、RET へ飛ぶ JMP → RET
+export fn shifts(x: i32, u: u32) -> i32 {
+    var a = x * 2 + x * 8
+    var b = (u * 128) as i32
+    var c = 0 - x
+    if x > 0 {
+        a += 1
+    } else {
+        a -= 1
+    }
+    return a + b + c
+}
+
+// then の後の JMP は関数の末尾の RET へ飛ぶので RET にする
+export fn tail(x: i32) {
+    if x > 0 {
+        counter += x
+    } else {
+        counter -= 1
+    }
+}

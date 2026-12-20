@@ -1,6 +1,8 @@
-; ppb version=3 flags=0x0000 globals=12 rom=4 code=119
+; ppb version=3 flags=0x0000 globals=12 rom=4 code=180
 .export ident -> func 2
 .export entry -> func 3
+.export shifts -> func 4
+.export tail -> func 5
 .gexport shown 8 4
 ; rom 0000: 01 02 03 04                                      ....
 
@@ -84,3 +86,46 @@
   0073  LDL 4
   0075  ADD
   0076  RET1
+
+.func 4 args=2 locals=5 max_stack=3 ret=1    ; shifts (export)
+  0077  LDL0
+  0078  PUSH_1
+  0079  SHL
+  007a  LDL0
+  007b  PUSH_I8 3
+  007d  SHL
+  007e  ADD
+  007f  STL 2
+  0081  LDL1
+  0082  PUSH_I8 7
+  0084  SHL
+  0085  STL 3
+  0087  LDL0
+  0088  NEG
+  0089  STL 4
+  008b  LDL0
+  008c  PUSH_0
+  008d  BR_LE_S 0094
+  008f  INCL 2, 1
+  0092  JMP_S 0097
+  0094  INCL 2, -1
+  0097  LDL2
+  0098  LDL3
+  0099  ADD
+  009a  LDL 4
+  009c  ADD
+  009d  RET1
+
+.func 5 args=1 locals=1 max_stack=2 ret=0    ; tail (export)
+  009e  LDL0
+  009f  PUSH_0
+  00a0  BR_LE_S 00ab
+  00a2  LDG 0
+  00a5  LDL0
+  00a6  ADD
+  00a7  STG 0
+  00aa  RET
+  00ab  LDG 0
+  00ae  ADDI8 -1
+  00b0  STG 0
+  00b3  RET

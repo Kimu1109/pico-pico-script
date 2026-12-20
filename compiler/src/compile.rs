@@ -219,6 +219,31 @@ enum PrintItem {
 }
 
 /// 隣り合う文字列の定数を 1 つにまとめる（空のものは捨てる）
+/// 文が print・println の呼び出しなら、その (println か, 引数)
+fn print_stmt(s: &Stmt) -> Option<(bool, &[Expr])> {
+    match &s.kind {
+        StmtKind::Expr(Expr { kind: ExprKind::Call(n, args), .. }) if n == "print" || n == "println" => {
+            Some((n == "println", args.as_slice()))
+        }
+        _ => None,
+    }
+}
+
+/// print・println の文の先頭の、書いたとおりの文字列（文字列リテラル、f"..." の最初の文字の部分、引数のない println の改行）
+fn lead_lit(s: &Stmt) -> Option<Vec<u8>> {
+    let (ln, args) = print_stmt(s)?;
+    let l = match args.first().map(|a| &a.kind) {
+        None if ln => b"\n".to_vec(),
+        Some(ExprKind::Str(v)) => v.clone(),
+        Some(ExprKind::FStr(parts)) => match parts.first() {
+            Some(FPartE::Lit(v)) => v.clone(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    (!l.is_empty()).then_some(l)
+}
+
 fn merge_lits(items: Vec<PrintItem>) -> Vec<PrintItem> {
     let mut out = Vec::new();
     let mut lit: Vec<u8> = Vec::new();
@@ -367,6 +392,15 @@ enum Step {
     IndexV(TE, TE, u32),
 }
 
+/// for のループ変数の範囲（0 以上で、次のものより小さい）
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LoopBound {
+    /// 定数より小さい
+    Below(u64),
+    /// スライスのローカル変数の要素数（2 セル目のローカルの番号）より小さい。ループの中で代入されない
+    Len(u8),
+}
+
 enum LV {
     Local(u8, Ty),
     Global(usize, Ty),
@@ -457,6 +491,8 @@ struct FnCtx {
     origins: HashMap<Pos, Origin>,
     /// 由来が強くなったローカル変数があった（もう一度作り直す）
     origin_grew: bool,
+    /// 今の位置で範囲が分かっている for のループ変数（番号, 範囲）。添字の検査を省くのに使う
+    loop_bounds: Vec<(u8, LoopBound)>,
     /// 本体の文にエラーがあった（コードは作らない）
     had_err: bool,
     /// 宣言の文がエラーになったローカル変数の名前（使う文のエラーは出さない。DESIGN.md §5）
@@ -478,6 +514,10 @@ pub struct Compiler<'a> {
     strs: HashMap<Vec<u8>, u32>,
     fx: Option<FnCtx>,
     const_ctx: bool,
+    /// 文の print・println の最後の文字列に足す、次の文の print の先頭の文字列（続けて書く定数をまとめる）
+    print_tail: Option<Vec<u8>>,
+    /// 文の print・println の先頭から除く文字列（前の文の print に移したもの）
+    print_lead: Option<Vec<u8>>,
     globals_size: u32,
     /// 言語サーバー用：名前を使った位置 → 宣言の位置と説明（DESIGN.md §5.1）
     refs: RefCell<BTreeMap<Pos, SymRef>>,
@@ -563,6 +603,8 @@ fn new_compiler(decls: &[Decl], fmap: Option<Vec<Option<u16>>>) -> Compiler<'_> 
         strs: HashMap::new(),
         fx: None,
         const_ctx: false,
+        print_tail: None,
+        print_lead: None,
         globals_size: 0,
         refs: RefCell::new(BTreeMap::new()),
         fmap,
@@ -3015,8 +3057,22 @@ impl<'a> Compiler<'a> {
         if ln {
             items.push(PrintItem::Lit(b"\n".to_vec()));
         }
+        let mut items = merge_lits(items);
+        if let Some(l) = self.print_lead.take() {
+            if let Some(PrintItem::Lit(s)) = items.first_mut() {
+                if s.starts_with(&l) {
+                    s.drain(..l.len());
+                    if s.is_empty() {
+                        items.remove(0);
+                    }
+                }
+            }
+        }
+        if let (Some(PrintItem::Lit(s)), Some(_)) = (items.last_mut(), &self.print_tail) {
+            s.extend(self.print_tail.take().unwrap());
+        }
         let mut seq = Vec::new();
-        for it in merge_lits(items) {
+        for it in items {
             let call = match it {
                 PrintItem::Lit(s) => {
                     let v = self.str_lit(&s, pos)?;
@@ -3645,10 +3701,22 @@ impl<'a> Compiler<'a> {
         let fx = self.fx.as_mut().unwrap();
         fx.scopes.push(Vec::new());
         let saved = fx.next;
-        for s in &b.stmts {
+        let mut lead: Option<Vec<u8>> = None;
+        for (k, s) in b.stmts.iter().enumerate() {
             let fx = self.fx.as_ref().unwrap();
             let (n_scopes, n_loops) = (fx.scopes.len(), fx.loops.len());
-            if let Err(e) = self.stmt(s) {
+            // 続く print・println の文の先頭の文字列は、この文の print の最後の文字列にまとめて書く
+            self.print_lead = lead.take();
+            self.print_tail = if print_stmt(s).is_some() { b.stmts.get(k + 1).and_then(lead_lit) } else { None };
+            let offered = self.print_tail.is_some();
+            let r = self.stmt(s);
+            if offered && self.print_tail.is_none() {
+                // 足した（print が受け取った）ので、次の文の先頭から除く
+                lead = b.stmts.get(k + 1).and_then(lead_lit);
+            }
+            self.print_tail = None;
+            self.print_lead = None;
+            if let Err(e) = r {
                 // 文ごとに続ける（DESIGN.md §5）。エラーになった名前を使う文のエラーは出さない
                 let fx = self.fx.as_mut().unwrap();
                 fx.had_err = true;
@@ -4241,6 +4309,21 @@ impl<'a> Compiler<'a> {
         self.gen(&ts);
         self.em().imm(op::STL, slot as i64);
         self.wrote_local(slot);
+        // 添字の検査を省けるか：始まりが 0 以上の定数で、終わりが定数か、ループの中で代入されないスライスのローカルの .len
+        let lo_ok = matches!(ts, TE::Const(v) if cell_value(&ty, v) >= 0);
+        let mut lb = None;
+        if lo_ok {
+            if let (TE::Const(v), false) = (&tend, inclusive) {
+                lb = Some(LoopBound::Below(cell_value(&ty, *v).max(0) as u64));
+            } else if let (TE::Const(v), true) = (&tend, inclusive) {
+                let v = cell_value(&ty, *v);
+                if v < ty.range().1 {
+                    lb = Some(LoopBound::Below((v + 1).max(0) as u64));
+                }
+            } else if !inclusive {
+                lb = self.len_bound(end, &tend, body)?.map(LoopBound::Len);
+            }
+        }
         let (mut bound, mut inclusive) = (tend, inclusive);
         match bound {
             TE::Const(v) => {
@@ -4280,7 +4363,14 @@ impl<'a> Compiler<'a> {
         let r0 = self.em().reachable;
         self.jump(op::JMP, l_cond);
         self.place_loop_head(head, r0);
-        self.loop_body(body, l_end, cont)?;
+        if let Some(b) = lb {
+            self.fx.as_mut().unwrap().loop_bounds.push((slot, b));
+        }
+        let r = self.loop_body(body, l_end, cont);
+        if lb.is_some() {
+            self.fx.as_mut().unwrap().loop_bounds.pop();
+        }
+        r?;
         self.place_label(cont);
         self.em().mark(var_pos);
         let i = || Box::new(TE::Local(slot));
@@ -4298,6 +4388,44 @@ impl<'a> Compiler<'a> {
         fx.next = saved;
         fx.cache.retain(|e| (e.slot as u32) < saved && (e.idx as u32) < saved);
         Ok(())
+    }
+
+    /// for の終わり end が、ループの中で代入されないスライスのローカル変数 X の X.len なら、
+    /// その要素数のローカルの番号（tend はその値を読む式）
+    fn len_bound(&mut self, end: &Expr, tend: &TE, body: &Block) -> Res<Option<u8>> {
+        let mut e = end;
+        while let ExprKind::Paren(x) = &e.kind {
+            e = x;
+        }
+        let ExprKind::Field(x, f) = &e.kind else { return Ok(None) };
+        if f != "len" {
+            return Ok(None);
+        }
+        let mut x = &**x;
+        while let ExprKind::Paren(y) = &x.kind {
+            x = y;
+        }
+        let ExprKind::Ident(name) = &x.kind else { return Ok(None) };
+        if !matches!(self.lookup(name), Some(Found::Local(..))) || assigns(&body.stmts, name) {
+            return Ok(None);
+        }
+        Ok(match (self.slice_of(x)?, tend) {
+            (Some((_, TE::Local(l), _, _)), TE::Local(t)) if l == *t => Some(l),
+            _ => None,
+        })
+    }
+
+    /// 添字 i（ローカル）が for の範囲から 0 以上 len 未満と分かるか
+    fn index_in_range(&self, i: &TE, len: &TE) -> bool {
+        let TE::Local(s) = i else { return false };
+        let Some(&(_, b)) = self.fx.as_ref().unwrap().loop_bounds.iter().rev().find(|(k, _)| k == s) else {
+            return false;
+        };
+        match (b, len) {
+            (LoopBound::Below(v), TE::Const(n)) => v <= *n as u64,
+            (LoopBound::Len(l), TE::Local(n)) => l == *n,
+            _ => false,
+        }
     }
 
     /// match のパターンの定数（対象の型の数としての値）
@@ -4650,7 +4778,9 @@ impl<'a> Compiler<'a> {
                             }
                             self.push_base(stat, frame);
                             self.em().ldl(*ix);
-                            self.bchk(*len);
+                            if !self.index_in_range(i, &TE::Const(*len)) {
+                                self.bchk(*len);
+                            }
                             self.idx(*size);
                             self.cache_add(stat, frame, *ix, *len, *size);
                             continue;
@@ -4661,7 +4791,9 @@ impl<'a> Compiler<'a> {
                         off = 0;
                     }
                     self.gen(i);
-                    self.bchk(*len);
+                    if !self.index_in_range(i, &TE::Const(*len)) {
+                        self.bchk(*len);
+                    }
                     self.idx(*size);
                 }
                 Step::IndexV(i, n, size) => {
@@ -4673,8 +4805,10 @@ impl<'a> Compiler<'a> {
                         off = 0;
                     }
                     self.gen(i);
-                    self.gen(n);
-                    self.em().op(op::BCHKV);
+                    if !self.index_in_range(i, n) {
+                        self.gen(n);
+                        self.em().op(op::BCHKV);
+                    }
                     self.idx(*size);
                 }
             }
@@ -5254,10 +5388,32 @@ impl FnCtx {
             frame_size: 0,
             origins: HashMap::new(),
             origin_grew: false,
+            loop_bounds: Vec::new(),
             had_err: false,
             bad_locals: HashSet::new(),
         }
     }
+}
+
+/// 文の並びの中に、名前 name の変数そのものへの代入（`name = ...`・`name += ...`）があるか
+fn assigns(stmts: &[Stmt], name: &str) -> bool {
+    fn blk(b: &Block, name: &str) -> bool {
+        assigns(&b.stmts, name)
+    }
+    stmts.iter().any(|st| match &st.kind {
+        StmtKind::Assign { target, .. } => {
+            let mut t = target;
+            while let ExprKind::Paren(x) = &t.kind {
+                t = x;
+            }
+            matches!(&t.kind, ExprKind::Ident(n) if n == name)
+        }
+        StmtKind::If { then, els, .. } => blk(then, name) || els.as_deref().is_some_and(|e| assigns(std::slice::from_ref(e), name)),
+        StmtKind::While { body, .. } | StmtKind::For { body, .. } | StmtKind::Loop(body) | StmtKind::Block(body) => blk(body, name),
+        StmtKind::Match { arms, els, .. } => arms.iter().any(|a| blk(&a.body, name)) || els.as_ref().is_some_and(|b| blk(b, name)),
+        StmtKind::Labeled(_, _, inner) => assigns(std::slice::from_ref(inner), name),
+        _ => false,
+    })
 }
 
 /// 整数の比較演算子の命令（s：符号付き）

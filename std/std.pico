@@ -45,7 +45,6 @@ fn write_i32(_v: i32) {
 //   bit 0〜7 幅、bit 8 0 で埋める、bit 16〜23 基数（0 なら 10、16、2）、bit 24 大文字の 16 進、bit 28〜31 f32 の小数の桁数
 // fmt_* は buf の位置 p から書き、書いた後の位置を返す。入りきらない分は捨てる（位置は buf.len で止まる）。
 // ローカル変数は、スクリプトのグローバルの名前とぶつからないよう _ で始める。
-// 文字列の表は関数の中に書く（const にすると、使わないプログラムの ROM にも入る）。
 
 fn pps_fmt_put(_b: &mut [u8], _p: i32, _s: str) -> i32 {
     var _q = _p
@@ -71,27 +70,39 @@ fn pps_fmt_pad(_b: &mut [u8], _p: i32, _n: i32, _c: u8) -> i32 {
     return _q
 }
 
-// 数字だけを _d の後ろ詰めで書き、桁数を返す（_d は 33 バイト。幅は見ない）
+// 数字だけを _d の後ろ詰めで書き、桁数を返す（_d は 33 バイト。幅は見ない）。
+// 16 進・2 進は割り算の代わりにシフトと AND で、10 進は定数で割る（基数を読む命令が要らない）
 fn pps_fmt_digits(_d: &mut [u8], _v: u32, _spec: u32) -> i32 {
+    var _n = 0
+    var _x = _v
     var _base = _spec >> 16 & 255
     if _base == 0 {
-        _base = 10
+        loop {
+            _d[32 - _n] = "0123456789"[_x % 10]
+            _n += 1
+            _x /= 10
+            if _x == 0 {
+                return _n
+            }
+        }
     }
     var _off: u32 = 0
     if _spec >> 24 & 1 != 0 {
         _off = 16
     }
-    var _n = 0
-    var _x = _v
+    var _sh: u32 = 4
+    if _base == 2 {
+        _sh = 1
+    }
+    var _m = (1 << _sh) - 1
     loop {
-        _d[32 - _n] = "0123456789abcdef0123456789ABCDEF"[_off + _x % _base]
+        _d[32 - _n] = "0123456789abcdef0123456789ABCDEF"[_off + (_x & _m)]
         _n += 1
-        _x /= _base
+        _x >>= _sh
         if _x == 0 {
-            break
+            return _n
         }
     }
-    return _n
 }
 
 fn pps_fmt_num(_b: &mut [u8], _p: i32, _v: u32, _neg: bool, _spec: u32) -> i32 {

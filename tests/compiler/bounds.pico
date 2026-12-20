@@ -1,0 +1,31 @@
+// for のループ変数の添字の範囲検査を省く（compiler/README.md「最適化」）。
+// 始まりが 0 以上の定数で、終わりが配列の長さ以下の定数か、ループの中で代入されないスライスのローカルの .len のとき
+// with: ../../std/std.pico
+
+var g: [i32; 8]
+
+export fn sums(s: &[u8], t: &mut [u8]) -> i32 {
+    var a = 0
+    for i in 0..8 { a += g[i] }                 // 検査なし
+    for i in 2..=7 { a += g[i] }                // 検査なし（..=7 は ..8）
+    for i in 0..9 { if i < 8 { a += g[i] } }    // 終わりが長さを超える：検査する
+    for i in 0..s.len { a += s[i] as i32 }      // 検査なし
+    for i in 0..t.len { t[i] = s[0] }           // t[i] は検査なし、s[0] は検査する
+    var u = s
+    for i in 0..u.len {                         // ループの中で u に代入する：検査する
+        a += u[i] as i32
+        u = t
+    }
+    var n = 3
+    for i in 0..n { a += g[i] }                 // 終わりが定数でない：検査する
+    return a
+}
+
+// 続けて書く print の定数の文字列は、前の文の最後の文字列にまとめる
+export fn hello(x: i32) {
+    println(f"x = {x}")
+    print("a")
+    print("b", x)
+    println()
+    println("c")
+}

@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=0 rom=268 code=205
+; ppb version=3 flags=0x0000 globals=0 rom=268 code=202
 .native write_str 2 0 0xb9a2    ; #0
 .export show -> func 1
 ; rom 0000: 00 ca 9a 3b 00 e1 f5 05 80 96 98 00 40 42 0f 00  ...;........@B..
@@ -73,7 +73,7 @@
   0057  STL 1
   0059  LDL0
   005a  STL 3
-  005c  JMP_S 00b0
+  005c  JMP_S 00af
   005e  PUSH_ROM 0
   0061  LDL1
   0062  ADDI8 1
@@ -92,50 +92,49 @@
   007a  SUB
   007b  STL 3
   007d  LDL 5
-  007f  PUSH_I8 2
-  0081  MUL
-  0082  TEEL 6
-  0084  LDL2
-  0085  ADD
-  0086  STL 7
-  0088  LDL 6
-  008a  ADDI8 2
-  008c  TEEL 8
-  008e  PUSH_I16 201
-  0091  BCHKV
-  0092  DROP
-  0093  LDL 7
-  0095  LDL 8
-  0097  ADDI8 1
-  0099  BCHKV
-  009a  DROP
-  009b  PUSH_ROM 40
-  009e  LDL 7
-  00a0  IDX 1
-  00a3  LDL 8
-  00a5  LDL 7
-  00a7  SUB
-  00a8  CALLN 0    ; write_str
-  00aa  PUSH_0
-  00ab  STL 2
-  00ad  INCL 1, 2
-  00b0  LDL1
-  00b1  PUSH_I8 10
-  00b3  BR_LT_S 005e
-  00b5  RET
+  007f  PUSH_1
+  0080  SHL
+  0081  TEEL 6
+  0083  LDL2
+  0084  ADD
+  0085  STL 7
+  0087  LDL 6
+  0089  ADDI8 2
+  008b  TEEL 8
+  008d  PUSH_I16 201
+  0090  BCHKV
+  0091  DROP
+  0092  LDL 7
+  0094  LDL 8
+  0096  ADDI8 1
+  0098  BCHKV
+  0099  DROP
+  009a  PUSH_ROM 40
+  009d  LDL 7
+  009f  IDX 1
+  00a2  LDL 8
+  00a4  LDL 7
+  00a6  SUB
+  00a7  CALLN 0    ; write_str
+  00a9  PUSH_0
+  00aa  STL 2
+  00ac  INCL 1, 2
+  00af  LDL1
+  00b0  PUSH_I8 10
+  00b2  BR_LT_S 005e
+  00b4  RET
 
 .func 3 args=1 locals=1 max_stack=2 ret=0    ; write_i32
-  00b6  LDL0
-  00b7  PUSH_0
-  00b8  BR_GE_S 00c8
-  00ba  PUSH_ROM 265    ; "-"
-  00bd  PUSH_1
-  00be  CALLN 0    ; write_str
-  00c0  PUSH_0
-  00c1  LDL0
-  00c2  SUB
-  00c3  CALL 2    ; write_u32
-  00c6  JMP_S 00cc
-  00c8  LDL0
-  00c9  CALL 2    ; write_u32
-  00cc  RET
+  00b5  LDL0
+  00b6  PUSH_0
+  00b7  BR_GE_S 00c5
+  00b9  PUSH_ROM 265    ; "-"
+  00bc  PUSH_1
+  00bd  CALLN 0    ; write_str
+  00bf  LDL0
+  00c0  NEG
+  00c1  CALL 2    ; write_u32
+  00c4  RET
+  00c5  LDL0
+  00c6  CALL 2    ; write_u32
+  00c9  RET

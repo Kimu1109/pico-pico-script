@@ -13,6 +13,9 @@ node web/test/playground.test.mjs      # wasm のコンパイラと VM のテス
 python3 -m http.server -d web/dist     # http://localhost:8000/ で開く（file:// では wasm を読めない）
 ```
 
+コンパイラの wasm は大きさを優先してビルドします（`opt-level=z`、`codegen-units=1`、シンボルを落とす）。2026-12-20 の時点で `ppsc.wasm` は
+約 478 KB（それまでの `opt-level=s` では約 652 KB）、`pps_vm.wasm` は約 15 KB です。
+
 ## 中身
 
 | パス | 役割 |

@@ -8,8 +8,11 @@
 //! - `ADDI8 a; ADDI8 b` は `ADDI8 a+b`（i8 に収まるとき。0 なら両方消す）。`ADDI8 0` は出さない
 //! - 何もしない演算を消す：`PUSH_0` ＋ `ADD`・`SUB`・`OR`・`XOR`・`SHL`・`SHR_*`、`PUSH_1` ＋ `MUL`・`DIV_*`、`PUSH_I8 -1` ＋ `AND`
 //! - 符号なしの 2 のべき乗での割り算・余り：`PUSH 2^k; DIV_U` は `PUSH k; SHR_U`、`PUSH 2^k; REM_U` は `PUSH 2^k-1; AND`
+//! - `PUSH 2^k; MUL` は `PUSH k; SHL`、`PUSH_0; x; SUB`（x は値を 1 つ積むだけの命令）は `x; NEG`
 //! - 関数の入口（最初のラベル・ジャンプより前）の `PUSH_0; STL n` は、n が引数でなく、それまでに書いていなければ出さない
 //!   （ローカルは 0 で始まる。spec/bytecode.md §1）
+//!
+//! 符号化のときに、`RET`・`RET1`・`RET2` へ飛ぶ `JMP` はその `RET` にする（スタックはそのままなので同じ意味）。
 //!
 //! 到達できない位置（return・break などの後）に出そうとした命令は捨てる。
 //! 関数末尾の「素通り禁止」（spec/bytecode.md §6 手順6）と「値を返す関数の return 漏れ」
@@ -47,6 +50,24 @@ pub struct Emitter {
     marks: Vec<(usize, Pos)>,
     /// 関数の入口の直線部分にいる間の、まだ書いていない（0 のままの）ローカル。None なら入口を過ぎた
     entry_zero: Option<[bool; 256]>,
+}
+
+/// 値を 1 つ積むだけで、トラップしない命令か
+fn is_push(o: u8) -> bool {
+    matches!(
+        o,
+        op::PUSH_0
+            | op::PUSH_1
+            | op::PUSH_I8
+            | op::PUSH_I16
+            | op::PUSH_I32
+            | op::PUSH_ROM
+            | op::LDL
+            | op::LDL0..=op::LDL3
+            | op::LDG
+            | op::GADDR
+            | op::LADDR
+    )
 }
 
 /// 比較＋分岐か
@@ -144,6 +165,43 @@ impl Emitter {
         }
     }
 
+    /// 途中の命令を取り除く（後ろの命令を指すデバッグ情報の記録はずらす）
+    fn remove_at(&mut self, i: usize) {
+        self.items.remove(i);
+        for m in &mut self.marks {
+            if m.0 > i {
+                m.0 -= 1;
+            }
+        }
+    }
+
+    /// RET・RET1・RET2 へ飛ぶ JMP を、その RET にした命令の並び（スタックはそのままなので同じ意味）
+    fn threaded(&self) -> Vec<Item> {
+        let mut at = vec![usize::MAX; self.label_used.len()];
+        for (i, it) in self.items.iter().enumerate() {
+            if let Item::Label(l) = it {
+                at[*l] = i;
+            }
+        }
+        let ret_at = |l: usize| {
+            self.items.get(at[l]..)?.iter().find_map(|it| match it {
+                Item::Label(_) => None,
+                Item::Ins(o @ (op::RET | op::RET1 | op::RET2), _) => Some(Some(*o)),
+                _ => Some(None),
+            })?
+        };
+        self.items
+            .iter()
+            .map(|it| match it {
+                Item::Ins(op::JMP, Opnd::Label(l)) if at[*l] != usize::MAX => match ret_at(*l) {
+                    Some(r) => Item::Ins(r, Opnd::None),
+                    None => it.clone(),
+                },
+                _ => it.clone(),
+            })
+            .collect()
+    }
+
     /// のぞき穴の最適化。命令を出し終えた（または出さなくてよい）なら true
     fn peephole(&mut self, o: u8, opnd: Opnd) -> bool {
         let Some((lo, la)) = self.last_ins() else {
@@ -176,6 +234,14 @@ impl Emitter {
             }
             return true;
         }
+        // PUSH_0; x; SUB → x; NEG（x は値を 1 つ積むだけの命令）
+        if o == op::SUB && is_push(lo) {
+            if let Some(Item::Ins(op::PUSH_0, _)) = self.items.len().checked_sub(2).map(|i| &self.items[i]) {
+                self.remove_at(self.items.len() - 2);
+                self.push(op::NEG, Opnd::None);
+                return true;
+            }
+        }
         let Some(c) = const_of(lo, la) else {
             return false;
         };
@@ -187,6 +253,13 @@ impl Emitter {
         };
         if identity {
             self.pop_ins();
+            return true;
+        }
+        // PUSH 2^k; MUL → PUSH k; SHL（32 ビットで切り捨てるので符号付きでも同じ値）
+        if o == op::MUL && c.is_power_of_two() && c > 1 {
+            self.pop_ins();
+            self.push_const(c.trailing_zeros());
+            self.push(op::SHL, Opnd::None);
             return true;
         }
         if matches!(o, op::DIV_U | op::REM_U) && c.is_power_of_two() && c > 1 {
@@ -325,13 +398,14 @@ impl Emitter {
 
     /// バイト列と、pc（関数の先頭から）→ ソースの位置の表（pc の昇順、同じ pc は後の記録を使う）
     pub fn encode_lines(&self) -> Result<(Vec<u8>, Vec<(u32, Pos)>), String> {
-        let n = self.items.len();
+        let items = self.threaded();
+        let n = items.len();
         let mut long = vec![false; n];
         let mut label_pos = vec![0i64; self.label_used.len()];
         let mut item_pos = vec![0i64; n];
         loop {
             let mut pc = 0i64;
-            for (i, it) in self.items.iter().enumerate() {
+            for (i, it) in items.iter().enumerate() {
                 item_pos[i] = pc;
                 match it {
                     Item::Label(l) => label_pos[*l] = pc,
@@ -340,7 +414,7 @@ impl Emitter {
                 }
             }
             let mut changed = false;
-            for (i, it) in self.items.iter().enumerate() {
+            for (i, it) in items.iter().enumerate() {
                 if let Item::Ins(_, Opnd::Label(l)) = it {
                     if !long[i] {
                         let rel = label_pos[*l] - (item_pos[i] + 2);
@@ -363,7 +437,7 @@ impl Emitter {
                 lines.insert(pc as u32, pos);
             }
         }
-        for (i, it) in self.items.iter().enumerate() {
+        for (i, it) in items.iter().enumerate() {
             if let Item::Switch(d, t) = it {
                 let end = item_pos[i] + 4 + 2 * t.len() as i64;
                 out.push(op::TSWITCH);

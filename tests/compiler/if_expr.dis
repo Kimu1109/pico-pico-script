@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=0 rom=0 code=79
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=77
 .export pick -> func 1
 .export konst -> func 2
 .export slice -> func 3
@@ -9,60 +9,60 @@
 
 .func 1 args=2 locals=2 max_stack=2 ret=1    ; pick (export)
   0001  LDL0
-  0002  JNZ_S 000f
+  0002  JNZ_S 000e
   0004  LDL1
   0005  PUSH_0
   0006  BR_GT_S 000c
   0008  PUSH_I8 2
   000a  JMP_S 000d
   000c  PUSH_1
-  000d  JMP_S 0010
-  000f  LDL1
-  0010  RET1
+  000d  RET1
+  000e  LDL1
+  000f  RET1
 
 .func 2 args=0 locals=0 max_stack=1 ret=1    ; konst (export)
-  0011  PUSH_I8 7
-  0013  RET1
+  0010  PUSH_I8 7
+  0012  RET1
 
 .func 3 args=3 locals=3 max_stack=2 ret=2    ; slice (export)
-  0014  LDL0
-  0015  JNZ_S 0025
-  0017  PUSH_1
-  0018  LDL2
-  0019  ADDI8 1
-  001b  BCHKV
-  001c  DROP
-  001d  LDL1
-  001e  ADDI8 1
-  0020  LDL2
-  0021  ADDI8 -1
-  0023  JMP_S 0027
-  0025  LDL1
-  0026  LDL2
-  0027  RET2
+  0013  LDL0
+  0014  JNZ_S 0023
+  0016  PUSH_1
+  0017  LDL2
+  0018  ADDI8 1
+  001a  BCHKV
+  001b  DROP
+  001c  LDL1
+  001d  ADDI8 1
+  001f  LDL2
+  0020  ADDI8 -1
+  0022  RET2
+  0023  LDL1
+  0024  LDL2
+  0025  RET2
 
 .func 4 args=1 locals=4 max_stack=2 ret=1    ; labels (export)
-  0028  LDL0
-  0029  STL 3
-  002b  JMP_S 0049
-  002d  LDL1
-  002e  PUSH_I8 10
-  0030  BR_LE_S 0034
-  0032  JMP_S 004d
-  0034  LDL1
-  0035  PUSH_I8 2
-  0037  REM_S
-  0038  JNZ_S 003f
-  003a  INCL 1, 1
-  003d  JMP_S 0046
-  003f  LDL1
-  0040  LDL2
-  0041  ADD
-  0042  STL 1
-  0044  JMP_S 0046
-  0046  INCL 2, 1
-  0049  LDL2
-  004a  LDL3
-  004b  BR_LT_S 002d
-  004d  LDL1
-  004e  RET1
+  0026  LDL0
+  0027  STL 3
+  0029  JMP_S 0047
+  002b  LDL1
+  002c  PUSH_I8 10
+  002e  BR_LE_S 0032
+  0030  JMP_S 004b
+  0032  LDL1
+  0033  PUSH_I8 2
+  0035  REM_S
+  0036  JNZ_S 003d
+  0038  INCL 1, 1
+  003b  JMP_S 0044
+  003d  LDL1
+  003e  LDL2
+  003f  ADD
+  0040  STL 1
+  0042  JMP_S 0044
+  0044  INCL 2, 1
+  0047  LDL2
+  0048  LDL3
+  0049  BR_LT_S 002b
+  004b  LDL1
+  004c  RET1

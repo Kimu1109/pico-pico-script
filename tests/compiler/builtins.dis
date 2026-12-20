@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0001 globals=16 rom=0 code=176
+; ppb version=3 flags=0x0001 globals=16 rom=0 code=172
 .export sum -> func 1
 .export upto -> func 2
 .export mm -> func 3
@@ -9,120 +9,119 @@
   0000  RET
 
 .func 1 args=0 locals=2 max_stack=3 ret=1    ; sum (export)
-  0001  JMP_S 0016
+  0001  JMP_S 0013
   0003  LDL0
   0004  GADDR 0
   0007  LDL1
-  0008  BCHK 8
-  000b  IDX 2
-  000e  LD16_S 0
-  0010  ADD
-  0011  STL 0
-  0013  INCL 1, 1
-  0016  LDL1
-  0017  PUSH_I8 8
-  0019  BR_LT_S 0003
-  001b  LDL0
-  001c  RET1
+  0008  IDX 2
+  000b  LD16_S 0
+  000d  ADD
+  000e  STL 0
+  0010  INCL 1, 1
+  0013  LDL1
+  0014  PUSH_I8 8
+  0016  BR_LT_S 0003
+  0018  LDL0
+  0019  RET1
 
 .func 2 args=1 locals=4 max_stack=2 ret=1    ; upto (export)
-  001d  PUSH_1
-  001e  STL 2
-  0020  LDL0
-  0021  STL 3
-  0023  JMP_S 0031
-  0025  LDL1
-  0026  LDL2
-  0027  ADD
-  0028  STL 1
-  002a  LDL2
-  002b  LDL3
-  002c  BR_EQ 0035
-  002e  INCL 2, 1
-  0031  LDL2
-  0032  LDL3
-  0033  BR_LE_U 0025
-  0035  PUSH_0
-  0036  STL 2
-  0038  JMP_S 0046
-  003a  INCL 1, 1
-  003d  LDL2
-  003e  PUSH_I16 255
-  0041  BR_EQ 004c
-  0043  INCL 2, 1
-  0046  LDL2
-  0047  PUSH_I16 255
-  004a  BR_LE_U 003a
-  004c  PUSH_0
-  004d  STL 2
-  004f  JMP_S 0057
-  0051  INCL 1, 1
-  0054  INCL 2, 1
-  0057  LDL2
-  0058  PUSH_I8 10
-  005a  BR_LT_S 0051
-  005c  LDL1
-  005d  RET1
+  001a  PUSH_1
+  001b  STL 2
+  001d  LDL0
+  001e  STL 3
+  0020  JMP_S 002e
+  0022  LDL1
+  0023  LDL2
+  0024  ADD
+  0025  STL 1
+  0027  LDL2
+  0028  LDL3
+  0029  BR_EQ 0032
+  002b  INCL 2, 1
+  002e  LDL2
+  002f  LDL3
+  0030  BR_LE_U 0022
+  0032  PUSH_0
+  0033  STL 2
+  0035  JMP_S 0043
+  0037  INCL 1, 1
+  003a  LDL2
+  003b  PUSH_I16 255
+  003e  BR_EQ 0049
+  0040  INCL 2, 1
+  0043  LDL2
+  0044  PUSH_I16 255
+  0047  BR_LE_U 0037
+  0049  PUSH_0
+  004a  STL 2
+  004c  JMP_S 0054
+  004e  INCL 1, 1
+  0051  INCL 2, 1
+  0054  LDL2
+  0055  PUSH_I8 10
+  0057  BR_LT_S 004e
+  0059  LDL1
+  005a  RET1
 
 .func 3 args=2 locals=3 max_stack=3 ret=1    ; mm (export)
-  005e  LDL0
-  005f  LDL1
-  0060  BR_GT_S 0065
-  0062  LDL0
-  0063  JMP_S 0066
-  0065  LDL1
-  0066  LDL0
-  0067  PUSH_I8 2
-  0069  MUL
-  006a  TEEL 2
-  006c  PUSH_I8 5
-  006e  BR_LT_S 0073
-  0070  LDL2
-  0071  JMP_S 0075
-  0073  PUSH_I8 5
-  0075  ADD
-  0076  LDL0
-  0077  LDL1
-  0078  SUB
-  0079  TEEL 2
-  007b  PUSH_0
-  007c  BR_GE_S 0082
+  005b  LDL0
+  005c  LDL1
+  005d  BR_GT_S 0062
+  005f  LDL0
+  0060  JMP_S 0063
+  0062  LDL1
+  0063  LDL0
+  0064  PUSH_1
+  0065  SHL
+  0066  TEEL 2
+  0068  PUSH_I8 5
+  006a  BR_LT_S 006f
+  006c  LDL2
+  006d  JMP_S 0071
+  006f  PUSH_I8 5
+  0071  ADD
+  0072  LDL0
+  0073  LDL1
+  0074  SUB
+  0075  TEEL 2
+  0077  PUSH_0
+  0078  BR_GE_S 007e
+  007a  LDL2
+  007b  NEG
+  007c  JMP_S 007f
   007e  LDL2
-  007f  NEG
-  0080  JMP_S 0083
-  0082  LDL2
-  0083  ADD
-  0084  ADDI8 3
-  0086  RET1
+  007f  ADD
+  0080  ADDI8 3
+  0082  RET1
 
 .func 4 args=2 locals=2 max_stack=3 ret=1    ; fm (export)
-  0087  LDL1
-  0088  LDL0
-  0089  SWAP
-  008a  FLT
-  008b  JNZ_S 0096
-  008d  LDL0
-  008e  LDL0
-  008f  FEQ
-  0090  EQZ
-  0091  JNZ_S 0096
+  0083  LDL1
+  0084  LDL0
+  0085  SWAP
+  0086  FLT
+  0087  JNZ_S 0092
+  0089  LDL0
+  008a  LDL0
+  008b  FEQ
+  008c  EQZ
+  008d  JNZ_S 0092
+  008f  LDL0
+  0090  JMP_S 0093
+  0092  LDL1
   0093  LDL0
-  0094  JMP_S 0097
-  0096  LDL1
-  0097  LDL0
-  0098  PUSH_I32 2147483647
-  009d  AND
-  009e  FADD
-  009f  RET1
+  0094  PUSH_I32 2147483647
+  0099  AND
+  009a  FADD
+  009b  RET1
 
 .func 5 args=1 locals=1 max_stack=2 ret=1    ; chk (export)
-  00a0  LDL0
-  00a1  PUSH_0
-  00a2  BR_GE_S 00a6
-  00a4  TRAP 0
-  00a6  LDL0
-  00a7  PUSH_I8 10
-  00a9  BR_LE_S 00ae
-  00ab  PUSH_I8 120
-  00ad  RET1
-  00ae  TRAP 3
+  009c  LDL0
+  009d  PUSH_0
+  009e  BR_GE_S 00a2
+  00a0  TRAP 0
+  00a2  LDL0
+  00a3  PUSH_I8 10
+  00a5  BR_LE_S 00aa
+  00a7  PUSH_I8 120
+  00a9  RET1
+  00aa  TRAP 3

@@ -9,8 +9,9 @@ GEN=$ROOT/target/web-gen
 CLANG=${CLANG:-clang}
 mkdir -p "$OUT" "$GEN"
 
-# 1. コンパイラ（Rust → wasm）
-CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_PANIC=abort \
+# 1. コンパイラ（Rust → wasm）。大きさを優先する（opt-level=z、codegen-units=1、シンボルを落とす）
+CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_PANIC=abort \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=true \
     cargo build --quiet --release -p ppsc-wasm --target wasm32-unknown-unknown --manifest-path "$ROOT/Cargo.toml"
 cp "$ROOT/target/wasm32-unknown-unknown/release/ppsc_wasm.wasm" "$OUT/ppsc.wasm"
 

@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=4 rom=4 code=44
+; ppb version=3 flags=0x0000 globals=4 rom=4 code=43
 .native print_i32 1 0 0x852d    ; #0
 .export main -> func 5
 ; rom 0000: 04 00 00 00                                      ....
@@ -15,26 +15,26 @@
 
 .func 2 args=1 locals=1 max_stack=2 ret=1    ; by_value
   000b  LDL0
-  000c  PUSH_I8 2
-  000e  MUL
-  000f  RET1
+  000c  PUSH_1
+  000d  SHL
+  000e  RET1
 
 .func 3 args=0 locals=0 max_stack=1 ret=1    ; from_init
-  0010  PUSH_I8 7
-  0012  RET1
+  000f  PUSH_I8 7
+  0011  RET1
 
 .func 4 args=0 locals=0 max_stack=0 ret=0    ; in_table
-  0013  RET
+  0012  RET
 
 .func 5 args=0 locals=1 max_stack=2 ret=0    ; main (export)
-  0014  PUSH_I8 2
-  0016  STL 0
-  0018  PUSH_I8 3
-  001a  LDL0
-  001b  CALLI 1, 1
-  001e  CALL 1    ; helper
-  0021  CALLN 0    ; print_i32
-  0023  PUSH_ROM 0
-  0026  LD16_U 0
-  0028  CALLI 0, 0
-  002b  RET
+  0013  PUSH_I8 2
+  0015  STL 0
+  0017  PUSH_I8 3
+  0019  LDL0
+  001a  CALLI 1, 1
+  001d  CALL 1    ; helper
+  0020  CALLN 0    ; print_i32
+  0022  PUSH_ROM 0
+  0025  LD16_U 0
+  0027  CALLI 0, 0
+  002a  RET
