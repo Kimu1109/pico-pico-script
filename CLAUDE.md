@@ -15,7 +15,7 @@
 - **仕様が正です。** 実装の都合で仕様と違う動作にしたくなったら、先に `spec/bytecode.md` か `docs/DESIGN.md` を直す変更を提案し、ユーザーの了承を得てからコードを書いてください。
 - **opcode を増やす・番号を変えるときは**、`pps_opcodes.h` と `spec/bytecode.md` を同じコミットで直してください。opcode の表を手で別に書かないこと（逆アセンブラやコンパイラの表も X-macro から生成する）。
 - **VM（`vm/`）の制約**：C99、`malloc`/`printf` 禁止、未定義動作を書かない、`-Wall -Wextra -Wpedantic -Werror` で通すこと（詳細は DESIGN.md §7）。
-- **DESIGN.md §9 の未決事項**は、勝手に決めずにユーザーに確認してください。次の作業の候補（P13〜P16）は DESIGN.md §10 に未承認の案としてまとめてあります。始める前に、各案の「確認すること」をユーザーに聞いてください。コンパイラの実装言語（Rust）と言語名（pico-pico-script）は決定済みです。
+- **DESIGN.md §9 の未決事項**は、勝手に決めずにユーザーに確認してください。DESIGN.md §10 の案（P13〜P16）はすべて了承済み・実装済みです。新しい案を足すときは同じ形でまとめ、始める前に「確認すること」をユーザーに聞いてください。コンパイラの実装言語（Rust）と言語名（pico-pico-script）は決定済みです。
 - **フェーズ順に進めてください**（DESIGN.md §8）。各フェーズの完了条件を満たしてから次へ進みます。VM のテストは、コンパイラを待たずに `ppsasm` で書いたアセンブリで行います。
 - テストを通すために仕様の意味を変えたり、テストを削ったりしないこと。仕様が間違っていると思ったら、そう報告してください。
 - Flash・RAM の使用量は目標値（DESIGN.md §1）に影響するので、大きな変更の後は posix ビルドのサイズ（`size` コマンド）を確認し、増え方が大きければ報告してください。
@@ -65,7 +65,7 @@ VS Code の拡張は `editors/vscode/`（`npm ci && npm test` で文法のテス
 
 ネイティブ関数のバインド（C の `ppsbind`・C++ の `vm/include/pps_bind.hpp`・Rust の `bind/rust/`＝`pps-native`）の使い方とサイズは `bind/README.md` にあります。
 
-アセンブリの構文と VM テストの書き方は `tools/README.md`、コンパイラのテスト（`tests/compiler/` のゴールデン、`tests/compiler/errors/` の型エラー、`tests/e2e/` の実行テスト）と、仕様に書かれていない点の扱いは `compiler/README.md` にあります。ゴールデンの期待値は `PPS_BLESS=1 cargo test -p ppsc --test compiler_tests` で書き直せますが、差分を必ず読んで正しいことを確かめてください。
+アセンブリの構文と VM テストの書き方は `tools/README.md`、コンパイラのテスト（`tests/compiler/` のゴールデン、`tests/compiler/errors/` の型エラー、`tests/e2e/` の実行テスト）と、意味の変わらない実装の詳細は `compiler/README.md` にあります（意味に関わる細かい規則は DESIGN.md §4.11、文法は `spec/grammar.ebnf`）。ゴールデンの期待値は `PPS_BLESS=1 cargo test -p ppsc --test compiler_tests` で書き直せますが、差分を必ず読んで正しいことを確かめてください。
 
 ファジング（clang と libFuzzer が必要。詳しくは `tests/fuzz/README.md`）：
 

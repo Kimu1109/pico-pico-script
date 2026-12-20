@@ -1,37 +1,56 @@
-(* pico-pico-script v0 の文法（docs/DESIGN.md §4 から起こしたもの。compiler/src/parser.rs と対応）
+(* pico-pico-script の文法（docs/DESIGN.md §4 から起こしたもの。compiler/src/parser.rs・lexer.rs と対応）
 
    表記：'...' は記号・予約語、{ X } は0回以上、[ X ] は省略可、| は選択。
    NL は文の区切り。改行と `;` の両方が NL になる。ただし次の改行は NL にならない（字句解析で捨てる）：
      - `(` `[` の内側の改行
-     - 二項演算子・`,`・`=` などの代入演算子・`->` `:` `.` `!` `~`・`as` で終わる行の後の改行
-   `[T; N]` の中の `;` は区切り記号で、NL にはならない。 *)
+     - 二項演算子・`,`・`=` などの代入演算子・`->` `..` `..=` `:` `.` `!` `~`・`as` で終わる行の後の改行
+       （`=>` で終わる行の後の改行は NL になる。match の腕の本体は `=>` と同じ行に書く）
+   `[T; N]`・`[e; N]` の中の `;` は区切り記号で、NL にはならない。 *)
 
 module      = { NL } { decl ( NL | EOF ) { NL } } ;
 
-decl        = const_decl | var_decl | struct_decl | extern_decl | fn_decl ;
+decl        = const_decl | var_decl | 'export' var_decl | struct_decl | enum_decl | extern_decl | fn_decl ;
 const_decl  = 'const' IDENT [ ':' type ] '=' expr ;
 var_decl    = 'var' IDENT [ ':' type ] [ '=' expr ] ;          (* 型か初期化式のどちらかが必須 *)
 struct_decl = 'struct' IDENT '{' { NL } [ field { ( ',' | NL ) { NL } field } [ ',' ] { NL } ] '}' ;
 field       = IDENT ':' type ;
+enum_decl   = 'enum' IDENT [ ':' type ] '{' { NL } [ variant { ( ',' | NL ) { NL } variant } [ ',' ] { NL } ] '}' ;
+variant     = IDENT [ '=' expr ] ;                             (* 値は整数の定数式。省略すると直前 + 1（先頭は 0） *)
 extern_decl = 'extern' 'fn' IDENT signature ;
 fn_decl     = [ 'export' ] 'fn' IDENT signature block ;
 signature   = '(' [ param { ',' param } [ ',' ] ] ')' [ '->' type ] ;
 param       = IDENT ':' type ;
 
-type        = IDENT                                            (* bool i8 u8 i16 u16 i32 u32 f32 str、構造体名 *)
-            | '[' type ';' expr ']' ;                          (* 長さは整数の定数式 *)
+type        = IDENT                                            (* bool i8 u8 i16 u16 i32 u32 f32 str、構造体名、enum 名 *)
+            | '[' type ';' expr ']'                            (* 配列。長さは整数の定数式 *)
+            | '&' [ 'mut' ] '[' type ']'                       (* スライス *)
+            | '&' [ 'mut' ] type                               (* 参照（`&[T; N]` は配列への参照） *)
+            | 'fn' '(' [ type { ',' type } [ ',' ] ] ')' [ '->' type ] ;   (* 関数の型 *)
 
 block       = { NL } '{' { NL } [ stmt { NL { NL } stmt } { NL } ] '}' ;   (* 最後の文の後は NL なしで '}' でもよい *)
 stmt        = var_decl
             | if_stmt
-            | [ IDENT ':' ] ( 'while' expr block | 'loop' block )    (* ラベル（DESIGN.md §4.10）。for も同じ *)
+            | [ IDENT ':' ] loop_stmt                          (* ラベル（DESIGN.md §4.10） *)
+            | match_stmt
             | 'break' [ IDENT ]
             | 'continue' [ IDENT ]
             | 'return' [ expr ]
             | block
             | expr [ assign_op expr ] ;                        (* 代入、または関数呼び出しの文 *)
-if_stmt     = 'if' expr block [ { NL } 'else' ( if_stmt | block ) ] ;
+if_stmt     = 'if' head block [ { NL } 'else' ( if_stmt | block ) ] ;
+loop_stmt   = 'while' head block
+            | 'loop' block
+            | 'for' IDENT 'in' head ( '..' | '..=' ) head block ;
+match_stmt  = 'match' head { NL } '{' { NL } { arm { NL } } [ else_arm { NL } ] '}' ;
+arm         = pattern { ',' pattern } '=>' arm_body ;
+pattern     = expr [ '..=' expr ] ;                            (* 定数式、または範囲 a..=b *)
+else_arm    = 'else' '=>' arm_body ;                           (* 最後に 1 つだけ *)
+arm_body    = block | stmt ;                                   (* ブロックでない本体は '=>' と同じ行に書く *)
 assign_op   = '=' | '+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>=' ;
+
+(* head は if・while・for・match の見出しの式。expr と同じだが、トップレベルに構造体リテラル `S { ... }` を
+   書けない（`{` を本体の始まりと読む）。かっこ・角かっこ・呼び出しの引数の中なら書ける。 *)
+head        = expr ;
 
 (* 式。下ほど結合が強い（DESIGN.md §4.5 の表と同じ） *)
 expr        = or_expr ;
@@ -46,12 +65,22 @@ shift_expr  = add_expr { ( '<<' | '>>' ) add_expr } ;
 add_expr    = mul_expr { ( '+' | '-' ) mul_expr } ;
 mul_expr    = cast_expr { ( '*' | '/' | '%' ) cast_expr } ;
 cast_expr   = unary { 'as' type } ;
-unary       = ( '-' | '!' | '~' ) unary | postfix ;
-postfix     = primary { '[' expr ']' | '.' IDENT }
-            | IDENT '(' [ expr { ',' expr } [ ',' ] ] ')' { '[' expr ']' | '.' IDENT } ;
-primary     = INT | FLOAT | STRING | 'true' | 'false' | IDENT | '(' expr ')' | if_expr ;
-if_expr     = 'if' expr if_branch { NL } 'else' ( if_expr | if_branch ) ;   (* DESIGN.md §4.10。文の先頭の if は if_stmt *)
+unary       = ( '-' | '!' | '~' | '&' [ 'mut' ] | '*' ) unary | postfix ;   (* & は参照を作る、* は参照の先 *)
+postfix     = primary { '[' expr ']'                           (* 添字 *)
+                      | '[' [ expr ] '..' [ expr ] ']'         (* 範囲 a[i..j]・a[..j]・a[i..]・a[..] *)
+                      | '.' IDENT                              (* フィールド、.len、enum の値 E.V *)
+                      | '(' [ expr { ',' expr } [ ',' ] ] ')' } ;   (* 呼び出し（関数の名前・関数の値） *)
+primary     = INT | FLOAT | CHAR | STRING | FSTRING | 'true' | 'false' | IDENT
+            | '(' expr ')'
+            | IDENT '{' { NL } [ field_init { { NL } ',' { NL } field_init } [ { NL } ',' ] { NL } ] '}'   (* 構造体リテラル。head では書けない *)
+            | '[' expr { ',' expr } [ ',' ] ']'                (* 配列リテラル（要素は 1 つ以上） *)
+            | '[' expr ';' expr ']'                            (* [e; N] *)
+            | if_expr ;
+field_init  = IDENT ':' expr ;                                 (* フィールドは省略できない *)
+if_expr     = 'if' head if_branch { NL } 'else' ( if_expr | if_branch ) ;   (* DESIGN.md §4.10。文の先頭の if は if_stmt *)
 if_branch   = { NL } '{' { NL } expr { NL } '}' ;
+
+(* 組み込みの min max abs assert trap format print println は IDENT の呼び出しとして書く（名前は予約）。 *)
 
 (* 字句（DESIGN.md §4.1） *)
 IDENT       = ( letter | '_' ) { letter | digit | '_' } ;      (* 予約語を除く *)
@@ -59,7 +88,11 @@ INT         = digit { digit | '_' }
             | '0x' hexdigit { hexdigit | '_' }
             | '0b' ( '0' | '1' ) { '0' | '1' | '_' } ;         (* 先頭と末尾に _ は置けない *)
 FLOAT       = digit { digit } '.' digit { digit } [ ( 'e' | 'E' ) [ '+' | '-' ] digit { digit } ] ;
+CHAR        = "'" ( char | escape ) "'" ;                      (* 型の付いていない整数定数 0〜255。ASCII のみ *)
 STRING      = '"' { char | escape } '"' ;                      (* 改行を含められない *)
-(* f"..." の {式} は {式:書式} とも書ける。書式 = [ '0' ] [ 幅 ] [ '.' 桁数 ] [ 'x' | 'X' | 'b' ]（DESIGN.md §4.10） *)
-escape      = '\n' | '\t' | '\r' | '\\' | '\"' | '\0' | '\x' hexdigit hexdigit ;
+FSTRING     = 'f"' { char | escape | '{{' | '}}' | '{' expr [ ':' fmt_spec ] '}' } '"' ;
+                                                               (* print・println・format の引数にだけ書ける。
+                                                                  { } の中に文字列リテラルと改行は書けない *)
+fmt_spec    = [ '0' ] [ digit { digit } ] [ '.' digit ] [ 'x' | 'X' | 'b' ] ;   (* DESIGN.md §4.10 *)
+escape      = '\n' | '\t' | '\r' | '\\' | '\"' | "\'" | '\0' | '\x' hexdigit hexdigit ;
 (* コメント：// 行末まで、/* ... */（入れ子なし。改行を含むものは改行1つとして扱う） *)
