@@ -1,0 +1,29 @@
+// with: ../std/std.pico
+// with: ../std/gpio.pico
+// with: ../std/time.pico
+// ボタンを押している間だけ LED を点ける。ボタンは GPIO 6 と GND の間（プルアップで、押すと false）。
+// 3 秒たったら終わる（ずっと動かすなら loop にする）。チャタリングは 20 ms ごとに読むことで避ける。
+// ---- PC の pps_run（試験用の偽の機器）で ctest の examples.* が確かめる出力 ----
+// requires: hal
+// expect: presses: 0
+const LED: u8 = 25
+const BUTTON: u8 = 6
+
+export fn main() {
+    gpio_mode(LED, GPIO_OUTPUT)
+    gpio_mode(BUTTON, GPIO_INPUT_PULLUP)
+    var t0 = millis()
+    var presses = 0
+    var was = false
+    while !timed_out(t0, 3000) {
+        var pressed = !gpio_read(BUTTON)
+        if pressed && !was {
+            presses += 1
+        }
+        gpio_write(LED, pressed)
+        was = pressed
+        delay_ms(20)
+    }
+    gpio_write(LED, false)
+    println("presses: ", presses)
+}

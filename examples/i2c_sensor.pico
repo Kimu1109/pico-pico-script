@@ -1,0 +1,39 @@
+// with: ../std/std.pico
+// with: ../std/hal.pico
+// with: ../std/i2c.pico
+// I2C の温度センサーを読む。アドレス 0x48、レジスタ 0 が ID、レジスタ 1〜2 が温度（1/16 ℃、上位が先）という
+// センサーを例にしている（PC の pps_run の偽のセンサーと同じ）。実際のセンサーに合わせてアドレスとレジスタを変える。
+// Pico 2 では I2C0（SDA GPIO 4・SCL GPIO 5、プルアップの抵抗が要る）。
+// ---- PC の pps_run（試験用の偽の機器）で ctest の examples.* が確かめる出力 ----
+// requires: hal
+// expect: id = 72
+// expect: temp = 25.0 C
+// expect: temp = 25.0 C
+// expect: temp = 25.0 C
+const ADDR: u8 = 0x48
+var buf: [u8; 2]
+
+// レジスタ reg から buf の長さだけ読む。失敗なら負の値
+fn read_reg(reg: u8, out: &mut [u8]) -> i32 {
+    var r: [u8; 1] = [reg]
+    return i2c_write_read(0, ADDR, &r, out)
+}
+
+export fn main() {
+    var n = read_reg(0, &mut buf[0..1])
+    if n == HAL_NACK {
+        println("センサーが応答しません（配線とアドレスを確かめる）")
+        return
+    } else if n < 0 {
+        println("i2c error ", n)
+        return
+    }
+    println("id = ", buf[0])
+    for i in 0..3 {
+        if read_reg(1, &mut buf) == 2 {
+            var raw = (buf[0] as i32 << 8) | buf[1] as i32
+            println("temp = ", raw / 16, ".", raw % 16 * 10 / 16, " C")
+        }
+        delay_ms(500)
+    }
+}

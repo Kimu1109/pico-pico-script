@@ -91,6 +91,14 @@ if(PPS_BUILD_TOOLS)
                  COMMAND ${PPSCTEST} e2e --pps-run $<TARGET_FILE:pps_run> --work ${CMAKE_BINARY_DIR}/e2e ${t})
         set_tests_properties(e2e.${name} PROPERTIES SKIP_RETURN_CODE 77)
     endforeach()
+    # サンプル（examples/、docs/tutorial.md）：e2e と同じ形で、PC の pps_run（偽の機器）での出力を確かめる
+    file(GLOB PPS_EXAMPLES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/examples/*.pico)
+    foreach(t IN LISTS PPS_EXAMPLES)
+        get_filename_component(name ${t} NAME_WE)
+        add_test(NAME examples.${name}
+                 COMMAND ${PPSCTEST} e2e --pps-run $<TARGET_FILE:pps_run> --work ${CMAKE_BINARY_DIR}/examples ${t})
+        set_tests_properties(examples.${name} PROPERTIES SKIP_RETURN_CODE 77)
+    endforeach()
 
     # 移植のテンプレート（vm/port/template、docs/porting.md）：ppsbind で表を作ってビルドし、std を使うスクリプトを動かす
     set(PPS_TPL ${PROJECT_SOURCE_DIR}/vm/port/template)

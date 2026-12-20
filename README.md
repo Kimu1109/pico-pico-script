@@ -3,6 +3,8 @@
 マイコン向けの軽量スクリプト言語です。スクリプト（`.pico`）は PC で Rust のコンパイラ `ppsc` がバイトコード（`.ppb`）にし、
 マイコンの上では C99 で書いた小さなスタック VM が実行します。
 
+**はじめての人は** [チュートリアル](docs/tutorial.md)（PC で試してから Pico 2 で LED・ボタン・シリアルのコマンド・センサー）と [`examples/`](examples/) へ。
+
 **ブラウザで試す**：[プレイグラウンド](https://kimu1109.github.io/pico-pico-script/)（インストール不要。仮想の LED とボタンつき）
 
 ```pico
@@ -27,6 +29,9 @@ export fn tick() {
 - **文字列**：`str` は場所と長さの組（コピーしない）で、範囲 `s[4..]`・`==`・`match`・`println(f"t={t}")` が使えます。
   出力はバッファを使わず、ポートは `write_str` を1つ用意するだけです。決まった大きさのバッファに組み立てる `format` と、
   `{x:04x}`・`{f:.2}` のような書式も使えます。
+- **標準のライブラリ**：数学（C の cmath に当たる f32 の関数、libm のネイティブにも差し替えられる）、文字列と数値の変換、ビット・バイト列、
+  CRC、時間（`delay_ms`・`micros`・周期の処理）、入力（`read_line`）、ボードの入出力の共通の宣言（GPIO・I2C・SPI・UART・ADC・PWM）。
+  どれも使う関数だけがモジュールに入ります（`std/`）。
 - **書きやすさ**：`enum`・`match`・`for`・参照とスライス・関数の値・if 式・ラベル付きの `break` があります（`docs/language.md`）。
 - **安全**：ロード時にバイトコードを検査します。範囲外の添字・0 での割り算などは**トラップ**になってスクリプトが止まるだけで、
   ホストのメモリは壊れません（検査を省く `PPS_TRUSTED_BYTECODE` もあります）。
@@ -99,7 +104,8 @@ std/         標準のライブラリ std.pico（write_str・millis・delay_ms�
              文字列の str.pico、ビットの bits.pico、CRC の crc.pico、時間の time.pico、入力の io.pico、
              ボードの入出力の gpio.pico・i2c.pico・spi.pico・uart.pico・adc.pico・pwm.pico（エラーの名前は hal.pico）
 spec/        バイトコード・デバッグ情報・文法の仕様
-docs/        設計書と開発者向けの資料
+examples/    サンプル（LED・ボタン・シリアルのコマンド・I2C・ADC・PWM・周期の処理・CRC。ctest の examples.* が PC で動かす）
+docs/        設計書・言語ガイド・チュートリアル・移植の手引き
 tests/       VM・コンパイラ・e2e・バインド・ファジング・数学（C の libm との比較）のテスト
 editors/     VS Code の拡張（editors/vscode）
 web/         プレイグラウンド（wasm のコンパイラと VM、ページ）
@@ -108,11 +114,12 @@ bench/       Flash・RAM・速さの計測と Lua との比較
 
 ## 状態
 
-DESIGN.md §8 のフェーズ P0〜P17（VM、アセンブラ、コンパイラ、バインド、NuttX ポート、Lua との比較、高速化、
+DESIGN.md §8 のフェーズ P0〜P20（VM、アセンブラ、コンパイラ、バインド、NuttX ポート、Lua との比較、高速化、
 言語仕様 v1、関数値、デバッグ情報、ツールチェーン、プレイグラウンド、文字列、ローカルの配列・構造体と 64KB の制限の解除、
-実機への転送、`format`・書式・if 式・ラベル付きの break、複数のエラー、`pps upload` の Windows 対応）まで済んでいます。
+実機への転送、`format`・書式・if 式・ラベル付きの break、複数のエラー、`pps upload` の Windows 対応、数学のライブラリ、
+待つ・時間・入力、ボードの入出力）まで済んでいます。
 
-P12〜P15 は、実機（RP2350）ではまだ確かめていません（P13・P15 は NuttX の sim でも）。P17 の Windows での `pps upload` も、
-CI のビルドと単体テストだけで、実機ではまだ確かめていません。
+2026-12-20 に Pico 2 W（RP2350）で、セルフテスト（43 件）・`pps upload`・ボードの入出力の一部（GPIO・UART1 を開く・ADC）を
+確かめました（`bench/README.md`）。Windows での `pps upload`、SPI・UART・I2C を配線した確認、PWM の波形はまだです。
 後で決めるもの（i64、コルーチン、ポインタと `new T`、ネイティブ番号の固定モード、署名検証など）は
 DESIGN.md §9 にあります。

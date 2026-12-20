@@ -758,7 +758,13 @@ PC の道具を1つのコマンド `pps`（Rust、クレート `ppsc` のバイ�
   - ホバー：名前の種類と型（変数・定数・関数のシグネチャ・構造体・enum とその値・フィールド）
   - 定義へ移動：名前の宣言の位置（ほかのファイルを含む）
   - 補完：予約語・型・組み込み関数と、トップレベルの名前（構文エラーのときは、最後に解析できたときの名前）。`.` の後は enum の値と、構造体（とその参照）の変数のフィールド
-  - ホバー・定義へ移動・補完は、エラーの後ろの部分でも効く（構文のエラーは、読み飛ばした部分を除いて解析する。P16）
+  - シグネチャ（`(` と `,` で出す）：カーソルを囲む呼び出しの関数のシグネチャと、何番目の引数か。関数・ネイティブ関数・fn 型の変数と、組み込み関数。書きかけ（構文エラー）の行でも、呼ぶ名前がトップレベルの関数なら出す
+  - 参照：名前と同じ宣言を指す使用の位置（組のファイルすべて。宣言を含めるかは要求のとおり）
+  - 名前の変更：同じ宣言を指す名前をすべて書き換える（ほかのファイルを含む。フィールドと enum の値は `.` の後ろの名前だけ）。
+    新しい名前が識別子でない・予約語・組み込み関数の名前のときと、変更前にエラーがなかったのに変更後のソースがコンパイルできない（ほかの名前とぶつかるなど）ときは断る。
+    `prepareRename` で変えられる名前の範囲を返す
+  - アウトライン（文書のシンボル）：その文書のトップレベルの宣言。構造体のフィールドと enum の値は子
+  - ホバー・定義へ移動・補完・参照・名前の変更は、エラーの後ろの部分でも効く（構文のエラーは、読み飛ばした部分を除いて解析する。P16）
 - **VS Code の拡張**（`editors/vscode/`）：`.pico` の色付け（TextMate 文法）と、`pps lsp` を起動して言語サーバーにつなぐ部分。
   `pps` の場所は設定 `pps.path`（既定は `PATH` の `pps`）。
 
@@ -1084,6 +1090,24 @@ P18 は完了条件を満たしました（2026-12-20）。VM（`vm/src`）は�
 JavaScript の `Math` を import します。`ctest` の `math.libm`・`math.libm_native`・`e2e.math_libm`・`nuttx.host_selftest_libm` と、
 NuttX の sim（`PPS_MATH_LIBM=1 build.sh sim`）で確かめました。RP2350 向けのビルドで Flash（text）は +14864 B、RAM は +96 B（スロットを 40 に）です。実機での速さは `bench/math_speed_*.pico` で測る手順だけを書いています。
 
+
+P19 は完了条件を満たしました（2026-12-20）。VM は変えていません。`delay_ms`・`micros` を標準に、`read_byte` を `std/io.pico` に足し、
+posix・NuttX・雛形・プレイグラウンドで用意しました。e2e は `delay_micros`・`io_read`（`// stdin:` で posix の標準入力と NuttX の
+セルフテストに流し込む）です。プレイグラウンドに入力欄を足しました。
+
+P20 は完了条件を満たしました（2026-12-20）。VM は変えていません。`std/gpio.pico`・`i2c`・`spi`・`uart`・`adc`・`pwm`・`hal` と、
+posix の偽の機器（e2e の `hal_*`）、NuttX の `pps_hal_nuttx.c`（Kconfig の `PPS_HAL`）、プレイグラウンドの GPIO です。RP2350 の
+`usbnsh` で text が +12,972 B（pps の分は 2,394 B、残りは NuttX のドライバ。`bench/README.md`）。
+
+**実機での確認（2026-12-20）**：Pico 2 W で、CI の `pps-rp2350-usbnsh-hal.uf2` の `pps selftest`（P12〜P15・P19 の機能を使う e2e を含む
+43 件）と `pps upload`（P14：受けて実行・`--save`・バックトレース）が通りました。ボードの入出力は GPIO の読み返し・UART1 を開く・ADC が
+通りました（ADC・GPIO の番号・UART1 は実機の結果を受けて直した。記録は `bench/README.md`）。まだ確かめていないのは、P17 の Windows での
+`pps upload`、SPI・UART・I2C を配線した確認と PWM の波形、`gpio_mode`、コンソールからの `read_line`、libm の速さの計測です。
+
+**その後の追加（2026-12-20）**：言語と VM は変えていません。利用者向けに `examples/`（実機の例 8 つ。ctest の `examples.*` が
+posix の偽の機器で `// expect:` を確かめる）とチュートリアル `docs/tutorial.md` を足しました。コンパイラのファジング `compiler/fuzz`
+（cargo-fuzz。コンパイル・複数ファイル・言語サーバーの 3 つ。CI の `compiler-fuzz`、`tests/fuzz/README.md`）と、言語サーバーの
+シグネチャ・参照・名前の変更・アウトライン（§5.1、テストは `compiler/tests/lsp.rs`）を足しました。
 テスト用のネイティブ関数として、posix ポートは標準の4つ（`write_str(s: str)`、`millis() -> u32`、`delay_ms(ms: u32)`、`micros() -> u32`。§4.8）と入力の `read_byte() -> i32`（標準入力。e2e の `// stdin:` 行を流し込む）と f32 の `write_f32(v: f32)`（`%g`）、VM テスト（`tests/vm/*.ppsa`）用の `print_i32(v: i32)`・`print_u32(v: u32)`・`print_str(s: str)`（1 行ずつ出す。P12 で標準から外し、posix のテスト用にだけ残した）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
 
 ## 9. 未決事項

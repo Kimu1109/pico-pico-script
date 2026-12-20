@@ -1,0 +1,63 @@
+// with: ../std/std.pico
+// with: ../std/io.pico
+// with: ../std/str.pico
+// with: ../std/gpio.pico
+// シリアル（NSH のコンソール）から 1 行ずつコマンドを読んで動く。実機では pps upload では入力を送れないので、
+//   pps upload examples/serial_command.pico --save /tmp/cmd.ppb    で送ってから、端末で  nsh> pps /tmp/cmd.ppb
+// コマンド：led on / led off / add 1 2 / help / quit。30 秒なにも来なければ終わる。
+// ---- PC の pps_run（試験用の偽の機器）で ctest の examples.* が確かめる出力 ----
+// requires: hal
+// stdin: led on
+// stdin: add 2 3
+// stdin: add x
+// stdin: help
+// stdin: quit
+// expect: ready (help で一覧)
+// expect: ok
+// expect: 5
+// expect: usage: add A B
+// expect: commands: led on, led off, add A B, quit
+// expect: bye
+const LED: u8 = 25
+var line: [u8; 64]
+
+fn run(cmd: str) -> bool {
+    var c = trim(cmd)
+    if c == "led on" {
+        gpio_write(LED, true)
+        println("ok")
+    } else if c == "led off" {
+        gpio_write(LED, false)
+        println("ok")
+    } else if starts_with(c, "add ") {
+        var a = parse_i32(field(c, ' ', 1))
+        var ok = parse_ok()
+        var b = parse_i32(field(c, ' ', 2))
+        if ok && parse_ok() {
+            println(a + b)
+        } else {
+            println("usage: add A B")
+        }
+    } else if c == "quit" {
+        return false
+    } else if c.len > 0 {
+        println("commands: led on, led off, add A B, quit")
+    }
+    return true
+}
+
+export fn main() {
+    gpio_mode(LED, GPIO_OUTPUT)
+    println("ready (help で一覧)")
+    loop {
+        var n = read_line(&mut line, 30000)
+        if n < 0 {
+            println("timeout")
+            break
+        }
+        if !run(line[0..n]) {
+            println("bye")
+            break
+        }
+    }
+}

@@ -641,8 +641,8 @@ pub struct TopName {
     pub kind: &'static str,
     pub info: String,
     pub pos: Pos,
-    /// 構造体のフィールド・enum の値（`.` の後の補完）：(名前, 説明)
-    pub members: Vec<(String, String)>,
+    /// 構造体のフィールド・enum の値（`.` の後の補完とアウトライン）：(名前, 説明, 位置)
+    pub members: Vec<(String, String, Pos)>,
 }
 
 /// 言語サーバー用の解析結果。コンパイルがエラーで止まっても、止まるまでに集めたものを返す
@@ -2229,14 +2229,14 @@ impl<'a> Compiler<'a> {
                     for f in fields {
                         self.note_field(si, &f.name, f.pos, false);
                         let info = self.refs.borrow().get(&f.pos).map_or(String::new(), |r| r.info.clone());
-                        members.push((f.name.clone(), info));
+                        members.push((f.name.clone(), info, f.pos));
                     }
                 }
                 (DeclKind::Enum { variants, .. }, Sym::Enum(ei)) => {
                     for (v, vpos, _) in variants {
                         let info = self.variant_info(ei, v);
                         self.record(*vpos, v.len(), *vpos, info.clone());
-                        members.push((v.clone(), info));
+                        members.push((v.clone(), info, *vpos));
                     }
                 }
                 _ => {}

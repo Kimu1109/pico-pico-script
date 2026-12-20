@@ -2,7 +2,7 @@
 //!
 //! - 文書全体の同期。開いている文書を、行頭の `// with:` の規則でまとめてコンパイルする
 //!   （ほかの開いている文書から `// with:` で参照されていれば、その文書を起点にする）
-//! - 診断（最初のエラー1件）・ホバー・定義へ移動・補完
+//! - 診断・ホバー・定義へ移動・補完・シグネチャ（引数の説明）・参照・名前の変更・アウトライン（文書のシンボル）
 //!
 //! 位置：コンパイラは行・列を 1 から（列は文字＝Unicode のコードポイントで数える）、LSP は 0 から UTF-16 で数える。
 
@@ -63,6 +63,13 @@ impl Server {
                         ("hoverProvider", Json::Bool(true)),
                         ("definitionProvider", Json::Bool(true)),
                         ("completionProvider", Json::obj([("triggerCharacters", Json::Arr(vec![Json::str(".")]))])),
+                        (
+                            "signatureHelpProvider",
+                            Json::obj([("triggerCharacters", Json::Arr(vec![Json::str("("), Json::str(",")]))]),
+                        ),
+                        ("referencesProvider", Json::Bool(true)),
+                        ("renameProvider", Json::obj([("prepareProvider", Json::Bool(true))])),
+                        ("documentSymbolProvider", Json::Bool(true)),
                     ]),
                 ),
                 (
@@ -120,6 +127,47 @@ impl Server {
             }
             "textDocument/completion" => {
                 let r = self.completion(params);
+                out.push(reply(r));
+            }
+            "textDocument/signatureHelp" => {
+                let r = self.signature_help(params);
+                out.push(reply(r));
+            }
+            "textDocument/references" => {
+                let r = self.at_cursor(params).map_or(Json::Arr(Vec::new()), |(g, _, r)| {
+                    let decl = params.at("context.includeDeclaration") != &Json::Bool(false);
+                    let locs = same_symbol(&g, &r)
+                        .filter(|x| decl || x.pos != x.def)
+                        .map(|x| {
+                            let (pos, len) = name_span(&g, x);
+                            self.location(&g, pos, len)
+                        })
+                        .collect();
+                    Json::Arr(locs)
+                });
+                out.push(reply(r));
+            }
+            "textDocument/prepareRename" => {
+                let r = self.at_cursor(params).map_or(Json::Null, |(g, me, r)| {
+                    if renamable(&g, &r) {
+                        let (pos, len) = name_span(&g, &r);
+                        range(&g.srcs[me], pos, len)
+                    } else {
+                        Json::Null
+                    }
+                });
+                out.push(reply(r));
+            }
+            "textDocument/rename" => match self.rename(params) {
+                Ok(r) => out.push(reply(r)),
+                Err(msg) => out.push(Json::obj([
+                    ("jsonrpc", Json::str("2.0")),
+                    ("id", id.clone()),
+                    ("error", Json::obj([("code", Json::num(-32803)), ("message", Json::str(msg))])),
+                ])),
+            },
+            "textDocument/documentSymbol" => {
+                let r = self.document_symbols(params);
                 out.push(reply(r));
             }
             _ if !id.is_null() => out.push(Json::obj([
@@ -298,7 +346,7 @@ impl Server {
             });
             if let Some(t) = ty_name {
                 if let Some(n) = names.iter().find(|n| n.name == t) {
-                    for (m, info) in &n.members {
+                    for (m, info, _) in &n.members {
                         items.push(item(m, if n.kind == "enum" { 20 } else { 5 }, info));
                     }
                 }
@@ -330,6 +378,302 @@ impl Server {
         }
         Json::Arr(items)
     }
+
+    fn location(&self, g: &Group, pos: Pos, len: u32) -> Json {
+        let f = pos.file as usize;
+        Json::obj([("uri", Json::str(self.uri_of(&g.files[f]))), ("range", range(&g.srcs[f], pos, len))])
+    }
+
+    /// 名前の変更：同じ宣言を指す名前をすべて書き換える。変更の後もコンパイルできること（前にエラーがなければ）を確かめる
+    fn rename(&mut self, params: &Json) -> Result<Json, String> {
+        let new = params.get("newName").as_str().unwrap_or("");
+        let ok_ident = new.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && new.chars().all(is_ident_char)
+            && !crate::lexer::KEYWORDS.iter().any(|(k, _)| *k == new)
+            && !BUILTINS.contains(&new);
+        if !ok_ident {
+            return Err(format!("'{new}' is not a valid name"));
+        }
+        let Some((g, _, r)) = self.at_cursor(params) else { return Err("no symbol to rename here".into()) };
+        if !renamable(&g, &r) {
+            return Err("this name cannot be renamed".into());
+        }
+        let mut occ: Vec<(Pos, u32)> = same_symbol(&g, &r).map(|x| name_span(&g, x)).collect();
+        occ.sort_by(|a, b| b.0.cmp(&a.0));
+        // 書き換えた後のソースで、エラーが増えないことを確かめる
+        let mut srcs = g.srcs.clone();
+        for &(pos, len) in &occ {
+            let f = pos.file as usize;
+            let src = &srcs[f];
+            let start = char_offset(src, pos);
+            let end = start + src[start..].chars().take(len as usize).map(char::len_utf8).sum::<usize>();
+            srcs[f].replace_range(start..end, new);
+        }
+        if g.errors.is_empty() {
+            if let (Err(e), _) = crate::analyze_sources(&srcs, 1) {
+                return Err(format!("renaming to '{new}' would break the program: {}", e[0].msg));
+            }
+        }
+        // 文書ごとの TextEdit（URI の順）
+        let mut by_file: Vec<(usize, Vec<Json>)> = Vec::new();
+        occ.reverse();
+        for (pos, len) in occ {
+            let f = pos.file as usize;
+            let edit = Json::obj([("range", range(&g.srcs[f], pos, len)), ("newText", Json::str(new))]);
+            match by_file.iter_mut().find(|(k, _)| *k == f) {
+                Some((_, v)) => v.push(edit),
+                None => by_file.push((f, vec![edit])),
+            }
+        }
+        let changes = by_file.into_iter().map(|(f, v)| (self.uri_of(&g.files[f]), Json::Arr(v)));
+        Ok(Json::obj([("changes", Json::obj(changes))]))
+    }
+
+    /// 文書のトップレベルの宣言（構造体のフィールドと enum の値は子）
+    fn document_symbols(&mut self, params: &Json) -> Json {
+        let Some(uri) = params.at("textDocument.uri").as_str() else { return Json::Null };
+        let p = uri_to_path(uri);
+        let root = self.root_of(&p);
+        let g = self.analyze(&root);
+        let Some(me) = g.files.iter().position(|f| *f == p) else { return Json::Arr(Vec::new()) };
+        let names = if g.analysis.names.is_empty() {
+            self.last_names.get(&root).cloned().unwrap_or_default()
+        } else {
+            g.analysis.names.clone()
+        };
+        let src = &g.srcs[me];
+        let sym = |name: &str, detail: &str, kind: i64, pos: Pos, children: Vec<Json>| {
+            let r = range(src, pos, name.chars().count() as u32);
+            let mut kv = vec![
+                ("name", Json::str(name)),
+                ("detail", Json::str(detail)),
+                ("kind", Json::num(kind as f64)),
+                ("range", r.clone()),
+                ("selectionRange", r),
+            ];
+            if !children.is_empty() {
+                kv.push(("children", Json::Arr(children)));
+            }
+            Json::obj(kv)
+        };
+        let out = names
+            .iter()
+            .filter(|n| n.pos.file as usize == me)
+            .map(|n| {
+                let (kind, child_kind) = match n.kind {
+                    "fn" | "extern" => (12, 0),
+                    "var" => (13, 0),
+                    "const" => (14, 0),
+                    "struct" => (23, 8),
+                    "enum" => (10, 22),
+                    _ => (13, 0),
+                };
+                let children = n.members.iter().map(|(m, info, pos)| sym(m, info, child_kind, *pos, Vec::new())).collect();
+                sym(&n.name, &n.info, kind, n.pos, children)
+            })
+            .collect();
+        Json::Arr(out)
+    }
+
+    /// シグネチャ：カーソルを囲む呼び出しの関数と、何番目の引数か
+    fn signature_help(&mut self, params: &Json) -> Json {
+        let Some(uri) = params.at("textDocument.uri").as_str() else { return Json::Null };
+        let p = uri_to_path(uri);
+        let line = params.at("position.line").as_i64().unwrap_or(0).max(0) as usize;
+        let ch = params.at("position.character").as_i64().unwrap_or(0).max(0) as usize;
+        let Some(text) = self.text_of(&p) else { return Json::Null };
+        let Some((callee, active)) = enclosing_call(&text, line, ch) else { return Json::Null };
+        let root = self.root_of(&p);
+        let g = self.analyze(&root);
+        let me = g.files.iter().position(|f| *f == p);
+        // 呼ぶ名前の記録（ローカルの fn 型の変数も）、なければトップレベルの名前、組み込み関数
+        let info = me
+            .and_then(|me| {
+                g.analysis.refs.iter().find(|r| r.pos.file as usize == me && r.pos == Pos { file: me as u16, ..callee.1 })
+            })
+            .map(|r| r.info.clone())
+            .or_else(|| {
+                let names = if g.analysis.names.is_empty() { self.last_names.get(&root) } else { Some(&g.analysis.names) };
+                names?.iter().find(|n| n.name == callee.0).map(|n| n.info.clone())
+            })
+            .or_else(|| BUILTIN_SIGS.iter().find(|(n, _)| *n == callee.0).map(|(_, s)| s.to_string()));
+        let Some(label) = info else { return Json::Null };
+        let Some(ps) = param_spans(&label) else { return Json::Null };
+        let parameters: Vec<Json> = ps
+            .iter()
+            .map(|&(a, b)| {
+                let u = |k: usize| label[..k].encode_utf16().count() as f64;
+                Json::obj([("label", Json::Arr(vec![Json::num(u(a)), Json::num(u(b))]))])
+            })
+            .collect();
+        let variadic = label.contains("...");
+        let n = parameters.len();
+        let act = if variadic || n == 0 { active.min(n.saturating_sub(1)) } else { active.min(n - 1) };
+        Json::obj([
+            ("signatures", Json::Arr(vec![Json::obj([("label", Json::str(label)), ("parameters", Json::Arr(parameters))])])),
+            ("activeSignature", Json::num(0)),
+            ("activeParameter", Json::num(act as f64)),
+        ])
+    }
+}
+
+/// 組み込み関数の形（シグネチャの表示用。言語ガイド §8・§10）
+const BUILTIN_SIGS: &[(&str, &str)] = &[
+    ("min", "min(a, b)"),
+    ("max", "max(a, b)"),
+    ("abs", "abs(x)"),
+    ("assert", "assert(cond: bool)"),
+    ("trap", "trap(code: u8)"),
+    ("print", "print(value, ...)"),
+    ("println", "println(value, ...)"),
+    ("format", "format(buf: &mut [u8], value, ...) -> str"),
+    ("f32_bits", "f32_bits(x: f32) -> u32"),
+    ("f32_from_bits", "f32_from_bits(b: u32) -> f32"),
+];
+
+/// `r` と同じ宣言を指す名前の記録（宣言そのものを含む）
+fn same_symbol<'a>(g: &'a Group, r: &'a SymRef) -> impl Iterator<Item = &'a SymRef> + 'a {
+    g.analysis.refs.iter().filter(move |x| x.def == r.def)
+}
+
+/// 名前を変えられるか：宣言が組のファイルにあり、記録のすべての位置にその名前が書いてある
+fn renamable(g: &Group, r: &SymRef) -> bool {
+    let Some(src) = g.srcs.get(r.def.file as usize) else { return false };
+    let len = name_len_at(src, r.def);
+    let name = name_at(src, r.def, len);
+    len > 0
+        && same_symbol(g, r).all(|x| {
+            let (pos, l) = name_span(g, x);
+            l == len && name_at(&g.srcs[pos.file as usize], pos, l) == name
+        })
+}
+
+/// 記録の位置と長さから、名前だけの範囲（フィールドと enum の値の記録は前の `.` を含む）
+fn name_span(g: &Group, x: &SymRef) -> (Pos, u32) {
+    let src = g.srcs.get(x.pos.file as usize).map_or("", |s| s.as_str());
+    if x.len > 1 && name_at(src, x.pos, 1) == "." {
+        (Pos { col: x.pos.col + 1, ..x.pos }, x.len - 1)
+    } else {
+        (x.pos, x.len)
+    }
+}
+
+fn name_at(src: &str, pos: Pos, len: u32) -> String {
+    let l = src.lines().nth(pos.line.saturating_sub(1) as usize).unwrap_or("");
+    l.chars().skip(pos.col.saturating_sub(1) as usize).take(len as usize).collect()
+}
+
+/// 位置（1 からの行・列）のバイトの位置
+fn char_offset(src: &str, pos: Pos) -> usize {
+    let mut off = 0;
+    for (k, l) in src.split_inclusive('\n').enumerate() {
+        if k + 1 == pos.line as usize {
+            return off + l.chars().take(pos.col.saturating_sub(1) as usize).map(char::len_utf8).sum::<usize>();
+        }
+        off += l.len();
+    }
+    src.len()
+}
+
+/// カーソル（0 からの行と UTF-16 の位置）を囲む呼び出し：(呼ぶ名前とその位置, 何番目の引数か)。
+/// 前へ戻りながら括弧の深さと `,` を数える（文字列とコメントは読み飛ばす）。`{`・`}`・`;` で止める
+fn enclosing_call(text: &str, line: usize, ch: usize) -> Option<((String, Pos), usize)> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let first = line.saturating_sub(40);
+    // 対象の行々の文字（位置つき）から、コメントと文字列を空白にしたもの
+    let mut cs: Vec<(char, Pos)> = Vec::new();
+    for (ln, l) in lines.iter().enumerate().take(line + 1).skip(first) {
+        let l = l.strip_suffix('\r').unwrap_or(l);
+        let end = if ln == line { utf16_to_col(l, ch) as usize - 1 } else { usize::MAX };
+        let mut in_str = false;
+        let mut prev = ' ';
+        let chars: Vec<char> = l.chars().collect();
+        for (k, &c) in chars.iter().enumerate().take(end) {
+            let pos = Pos { file: 0, line: ln as u32 + 1, col: k as u32 + 1 };
+            if !in_str && c == '/' && chars.get(k + 1) == Some(&'/') {
+                break;
+            }
+            if c == '"' && !(in_str && prev == '\\') {
+                in_str = !in_str;
+                cs.push((' ', pos));
+            } else {
+                cs.push((if in_str { ' ' } else { c }, pos));
+            }
+            prev = if prev == '\\' && in_str { ' ' } else { c };
+        }
+        cs.push(('\n', Pos { file: 0, line: ln as u32 + 1, col: chars.len() as u32 + 1 }));
+    }
+    if line < lines.len() {
+        cs.pop();
+    }
+    let mut depth = 0usize;
+    let mut commas = 0;
+    let mut k = cs.len();
+    while k > 0 {
+        k -= 1;
+        match cs[k].0 {
+            ')' | ']' => depth += 1,
+            '[' if depth > 0 => depth -= 1,
+            '(' if depth > 0 => depth -= 1,
+            '(' => {
+                let mut j = k;
+                while j > 0 && cs[j - 1].0.is_whitespace() {
+                    j -= 1;
+                }
+                let end = j;
+                while j > 0 && is_ident_char(cs[j - 1].0) {
+                    j -= 1;
+                }
+                if j == end || cs[j].0.is_ascii_digit() {
+                    return None;
+                }
+                let name: String = cs[j..end].iter().map(|(c, _)| c).collect();
+                if crate::lexer::KEYWORDS.iter().any(|(kw, _)| *kw == name) {
+                    return None;
+                }
+                return Some(((name, cs[j].1), commas));
+            }
+            '[' => return None,
+            ',' if depth == 0 => commas += 1,
+            '{' | '}' | ';' => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// シグネチャの文字列（`fn f(a: i32, b: fn(u8) -> u8) -> i32` など）の、最初の括弧の中の各引数の範囲（バイト）
+fn param_spans(label: &str) -> Option<Vec<(usize, usize)>> {
+    let open = label.find('(')?;
+    let mut out = Vec::new();
+    let mut depth = 0;
+    let mut start = open + 1;
+    for (i, c) in label[open + 1..].char_indices() {
+        let i = i + open + 1;
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' if depth > 0 => depth -= 1,
+            ')' => {
+                if label[start..i].trim().is_empty() {
+                    return Some(out);
+                }
+                out.push(trim_span(label, start, i));
+                return Some(out);
+            }
+            ',' if depth == 0 => {
+                out.push(trim_span(label, start, i));
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn trim_span(s: &str, a: usize, b: usize) -> (usize, usize) {
+    let t = &s[a..b];
+    let lead = t.len() - t.trim_start().len();
+    (a + lead, a + t.trim_end().len())
 }
 
 fn is_ident_char(c: char) -> bool {

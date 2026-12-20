@@ -397,3 +397,171 @@ fn multiple_errors() {
     assert_eq!(d.len(), 1, "{out:?}");
     assert!(d[0].get("message").as_str().unwrap().contains("unknown name 'nope'"), "{}", d[0]);
 }
+
+impl Fixture {
+    /// 応答そのもの（result か error）
+    fn request_raw(&mut self, method: &str, params: Json) -> Json {
+        let id = self.next_id;
+        self.next_id += 1;
+        let out = self.send(Json::obj([
+            ("jsonrpc", Json::str("2.0")),
+            ("id", Json::num(id as f64)),
+            ("method", Json::str(method)),
+            ("params", params),
+        ]));
+        out.into_iter().find(|m| m.get("id").as_i64() == Some(id)).expect("no response")
+    }
+
+    fn with(&self, base: Json, key: &str, v: Json) -> Json {
+        let Json::Obj(mut kv) = base else { unreachable!() };
+        kv.push((key.to_string(), v));
+        Json::Obj(kv)
+    }
+
+    /// `needle` の先頭から `off` 文字目での参照：(ファイル名, 行, 列) の並び
+    fn refs(&mut self, needle: &str, off: usize, decl: bool) -> Vec<(String, i64, i64)> {
+        let (l, c) = find(MAIN, needle);
+        let p = self.pos_params("main.pico", l, c + off);
+        let p = self.with(p, "context", Json::obj([("includeDeclaration", Json::Bool(decl))]));
+        let r = self.request("textDocument/references", p);
+        let mut v: Vec<(String, i64, i64)> = r
+            .as_arr()
+            .iter()
+            .map(|x| {
+                let u = x.get("uri").as_str().unwrap();
+                let name = u.rsplit('/').next().unwrap().to_string();
+                (name, x.at("range.start.line").as_i64().unwrap(), x.at("range.start.character").as_i64().unwrap())
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    fn rename(&mut self, needle: &str, off: usize, new: &str) -> Json {
+        let (l, c) = find(MAIN, needle);
+        let p = self.pos_params("main.pico", l, c + off);
+        let p = self.with(p, "newName", Json::str(new));
+        self.request_raw("textDocument/rename", p)
+    }
+}
+
+#[test]
+fn references_and_rename() {
+    let mut f = Fixture::new("refs");
+    f.open("main.pico", MAIN);
+
+    // ほかのファイルの関数：宣言（lib.pico）と呼び出し
+    let s = |n: &str, l: i64, c: i64| (n.to_string(), l, c);
+    assert_eq!(f.refs("get(p.x)", 0, true), vec![s("lib.pico", 3, 3), s("main.pico", 15, 12)]);
+    assert_eq!(f.refs("get(p.x)", 1, false), vec![s("main.pico", 15, 12)]);
+    // ローカル変数、構造体のフィールド（宣言・構造体の値・p.x）
+    assert_eq!(f.refs("print_i32(k)", 10, true), vec![s("main.pico", 15, 8), s("main.pico", 16, 32), s("main.pico", 17, 15)]);
+    assert_eq!(f.refs("x: i32", 0, true), vec![s("main.pico", 2, 4), s("main.pico", 10, 28), s("main.pico", 15, 18)]);
+    // 名前でないところは空
+    assert_eq!(f.refs("export fn", 1, true), vec![]);
+
+    // 名前の変更：ほかのファイルにもまたがる
+    let r = f.rename("get(p.x)", 0, "fetch");
+    let changes = r.at("result.changes");
+    let main = changes.get(&f.uri("main.pico")).as_arr();
+    let lib = changes.get(&f.uri("lib.pico")).as_arr();
+    assert_eq!((main.len(), lib.len()), (1, 1), "{r}");
+    assert_eq!(main[0].get("newText").as_str(), Some("fetch"));
+    assert_eq!(main[0].at("range.start.character").as_i64(), Some(12));
+    assert_eq!(main[0].at("range.end.character").as_i64(), Some(15));
+    // ローカル変数：UTF-16 の位置（"😀" の後ろ）
+    let r = f.rename("print_i32(k)", 10, "count");
+    let main = r.at("result.changes").get(&f.uri("main.pico")).as_arr().to_vec();
+    assert_eq!(main.len(), 3, "{r}");
+    assert_eq!(main[1].at("range.start.character").as_i64(), Some(32));
+    // フィールドと enum の値：`.` の後ろの名前だけを書き換える
+    let r = f.rename("x: i32", 0, "px");
+    let main = r.at("result.changes").get(&f.uri("main.pico")).as_arr().to_vec();
+    let at: Vec<(i64, i64, i64)> = main
+        .iter()
+        .map(|e| {
+            let g = |k: &str| e.at(k).as_i64().unwrap();
+            (g("range.start.line"), g("range.start.character"), g("range.end.character"))
+        })
+        .collect();
+    assert_eq!(at, vec![(2, 4, 5), (10, 28, 29), (15, 18, 19)]);
+    let r = f.rename("Color.Green", 7, "Blue");
+    let main = r.at("result.changes").get(&f.uri("main.pico")).as_arr().to_vec();
+    assert_eq!(main.len(), 2, "{r}");
+    assert_eq!(main[1].at("range.start.character").as_i64(), Some(18));
+    // 名前として正しくない・キーワード・組み込み関数・書き換えるとエラーになる（ほかの名前とぶつかる）
+    for bad in ["1x", "fn", "print", "", "a-b"] {
+        let r = f.rename("print_i32(k)", 10, bad);
+        assert!(!r.get("error").is_null(), "{bad}: {r}");
+    }
+    let r = f.rename("print_i32(k)", 10, "c");
+    assert!(r.at("error.message").as_str().unwrap().contains("would break"), "{r}");
+    let r = f.rename("get(p.x)", 0, "LIMIT");
+    assert!(!r.get("error").is_null(), "{r}");
+
+    // prepareRename：名前なら範囲、名前でなければ null
+    let (l, c) = find(MAIN, "origin.y");
+    let r = f.request("textDocument/prepareRename", f.pos_params("main.pico", l, c + 1));
+    assert_eq!((r.at("start.character").as_i64(), r.at("end.character").as_i64()), (Some(4), Some(10)));
+    let (l, c) = find(MAIN, "export fn");
+    assert!(f.request("textDocument/prepareRename", f.pos_params("main.pico", l, c)).is_null());
+}
+
+#[test]
+fn document_symbols() {
+    let mut f = Fixture::new("symbols");
+    f.open("main.pico", MAIN);
+    let r = f.request(
+        "textDocument/documentSymbol",
+        Json::obj([("textDocument", Json::obj([("uri", Json::str(f.uri("main.pico")))]))]),
+    );
+    let names: Vec<(&str, i64)> =
+        r.as_arr().iter().map(|s| (s.get("name").as_str().unwrap(), s.get("kind").as_i64().unwrap())).collect();
+    // lib.pico の宣言は入らない
+    assert_eq!(names, vec![("Point", 23), ("Color", 10), ("LIMIT", 14), ("origin", 13), ("main", 12)]);
+    let point = &r.as_arr()[0];
+    let kids: Vec<&str> = point.get("children").as_arr().iter().map(|s| s.get("name").as_str().unwrap()).collect();
+    assert_eq!(kids, vec!["x", "y"]);
+    assert_eq!(point.at("selectionRange.start.line").as_i64(), Some(1));
+    assert_eq!(point.at("selectionRange.start.character").as_i64(), Some(7));
+    let color = &r.as_arr()[1];
+    assert_eq!(color.get("children").as_arr()[1].get("kind").as_i64(), Some(22));
+    assert_eq!(r.as_arr()[4].get("detail").as_str(), Some("export fn main()"));
+}
+
+#[test]
+fn signature_help() {
+    let mut f = Fixture::new("sig");
+    let text = "fn two(a: i32, b: fn(u8) -> u8) -> i32 {\n    return a\n}\nfn id(x: u8) -> u8 {\n    return x\n}\n\
+                export fn main() {\n    var t = two(1, id)\n    println(two(min(1, 2), \n}\n";
+    f.open("main.pico", text);
+    let sig = |f: &mut Fixture, needle: &str, off: usize| {
+        let (l, c) = find(text, needle);
+        f.request("textDocument/signatureHelp", f.pos_params("main.pico", l, c + off))
+    };
+    // 1 つめの引数（コンパイルできるところ）
+    let r = sig(&mut f, "two(1, id)", 4);
+    let label = r.at("signatures").as_arr()[0].get("label").as_str().unwrap().to_string();
+    assert_eq!(label, "fn two(a: i32, b: fn(u8) -> u8) -> i32");
+    assert_eq!(r.get("activeParameter").as_i64(), Some(0));
+    let ps = r.at("signatures").as_arr()[0].get("parameters").as_arr().to_vec();
+    let spans: Vec<String> = ps
+        .iter()
+        .map(|p| {
+            let a = p.get("label").as_arr();
+            label[a[0].as_i64().unwrap() as usize..a[1].as_i64().unwrap() as usize].to_string()
+        })
+        .collect();
+    assert_eq!(spans, vec!["a: i32", "b: fn(u8) -> u8"]);
+    assert_eq!(sig(&mut f, "two(1, id)", 7).get("activeParameter").as_i64(), Some(1));
+    // 書きかけ（構文エラー）でも、入れ子の呼び出しの後ろの 2 つめの引数
+    let r = sig(&mut f, "two(min(1, 2), ", 15);
+    assert_eq!(r.at("signatures").as_arr()[0].get("label").as_str(), Some(label.as_str()));
+    assert_eq!(r.get("activeParameter").as_i64(), Some(1));
+    // 組み込み関数
+    let r = sig(&mut f, "min(1, 2)", 7);
+    assert_eq!(r.at("signatures").as_arr()[0].get("label").as_str(), Some("min(a, b)"));
+    assert_eq!(r.get("activeParameter").as_i64(), Some(1));
+    // 呼び出しの外
+    assert!(sig(&mut f, "var t", 0).is_null());
+}

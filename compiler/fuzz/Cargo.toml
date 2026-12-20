@@ -1,0 +1,41 @@
+[package]
+name = "ppsc-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ppsc = { path = ".." }
+ppstools = { path = "../../tools" }
+
+# ルートの workspace には入れない（nightly と cargo-fuzz が要るため。tests/fuzz/README.md）
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "compile"
+path = "fuzz_targets/compile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compile_multi"
+path = "fuzz_targets/compile_multi.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lsp"
+path = "fuzz_targets/lsp.rs"
+test = false
+doc = false
+bench = false

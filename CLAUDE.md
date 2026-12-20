@@ -8,7 +8,7 @@
 2. `spec/bytecode.md` — バイトコードとモジュール形式の仕様（デバッグ情報 `.ppd` とバックトレースは `spec/debug.md`）
 3. `vm/include/pps_opcodes.h` — opcode 定義（X-macro）
 
-利用者向けの資料は `README.md`（入口）、`docs/language.md`（言語ガイド）、`docs/porting.md`（ポートの作り方、雛形は `vm/port/template/`）です。言語やAPIを変えたら、これらも直してください（`cargo test -p ppsc --test docs` がガイドの例をコンパイルします）。
+利用者向けの資料は `README.md`（入口）、`docs/tutorial.md`（チュートリアル。サンプルは `examples/`、ctest の `examples.*` が `// expect:` を確かめる）、`docs/language.md`（言語ガイド）、`docs/porting.md`（ポートの作り方、雛形は `vm/port/template/`）です。言語やAPIを変えたら、これらも直してください（`cargo test -p ppsc --test docs` がガイドの例をコンパイルします）。
 
 ## 守ること
 
@@ -79,4 +79,10 @@ cmake --build build-fuzz --target fuzz_load
 build-fuzz/tests/fuzz_load -max_total_time=60 tests/fuzz/corpus
 ```
 
-CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（5分）、Rust、バインドのサイズ計測（ARM）、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）、VS Code の拡張（文法のテストと .vsix）、プレイグラウンド（wasm のビルドと Node のテスト）を回します。RP2350 の UF2 と .vsix は成果物として残ります。
+コンパイラと言語サーバーのファジングは `compiler/fuzz`（cargo-fuzz、nightly が必要。ルートの workspace には入れていない）：
+
+```sh
+sh compiler/fuzz/seed.sh && cargo +nightly fuzz run --fuzz-dir compiler/fuzz -O compile -- -max_total_time=60
+```
+
+CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（VM 5分、コンパイラ 3 ターゲット各 1 分）、Rust、バインドのサイズ計測（ARM）、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）、VS Code の拡張（文法のテストと .vsix）、プレイグラウンド（wasm のビルドと Node のテスト）を回します。RP2350 の UF2 と .vsix は成果物として残ります。

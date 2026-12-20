@@ -1,0 +1,26 @@
+// with: ../std/std.pico
+// with: ../std/adc.pico
+// RP2350 の内蔵の温度センサー（ADC のチャンネル 4）と、GPIO 26 の電圧（チャンネル 0）を読む。値は 12 ビット（0〜4095、3.3 V）。
+// 温度 ≒ 27 - (V - 0.706) / 0.001721（RP2350 のデータシート）。誤差は数 ℃ ある。
+// ---- PC の pps_run（試験用の偽の機器）で ctest の examples.* が確かめる出力 ----
+// requires: hal
+// expect: GPIO26 = 0 mV, temp = 27.5 C
+// expect: GPIO26 = 0 mV, temp = 27.5 C
+// expect: GPIO26 = 0 mV, temp = 27.5 C
+fn millivolts(raw: i32) -> i32 {
+    return raw * 3300 / 4095
+}
+
+export fn main() {
+    for i in 0..3 {
+        var t = adc_read(4)
+        var a0 = adc_read(0)
+        if t < 0 || a0 < 0 {
+            println("adc error ", t, " ", a0)
+            return
+        }
+        var c10 = 270 - (millivolts(t) - 706) * 10000 / 1721     // 0.1 ℃ 単位
+        println(f"GPIO26 = {millivolts(a0)} mV, temp = {c10 / 10}.{c10 % 10} C")
+        delay_ms(500)
+    }
+}

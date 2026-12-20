@@ -1,0 +1,42 @@
+// with: ../std/std.pico
+// with: ../std/bits.pico
+// with: ../std/crc.pico
+// 通信のフレームを組み立てて調べる：[0xAA, 長さ, データ..., CRC-16/Modbus の下位, 上位]（std/bits.pico・std/crc.pico）
+// ---- PC の pps_run（試験用の偽の機器）で ctest の examples.* が確かめる出力 ----
+// expect: frame: aa 03 01 02 03 2c fd
+// expect: valid: true
+// expect: after corruption: false
+var frame: [u8; 16]
+
+// data を frame に詰め、全体の長さを返す
+fn build(data: &[u8]) -> i32 {
+    frame[0] = 0xAA
+    frame[1] = data.len as u8
+    for i in 0..data.len {
+        frame[2 + i] = data[i]
+    }
+    var n = 2 + data.len
+    put_u16_le(&mut frame, n, crc16_modbus(frame[0..n]))
+    return n + 2
+}
+
+// 受け取ったフレームが正しいか
+fn check(f: &[u8]) -> bool {
+    if f.len < 4 || f[0] != 0xAA || f[1] as i32 + 4 != f.len {
+        return false
+    }
+    var n = f.len - 2
+    return get_u16_le(f, n) == crc16_modbus(f[0..n])
+}
+
+export fn main() {
+    var n = build(&[0x01, 0x02, 0x03])
+    print("frame:")
+    for i in 0..n {
+        print(f" {frame[i]:02x}")
+    }
+    println()
+    println("valid: ", check(frame[0..n]))
+    frame[3] ^= 0x10                                       // 1 ビット壊す
+    println("after corruption: ", check(frame[0..n]))
+}

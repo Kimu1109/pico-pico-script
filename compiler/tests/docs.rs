@@ -1,4 +1,4 @@
-//! 資料（README.md・docs/language.md）の ```pico の例が、std/std.pico（`// with: std/math.pico` などの行がある例は、その数学の
+//! 資料（README.md・docs/language.md・docs/tutorial.md）の ```pico の例が、std/std.pico（`// with: std/math.pico` などの行がある例は、その数学の
 //! ライブラリ（std/math.pico・math_f32・math_libm・str・bits・crc・time・io とボードの入出力）も）と一緒にコンパイルできること
 
 use std::path::Path;
@@ -61,4 +61,9 @@ fn language_guide_examples_compile() {
 #[test]
 fn readme_examples_compile() {
     check("README.md", 1);
+}
+
+#[test]
+fn tutorial_examples_compile() {
+    check("docs/tutorial.md", 1);
 }

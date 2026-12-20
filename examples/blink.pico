@@ -1,0 +1,19 @@
+// with: ../std/std.pico
+// with: ../std/gpio.pico
+// LED の点滅。Pico 2 は基板の LED が GPIO 25（Pico 2 W は GPIO 25 に LED と抵抗をつなぐ）。
+//   pps upload examples/blink.pico          （実機。docs/tutorial.md）
+//   pps run examples/blink.pico             （PC。偽のピンなので光らないが、動きは同じ）
+// ---- PC の pps_run（試験用の偽の機器）で ctest の examples.* が確かめる出力 ----
+// requires: hal
+// expect: blink done
+const LED: u8 = 25
+
+export fn main() {
+    gpio_mode(LED, GPIO_OUTPUT)
+    for i in 0..10 {
+        gpio_write(LED, i % 2 == 0)
+        delay_ms(200)
+    }
+    gpio_write(LED, false)
+    println("blink done")
+}

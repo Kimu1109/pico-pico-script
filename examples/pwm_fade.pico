@@ -1,0 +1,24 @@
+// with: ../std/std.pico
+// with: ../std/pwm.pico
+// PWM で LED をふわっと明るく・暗くする。チャンネル 2 は Pico 2 の GPIO 2（PWM1 の A。抵抗を通した LED をつなぐ）。
+// 明るさは目の感じ方に合わせて 2 乗にする。
+// ---- PC の pps_run（試験用の偽の機器）で ctest の examples.* が確かめる出力 ----
+// requires: hal
+// expect: fade done
+const CH: u8 = 2
+
+export fn main() {
+    for round in 0..2 {
+        for i in 0..=64 {
+            var x = if round == 0 { i } else { 64 - i }
+            var duty = x * x * 16 - (if x == 64 { 1 } else { 0 })        // 0〜65535
+            if pwm_set(CH, 1000, duty as u16) < 0 {
+                println("pwm error")
+                return
+            }
+            delay_ms(15)
+        }
+    }
+    pwm_set(CH, 0, 0)
+    println("fade done")
+}

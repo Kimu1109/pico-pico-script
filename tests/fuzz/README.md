@@ -29,9 +29,34 @@ build-fuzz/tests/fuzz_load -fork=3 -max_total_time=1800 /tmp/fz
 P13（version 3）はヘッダと関数表の形が変わったので、`tests/vm/*.ppsa` と `tests/e2e`・`tests/compiler` の `.pico` から作った
 モジュールを種に加えてファジングし、`-merge=1` でコーパスを作り直しました。
 
+## コンパイラ（compiler/fuzz）
+
+コンパイラと言語サーバーは cargo-fuzz（libFuzzer）で確かめます。nightly の Rust と cargo-fuzz が必要です。
+`compiler/fuzz` はルートの workspace に入れていません（`cargo test` には影響しません）。
+
+| ターゲット | 入力 | 確かめること |
+| --- | --- | --- |
+| `compile` | 1 つのソース | パニックしない。エラーを集める（上限 20）ときも最初のエラーは上限 1 と同じ。コンパイルできたら下の性質 |
+| `compile_multi` | NUL で区切った 4 つまでのファイル＋`std/std.pico` | パニックしない。コンパイルできたら下の性質 |
+| `lsp` | 言語サーバーで開く文書 | ホバー・定義・補完・参照・名前の変更・シグネチャ・アウトラインの要求（各行の位置）でパニックせず、応答が 1 つずつ返る |
+
+コンパイルできたモジュールの性質：バイト列に書いて読み直すと同じになる、各関数が検証の規則（spec/bytecode.md §6 手順5・6）を通り
+max_stack が一致する、逆アセンブルがパニックしない、デバッグ情報（spec/debug.md）を書いて読み直せる。
+
+```sh
+rustup toolchain install nightly --profile minimal && cargo install cargo-fuzz --locked
+sh compiler/fuzz/seed.sh   # 種：tests/compiler・tests/e2e・examples・std の .pico を compiler/fuzz/corpus/<ターゲット>/ に写す
+cargo +nightly fuzz run --fuzz-dir compiler/fuzz -O compile -- -max_total_time=600 -max_len=8192
+```
+
+見つかった入力は `compiler/fuzz/artifacts/<ターゲット>/` に残ります。直したら、その入力を `tests/compiler/errors/` か
+`tests/e2e/` のテストにしてください（`compiler/tests/no_panic.rs` が両方の `.pico` を壊して試すので、回帰の種にもなります）。
+CI の `compiler-fuzz` は各ターゲットを 1 分ずつ回します。
+
 ## 結果の記録
 
 | 日付 | 時間 | 実行回数 | 結果 |
 | --- | --- | --- | --- |
 | 2026-12-16 | 35分（3並列、x86-64、clang 18、ASan＋UBSan） | 約 5,740 万回 | クラッシュ・タイムアウト・OOM なし。カバレッジ 2282（corpus 912） |
 | 2026-12-19 | 9分（3並列、x86-64、clang 18、ASan＋UBSan、version 3） | 約 3,400 万回 | クラッシュ・タイムアウト・OOM なし。カバレッジ 1532（corpus 1097、merge 後 805） |
+| 2026-12-20 | コンパイラ（compiler/fuzz）：compile・compile_multi・lsp を各 90 秒（x86-64、nightly） | 約 2 万・2,500・1 万 4 千回 | パニックなし |

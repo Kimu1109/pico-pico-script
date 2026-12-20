@@ -1,0 +1,38 @@
+// with: ../std/std.pico
+// with: ../std/gpio.pico
+// with: ../std/time.pico
+// 周期の違う仕事を 1 つのループで回す（std/time.pico の Ticker）。待つのは ticker_wait ではなく delay_ms(1) で、
+// どの仕事も止めない。LED は 250 ms ごと、数え上げは 1 秒ごと、3 秒で終わる。
+// ---- PC の pps_run（試験用の偽の機器）で ctest の examples.* が確かめる出力 ----
+// requires: hal
+// expect: seconds: 1
+// expect: seconds: 2
+// expect: seconds: 3
+const LED: u8 = 25
+var blink: Ticker
+var count: Ticker
+var stop: Ticker
+
+export fn main() {
+    gpio_mode(LED, GPIO_OUTPUT)
+    ticker_start(&mut blink, 250)
+    ticker_start(&mut count, 1000)
+    ticker_start(&mut stop, 3000)
+    var on = false
+    var n = 0
+    loop {
+        if tick(&mut blink) {
+            on = !on
+            gpio_write(LED, on)
+        }
+        if tick(&mut count) {
+            n += 1
+            println("seconds: ", n)
+        }
+        if tick(&mut stop) {
+            break
+        }
+        delay_ms(1)
+    }
+    gpio_write(LED, false)
+}

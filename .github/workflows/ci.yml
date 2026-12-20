@@ -80,6 +80,26 @@ jobs:
             timeout-*
             oom-*
 
+  # コンパイラのファジング（compiler/fuzz、tests/fuzz/README.md）：種はリポジトリの .pico。ターゲットごとに 1 分
+  compiler-fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo install cargo-fuzz --locked
+      - run: sh compiler/fuzz/seed.sh
+      - run: cargo +nightly fuzz build --fuzz-dir compiler/fuzz -O
+      - name: fuzz each target for 1 minute
+        run: |
+          for t in compile compile_multi lsp; do
+            cargo +nightly fuzz run --fuzz-dir compiler/fuzz -O $t -- -max_total_time=60 -max_len=8192
+          done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: compiler-fuzz-crashes
+          path: compiler/fuzz/artifacts/
+
   rust:
     runs-on: ubuntu-latest
     steps:
