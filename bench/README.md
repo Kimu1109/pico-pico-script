@@ -240,12 +240,39 @@ SPI・UART のループバックと I2C は配線がないので想定どおり�
 
 ls /dev の出力：`adc0 console gpio14 gpio25 gpio6 i2c0 null pwm1 pwm4 spi0 ttyACM0 zero`。
 
-3 つは同じ日に直しました（実機ではまだ確かめていない）：ADC は Kconfig の `PPS_HAL_ADC_SHIFT`（RP2350 では既定 19）で右にずらす。
+3 つは同じ日に直しました（実機での確認は下の「再確認」）：ADC は Kconfig の `PPS_HAL_ADC_SHIFT`（RP2350 では既定 19）で右にずらす。
 GPIO は番号が GPIO の番号（`/dev/gpio25`）で了承どおりなので、README の表と `tests/hw/hal_rp2350.pico` を 25・6 に直し、
 `PPS_HAL_GPIO_MAX` の既定を 16 から 48 にした（16 では 25 が開けない）。UART1 は、最終の `.config` に `RP23XX_UART1=y` は
 残っていて、`STANDARD_SERIAL` が無効だったのが原因（usbnsh はコンソールがシリアルでないので、UART の上位のドライバが
 ビルドされない）。`build.sh` の `PPS_HAL=1` で有効にした。RP2350 のドライバは UART1 をいつも `/dev/ttyS1` として登録するので、
 README の表（1 = UART1）はそのまま。
+
+#### 再確認（fc3ffe8、2026-12-20）
+
+直した fc3ffe8 を CI（run 50617913119）がビルドした `pps-rp2350-usbnsh-hal.uf2` を、同じ Pico 2 W に `reboot 3` で書き込みました。
+`ls /dev` に `ttyS1` が増えました（`adc0 console gpio14 gpio25 gpio6 i2c0 null pwm1 pwm4 spi0 ttyACM0 ttyS1 zero`）。
+`pps selftest` は前と同じく 43 件 PASS・`math_libm` が SKIP、`pps upload` の 3 つ（std・`--save … --run`・バックトレース）も
+前と同じ出力でした。`tests/hw/hal_rp2350.pico`（配線なし、I2C のセンサーなし）：
+
+```
+ok   gpio25 write/read back
+gpio6 = false
+i2c0: (none)
+ok   spi0 config
+NG   spi0 loopback (GPIO 19 - 16)
+ok   uart1 open
+NG   uart1 loopback (GPIO 20 - 21)
+adc0 (GPIO 26) = 2917  temp raw = 889
+ok   adc 12-bit range
+temp ~ 22 C
+ok   pwm2 1 kHz 25%
+ok   pwm2 stop
+ok   range errors
+```
+
+3 つとも直っています：GPIO 25 は書いた値を読み返せ、`uart1 open` が通り、ADC は 0〜4095 の値（温度は室温の約 22 °C）になりました。
+残る NG は SPI・UART のループバックで、線をつないでいないためです（ループバックそのものと、Pico 2 W で GPIO 25 の出力を
+LED やテスターで見ることは、まだ確かめていません）。
 
 ## Lua 5.4 との比較（P5）
 
