@@ -1,4 +1,5 @@
-//! 資料（README.md・docs/language.md）の ```pico の例が、std/std.pico（`// with: std/math.pico` で始まる例は std/math.pico も）と一緒にコンパイルできること
+//! 資料（README.md・docs/language.md）の ```pico の例が、std/std.pico（`// with: std/math.pico` などの行がある例は、その数学の
+//! ライブラリ std/math.pico・std/math_f32.pico・std/math_libm.pico も）と一緒にコンパイルできること
 
 use std::path::Path;
 
@@ -26,19 +27,27 @@ fn check(path: &str, min_blocks: usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let doc = std::fs::read_to_string(root.join(path)).unwrap();
     let std_decls = std::fs::read_to_string(root.join("std/std.pico")).unwrap();
-    let math = std::fs::read_to_string(root.join("std/math.pico")).unwrap();
+    let libs: Vec<(String, String)> = ["math.pico", "math_f32.pico", "math_libm.pico"]
+        .iter()
+        .map(|n| (n.to_string(), std::fs::read_to_string(root.join("std").join(n)).unwrap()))
+        .collect();
     let blocks = pico_blocks(&doc);
     assert!(blocks.len() >= min_blocks, "{path}: found only {} examples", blocks.len());
     let fails: Vec<String> = blocks
         .iter()
         .filter_map(|(start, src)| {
-            // `// with: std/math.pico` で始まる例は、数学のライブラリも一緒にコンパイルする
-            let r = if src.starts_with("// with: std/math.pico") {
-                ppsc::compile_sources(&[src.as_str(), std_decls.as_str(), math.as_str()])
-            } else {
-                ppsc::compile_sources(&[src.as_str(), std_decls.as_str()])
-            };
-            r.err().map(|d| format!("{path}: example at line {start}: {}", d.render(&["example", "std/std.pico", "std/math.pico"])))
+            // `// with: std/math.pico` などの行がある例は、その数学のライブラリも一緒にコンパイルする
+            let withs: Vec<&str> = src.lines().filter_map(|l| l.trim().strip_prefix("// with:")).map(str::trim).collect();
+            let mut srcs = vec![src.as_str(), std_decls.as_str()];
+            let mut names = vec!["example".to_string(), "std/std.pico".to_string()];
+            for (n, lib) in &libs {
+                if withs.iter().any(|w| w.rsplit('/').next() == Some(n.as_str())) {
+                    srcs.push(lib.as_str());
+                    names.push(format!("std/{n}"));
+                }
+            }
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            ppsc::compile_sources(&srcs).err().map(|d| format!("{path}: example at line {start}: {}", d.render(&names)))
         })
         .collect();
     assert!(fails.is_empty(), "{}", fails.join("\n"));

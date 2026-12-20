@@ -1,0 +1,5 @@
+// f32_bits は組み込みの名前なので関数の名前にできない
+// error: 3:4: 'f32_bits' is a built-in function
+fn f32_bits(x: f32) -> u32 {
+    return 0
+}

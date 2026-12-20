@@ -12,7 +12,7 @@ API の定義は [`DESIGN.md`](DESIGN.md) §6、バイトコードは [`spec/byt
 | --- | --- |
 | VM のソース | `vm/src/*.c` と `vm/include/`（C99、OS に依存しない） |
 | バッファ | 値スタック・呼び出しスタック・RAM 領域・ネイティブのスロット・検証の作業領域（§3） |
-| ネイティブ関数 | 少なくとも標準の 2 つ（`write_str`・`millis`）。f32 のポートは任意で `write_f32`。ボードの機能（GPIO など）も（§4） |
+| ネイティブ関数 | 少なくとも標準の 2 つ（`write_str`・`millis`）。f32 のポートは任意で `write_f32` と数学のネイティブ（`std/math_libm.pico`）。ボードの機能（GPIO など）も（§4） |
 | モジュールの置き場所 | Flash 上の `.ppb`（コピーせずにそのまま実行できる）か、RAM に読み込んだもの |
 | 呼び出しとエラーの表示 | `pps_load`・`pps_call` を呼び、トラップを表示する（§5・§6） |
 
@@ -84,6 +84,12 @@ arm-none-eabi-gcc -std=c99 -Os -Ivm/include -DPPS_ENABLE_F32 -c vm/src/interp.c 
   ポートが数値の書式を用意する必要はありません。
   `millis()` は起動からのミリ秒で、u32 でラップしてかまいません。
 - f32 のポートは、任意で `write_f32(v: f32)`（宣言は `std/std_f32.pico`、書式はポートが決める。posix は `%g`）を用意します。
+- f32 のポートは、任意で数学のネイティブ（宣言は `std/math_libm.pico` の 27 個。`sqrt`・`sin`・`pow` など）を用意できます。
+  用意するなら 27 個すべてです（一部だけにしない）。グルーは `ppsbind` が作ったもの `vm/port/math/pps_math_libm.c`（表は
+  `pps_math_libm_natives`、C の `sqrtf` などを呼ぶ）をそのまま使えます。ほかのネイティブと 1 つの表にするなら、
+  `ppsbind natives.pico std/math_libm.pico -o …` でまとめて作ります（NuttX の `pps_natives_math.c`）。
+  libm を足した分だけ Flash が増えます（Cortex-M33 の newlib で全部なら約 14 KB。`bench/README.md`）。用意しないポートでは、
+  スクリプトは代わりに pico で書いた `std/math_f32.pico` を使います（名前と型は同じ）。`native_slots` は使う関数の数だけ要ります。
 - ボードの機能は、ポートごとの宣言ファイル（例：`gpio.pico`）にまとめ、スクリプトと一緒にコンパイラに渡します。
 - ネイティブ関数が `PPS_OK` 以外を返すと、スクリプトはそこでトラップします（エラーを伝える手段）。
 - ネイティブ関数の中から `pps_call` を呼んではいけません（再入は `PPS_E_BADMOD`）。

@@ -14,7 +14,7 @@
 //!                                        同じ名前の FILE.lua と `// n-host:`・`// n-device:`（繰り返し回数）を読む
 //!
 //! e2e の指示：`// expect: TEXT`（標準出力の1行、順に並べる）、`// trap: NAME`（pps_run がそのトラップで
-//! 止まること）、`// entry: NAME`（呼ぶエクスポート。省略時は main）、`// requires: f32` / `!f32`、
+//! 止まること）、`// entry: NAME`（呼ぶエクスポート。省略時は main）、`// requires: f32` / `!f32`（`bind`・`libm` も。pps_run --features の名前）、
 //! `// with: FILE`（一緒にコンパイルする入力ファイル。同じディレクトリからの相対パス）、
 //! `// load: NAME`（pps_run がロードでそのエラーになること。ホストのネイティブとの sig の不一致など）、
 //! `// args: ...`（pps_run に渡すオプション。`--set NAME=V`・`--get NAME` で export var をホストから読み書きする）、
@@ -142,7 +142,8 @@ fn c_str(s: &str) -> String {
 
 /// `ppsctest embed`：e2e テストを NuttX ポート（vm/port/nuttx）のセルフテスト用の C ソースにする。
 /// `// requires: bind`・`// load:`・`// args:` のテストと、std/std_f32.pico を使うテストは入れない（そのポートには
-/// テスト用のバインドや pps_run のオプション、任意の標準の write_f32 がない）。
+/// テスト用のバインドや pps_run のオプション、任意の標準の write_f32 がない）。`// requires: libm` のテストは、数学の
+/// ネイティブ（CONFIG_PPS_MATH_LIBM）があるときだけ走らせる印を付けて入れる。
 fn embed(files: &[PathBuf]) -> Result<String, String> {
     let mut c = String::from(
         "/* ppsctest embed が tests/e2e/ から生成しました。手で編集しないでください。\n \
@@ -175,16 +176,18 @@ fn embed(files: &[PathBuf]) -> Result<String, String> {
         }
         let needs_f32 = req.iter().any(|r| r == "f32") || out.module.flags & ppstools::module::FLAG_F32 != 0;
         let no_f32 = req.iter().any(|r| r == "!f32");
+        let needs_libm = req.iter().any(|r| r == "libm");
         let entry = directives(&src, "entry").pop().unwrap_or_else(|| "main".into());
         let trap = directives(&src, "trap").pop().map_or("NULL".to_string(), |t| c_str(&t));
         entries.push(format!(
-            "    {{ {}, m_{id}.b, {}u, {}, {}, {trap}, {}u, {}u }},\n",
+            "    {{ {}, m_{id}.b, {}u, {}, {}, {trap}, {}u, {}u, {}u }},\n",
             c_str(&name),
             bytes.len(),
             c_str(&entry),
             c_str(&expect),
             u8::from(needs_f32),
-            u8::from(no_f32)
+            u8::from(no_f32),
+            u8::from(needs_libm)
         ));
     }
     c += "\nconst struct pps_test pps_tests[] = {\n";

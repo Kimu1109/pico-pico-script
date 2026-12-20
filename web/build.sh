@@ -15,9 +15,10 @@ CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_R
     cargo build --quiet --release -p ppsc-wasm --target wasm32-unknown-unknown --manifest-path "$ROOT/Cargo.toml"
 cp "$ROOT/target/wasm32-unknown-unknown/release/ppsc_wasm.wasm" "$OUT/ppsc.wasm"
 
-# 2. ボードのネイティブ関数のグルー（ppsbind）
+# 2. ボードのネイティブ関数のグルー（ppsbind）。数学のネイティブ（std/math_libm.pico）は web/vm/include/math.h が
+#    JavaScript の Math を import する
 cargo run --quiet -p ppsc --bin ppsbind --manifest-path "$ROOT/Cargo.toml" -- \
-    "$ROOT/std/std.pico" "$ROOT/web/vm/board.pico" -o "$GEN/board_bind.c" --header "$GEN/board_bind.h" --table board_natives
+    "$ROOT/std/std.pico" "$ROOT/web/vm/board.pico" "$ROOT/std/math_libm.pico" -o "$GEN/board_bind.c" --header "$GEN/board_bind.h" --table board_natives
 
 # 3. VM（C → wasm、libc なし）
 RES=$("$CLANG" -print-resource-dir)
@@ -42,4 +43,5 @@ done
 cp "$ROOT"/web/playground/* "$OUT/"
 cp "$ROOT/web/vm/board.pico" "$OUT/board.pico"
 cp "$ROOT/std/std.pico" "$OUT/std.pico"
+cp "$ROOT/std/math.pico" "$ROOT/std/math_f32.pico" "$ROOT/std/math_libm.pico" "$OUT/"
 ls -l "$OUT"/*.wasm

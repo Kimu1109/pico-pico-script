@@ -14,6 +14,7 @@ struct pps_test {
     const char    *trap;      /* 期待するトラップ名（"BOUNDS" など）。NULL なら正常終了 */
     uint8_t        needs_f32; /* f32 命令を使う（PPS_ENABLE_F32 でなければ飛ばす） */
     uint8_t        no_f32;    /* PPS_ENABLE_F32 のときは飛ばす */
+    uint8_t        needs_libm; /* 数学のネイティブ（std/math_libm.pico）を使う（CONFIG_PPS_MATH_LIBM でなければ飛ばす） */
 };
 
 extern const struct pps_test pps_tests[];

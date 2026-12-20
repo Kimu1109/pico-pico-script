@@ -2,7 +2,8 @@
 // pps_natives.c と pps_natives.h は ppsbind で生成する：
 //   cargo run -q -p ppsc --bin ppsbind -- vm/port/nuttx/natives.pico -o vm/port/nuttx/pps_natives.c \
 //       --header vm/port/nuttx/pps_natives.h --table pps_nuttx_natives
-// 実装は pps_main.c。
+// 実装は pps_main.c。数学のネイティブ（Kconfig の PPS_MATH_LIBM）を入れた表 pps_natives_math.c は、このファイルと
+// std/math_libm.pico から作る（README.md の「埋め込んだテストとネイティブの表の作り直し」）。
 // ppsbind-include: "pps_host.h"
 extern fn write_str(s: str)          // ppsbind: host_write_str
 extern fn millis() -> u32            // ppsbind: host_millis

@@ -291,16 +291,34 @@ export fn main() {
 }
 ```
 
+`f32_bits(x)` と `f32_from_bits(b)` は、f32 と u32 のビット列をそのまま読み替えます（`as` は値の変換です）。
+命令は出ないので、指数部を取り出すような処理を速く書けます。
+
+```pico
+export fn main() {
+    var b = f32_bits(1.5)
+    println(b >> 23)                // 127（指数部）
+    println(f32_from_bits(0x4000_0000) as i32)   // 2
+}
+```
+
 出力の `print`・`println` と、バッファに書く `format` も組み込みです（§10）。これらの名前は関数や変数の名前に使えません。
 
-### 数学のライブラリ（`std/math.pico`）
+### 数学のライブラリ（`std/math.pico`・`std/math_f32.pico`・`std/math_libm.pico`）
 
-C の `<math.h>` に当たる関数と、整数の関数・乱数は `std/math.pico` にあります。使うときだけコンパイラに渡します
-（`ppsc main.pico std/std.pico std/math.pico -o prog.ppb`）。すべて pico-pico-script で書いてあるので、ポートの用意は要りません。
+整数の関数・乱数と f32 の定数・分類は `std/math.pico` に、C の `<math.h>` に当たる f32 の関数は、次のどちらか一方にあります。
+使うときだけ、`std/math.pico` と一緒にコンパイラに渡します。関数の名前と型は同じなので、スクリプトを変えずに差し替えられます。
+
+- `std/math_f32.pico`：pico-pico-script で書いたもの。ポートの用意は要りません
+  （`ppsc main.pico std/std.pico std/math.pico std/math_f32.pico -o prog.ppb`）。
+- `std/math_libm.pico`：ポートの C の libm（`sqrtf`・`sinf` など）をネイティブ関数として呼ぶ宣言。ずっと速く、精度も libm のとおりですが、
+  ポートが用意している必要があります（posix の `pps_run`、NuttX の `CONFIG_PPS_MATH_LIBM`、プレイグラウンド。[porting.md](porting.md)）。
+
 使わない関数はモジュールに入りません（整数の関数だけなら f32 なしの VM でも動きます）。
 
 ```pico
 // with: std/math.pico
+// with: std/math_f32.pico
 export fn main() {
     var r = hypot(3.0, 4.0)                     // 5.0
     var a = atan2(1.0, 1.0) * 180.0 / PI        // 45.0
@@ -310,23 +328,23 @@ export fn main() {
 }
 ```
 
-| 種類 | 関数 |
-| --- | --- |
-| 整数 | `clamp(x, lo, hi)`・`sign(x)`（i32）、`ipow(b: i32, e: u32)`、`isqrt(x: u32)`、`gcd(a: u32, b: u32)` |
-| 乱数（xorshift32） | `srand(seed: u32)`、`rand() -> u32`、`rand_range(lo, hi) -> i32`（lo 以上 hi 未満）、`randf() -> f32`（0 以上 1 未満） |
-| 丸め・余り | `floor`・`ceil`・`round`（半分は 0 から遠い方）・`trunc`、`fmod(x, y)`、`ldexp(x, n: i32)` |
-| べき・根 | `sqrt`・`cbrt`・`hypot(x, y)`・`pow(x, y)` |
-| 指数・対数 | `exp`・`exp2`・`expm1`・`log`・`log2`・`log10`・`log1p` |
-| 三角関数 | `sin`・`cos`・`tan`・`asin`・`acos`・`atan`・`atan2(y, x)` |
-| 双曲線関数 | `sinh`・`cosh`・`tanh` |
-| 分類など | `isnan`・`isinf`・`isfinite`・`signbit`・`copysign(x, y)`・`clampf(x, lo, hi)`、定数 `PI`・`TAU`・`INFINITY`・`NAN` |
+| 種類 | 関数 | ファイル |
+| --- | --- | --- |
+| 整数 | `clamp(x, lo, hi)`・`sign(x)`（i32）、`ipow(b: i32, e: u32)`、`isqrt(x: u32)`、`gcd(a: u32, b: u32)` | math.pico |
+| 乱数（xorshift32） | `srand(seed: u32)`、`rand() -> u32`、`rand_range(lo, hi) -> i32`（lo 以上 hi 未満）、`randf() -> f32`（0 以上 1 未満） | math.pico |
+| 分類など | `isnan`・`isinf`・`isfinite`・`signbit`・`copysign(x, y)`・`clampf(x, lo, hi)`、定数 `PI`・`TAU`・`INFINITY`・`NAN` | math.pico |
+| 丸め・余り | `floor`・`ceil`・`round`（半分は 0 から遠い方）・`trunc`、`fmod(x, y)`、`ldexp(x, n: i32)` | math_f32 か math_libm |
+| べき・根 | `sqrt`・`cbrt`・`hypot(x, y)`・`pow(x, y)` | 同上 |
+| 指数・対数 | `exp`・`exp2`・`expm1`・`log`・`log2`・`log10`・`log1p` | 同上 |
+| 三角関数 | `sin`・`cos`・`tan`・`asin`・`acos`・`atan`・`atan2(y, x)` | 同上 |
+| 双曲線関数 | `sinh`・`cosh`・`tanh` | 同上 |
 
-`abs`・`min`・`max` は組み込みです（f32 にも使えます）。f32 の関数は C の float 版（`sqrtf` など）と同じ値を目指していて、
+`abs`・`min`・`max` は組み込みです（f32 にも使えます）。`std/math_f32.pico` の関数は C の float 版（`sqrtf` など）と同じ値を目指していて、
 NaN・無限大・`-0.0` の扱いも C と同じです。正しい値との差は、`sqrt`・丸め・`fmod`・`ldexp` は 0（正しく丸める）、ほかは 0.5〜2.4 ulp
 以内です（`tan` だけ約 3.4 ulp。`tests/math/` で C の libm と比べています）。三角関数は大きな x（10^38 まで）でも精度が落ちません。
 
-1 回の呼び出しは VM の命令で数十〜数百になります（PC で 0.03〜0.9 µs、C の関数の数十〜数百倍）。速さが要るときは、ポートが C の関数を
-ネイティブ関数として用意する方法もあります（§12）。
+速さ（PC）は、`std/math_f32.pico` で 1 回 0.02〜0.45 µs（`sin` 0.16、`pow` 0.45 µs）、`std/math_libm.pico` で 0.01〜0.02 µs です
+（表は [bench/README.md](../bench/README.md)）。
 
 ## 9. 参照とスライス
 

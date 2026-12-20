@@ -8,7 +8,8 @@
 #                                               picotool が PATH にあれば nuttx.uf2 も作る
 #
 # 環境変数：WORK（作業ディレクトリ、既定 build-nuttx）、NUTTX_DIR・APPS_DIR（既にあるソースを使うとき）、
-#           PPS_BENCH=1（Lua 5.4 との比較 pps bench も入れる。Lua のソースを lua.org から取る）。
+#           PPS_BENCH=1（Lua 5.4 との比較 pps bench も入れる。Lua のソースを lua.org から取る）、
+#           PPS_MATH_LIBM=1（C の libm を呼ぶ数学のネイティブ std/math_libm.pico も入れる。Kconfig の PPS_MATH_LIBM）。
 # 既定では下の NUTTX_REV・APPS_REV を取ってくる（動作を確かめた版）。
 # 必要なもの：git、make、python3、kconfig-frontends（kconfig-tweak）、genromfs、xxd、
 #   rp2350 では arm-none-eabi-gcc。
@@ -78,6 +79,15 @@ configure() { # configure BOARD:CONFIG
     if [ "${PPS_BENCH:-0}" = 1 ]; then
         kconfig-tweak --enable PPS_BENCH_LUA
         kconfig-tweak --set-val PPS_STACKSIZE 16384
+    fi
+    # PPS_MATH_LIBM=1：数学のネイティブ。libm はツールチェーンのもの（LIBM_NONE の構成なら切り替える）
+    if [ "${PPS_MATH_LIBM:-0}" = 1 ]; then
+        kconfig-tweak --enable PPS_MATH_LIBM
+        kconfig-tweak --set-val PPS_MAX_SLOTS 40
+        if grep -q '^CONFIG_LIBM_NONE=y' .config; then
+            kconfig-tweak --disable LIBM_NONE
+            kconfig-tweak --enable LIBM_TOOLCHAIN
+        fi
     fi
 }
 

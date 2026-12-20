@@ -42,6 +42,23 @@ export function formatG(x) {
     return trim(x.toFixed(5 - exp));
 }
 
+// 数学のネイティブ（std/math_libm.pico、web/vm/include/math.h）：double で計算して float に丸める。
+// C の float 版と違うところ（roundf の半分、powf の 1 と ±1、ldexpf の大きな n）は合わせる
+const f = Math.fround;
+const MATH_IMPORTS = {
+    sqrtf: (x) => f(Math.sqrt(x)), cbrtf: (x) => f(Math.cbrt(x)), hypotf: (x, y) => f(Math.hypot(x, y)),
+    floorf: Math.floor, ceilf: Math.ceil, truncf: Math.trunc,
+    roundf: (x) => (Number.isFinite(x) ? Math.sign(x) * Math.floor(Math.abs(x) + 0.5) : x),  // 半分は 0 から遠い方
+    fmodf: (x, y) => x % y,                                         // JavaScript の % は誤差なしの fmod
+    ldexpf: (x, n) => f(x * 2 ** Math.max(-400, Math.min(400, n))), // float × 2^±400 は double に収まる
+    expf: (x) => f(Math.exp(x)), expm1f: (x) => f(Math.expm1(x)), exp2f: (x) => f(2 ** x),
+    logf: (x) => f(Math.log(x)), log1pf: (x) => f(Math.log1p(x)), log2f: (x) => f(Math.log2(x)), log10f: (x) => f(Math.log10(x)),
+    powf: (x, y) => (x === 1 || (x === -1 && (y === Infinity || y === -Infinity)) ? 1 : f(x ** y)),
+    sinf: (x) => f(Math.sin(x)), cosf: (x) => f(Math.cos(x)), tanf: (x) => f(Math.tan(x)),
+    asinf: (x) => f(Math.asin(x)), acosf: (x) => f(Math.acos(x)), atanf: (x) => f(Math.atan(x)), atan2f: (y, x) => f(Math.atan2(y, x)),
+    sinhf: (x) => f(Math.sinh(x)), coshf: (x) => f(Math.cosh(x)), tanhf: (x) => f(Math.tanh(x)),
+};
+
 /**
  * pps_vm.wasm を読む。board はネイティブ関数の中身：
  *   { write(text)（改行しない）, millis() -> number, led(n, on), button(n) -> bool, delay(ms) }
@@ -69,7 +86,7 @@ export async function loadVM(bytes, board) {
             delay_ms: (ms) => board.delay(ms >>> 0),
         },
     };
-    const { instance } = await WebAssembly.instantiate(bytes, imports);
+    const { instance } = await WebAssembly.instantiate(bytes, { ...imports, math: MATH_IMPORTS });
     const x = instance.exports;
     mem = x.memory;
     return {

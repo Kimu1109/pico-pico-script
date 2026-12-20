@@ -42,6 +42,13 @@ if(CONFIG_PICO_PICO_SCRIPT)
     list(APPEND PPS_DEFS "lua_getlocaledecpoint()='.'" strcoll=strcmp)
   endif()
 
+  # ネイティブの表：数学のネイティブ（Kconfig の PPS_MATH_LIBM）を入れるなら natives.pico と std/math_libm.pico から作った表
+  if(CONFIG_PPS_MATH_LIBM)
+    set(PPS_NATIVES_SRC pps_natives_math.c)
+  else()
+    set(PPS_NATIVES_SRC pps_natives.c)
+  endif()
+
   # interp.c だけ -O2（振り分けを各命令に複製する。Kconfig の PPS_INTERP_O2）
   if(CONFIG_PPS_INTERP_O2)
     set_source_files_properties(${PPS_VM}/src/interp.c PROPERTIES COMPILE_OPTIONS -O2)
@@ -52,7 +59,7 @@ if(CONFIG_PICO_PICO_SCRIPT)
     ${CONFIG_PPS_PROGNAME}
     SRCS
     pps_main.c
-    pps_natives.c
+    ${PPS_NATIVES_SRC}
     pps_tests.c
     pps_recv.c
     ${PPS_VM}/src/interp.c

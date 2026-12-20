@@ -272,7 +272,7 @@
     "calls": {
       "patterns": [
         {
-          "match": "\\b(min|max|abs|assert|trap|print|println|format)\\s*(?=\\()",
+          "match": "\\b(min|max|abs|assert|trap|print|println|format|f32_bits|f32_from_bits)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "support.function.builtin.pico"

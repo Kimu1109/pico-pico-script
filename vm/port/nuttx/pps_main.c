@@ -10,7 +10,8 @@
  *   pps bench [REPEAT]       Lua 5.4 との比較（bench/、CONFIG_PPS_BENCH_LUA のときだけ）
  *
  * VM に渡すバッファはすべて静的に確保する（大きさは Kconfig の CONFIG_PPS_*。pps recv - はファイルと同じ CONFIG_PPS_MODULE_MAX のバッファに受ける）。ネイティブ関数の表は
- * natives.pico から ppsbind で生成したもの（pps_natives.c）で、name_hash の昇順なので natives_sorted = 1。
+ * natives.pico から ppsbind で生成したもの（pps_natives.c。Kconfig の PPS_MATH_LIBM では std/math_libm.pico も入れた
+ * pps_natives_math.c）で、name_hash の昇順なので natives_sorted = 1。
  * このファイルはホスト側なので printf を使う（VM 本体の制約 DESIGN.md §7 は vm/src にだけ適用）。
  */
 #include <nuttx/config.h>
@@ -235,6 +236,13 @@ static int selftest(const char *only)
             skip++;
             continue;
         }
+#ifndef CONFIG_PPS_MATH_LIBM
+        if (t->needs_libm) {
+            printf("SKIP %s\n", t->name);
+            skip++;
+            continue;
+        }
+#endif
         g_out_len = 0;
         g_out[0] = '\0';
         g_out_overflow = 0;
@@ -273,9 +281,14 @@ static void info(void)
     printf("value stack %u cells (%u B), frames %u (%u B), ram %u B, native slots %u (%u B), verify buffer %u B\n",
            (unsigned)STACK_CELLS, (unsigned)sizeof(g_stack), (unsigned)MAX_FRAMES, (unsigned)sizeof(g_frames),
            (unsigned)RAM_SIZE, (unsigned)MAX_SLOTS, (unsigned)sizeof(g_slots), (unsigned)VERIFY_BUF);
-    printf("natives: %u (sorted)%s%s\n", (unsigned)pps_nuttx_natives_count,
+    printf("natives: %u (sorted)%s%s%s\n", (unsigned)pps_nuttx_natives_count,
 #ifdef PPS_ENABLE_F32
            ", f32",
+#else
+           "",
+#endif
+#ifdef CONFIG_PPS_MATH_LIBM
+           ", libm",
 #else
            "",
 #endif

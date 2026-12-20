@@ -91,11 +91,11 @@ pps upload hello.pico --run   # USB シリアルで実機（NuttX の NSH）に�
 ## ディレクトリ
 
 ```
-vm/          VM（C99）。include/ が公開ヘッダ、src/ が本体、port/ が posix・nuttx・template のポート
+vm/          VM（C99）。include/ が公開ヘッダ、src/ が本体、port/ が posix・nuttx・template のポートと、数学のネイティブのグルー（math）
 compiler/    コンパイラ ppsc とバインド生成 ppsbind（Rust）
 tools/       アセンブラ ppsasm、逆アセンブラ ppsdis、テスト用ツール（Rust）
 bind/        ネイティブ関数のバインド（C++ ヘッダ、Rust の pps-native）とサイズ計測
-std/         標準のライブラリ std.pico（write_str・millis と print の書き出し）、std_f32.pico、数学の math.pico
+std/         標準のライブラリ std.pico（write_str・millis と print の書き出し）、std_f32.pico、数学の math.pico・math_f32.pico・math_libm.pico
 spec/        バイトコード・デバッグ情報・文法の仕様
 docs/        設計書と開発者向けの資料
 tests/       VM・コンパイラ・e2e・バインド・ファジング・数学（C の libm との比較）のテスト

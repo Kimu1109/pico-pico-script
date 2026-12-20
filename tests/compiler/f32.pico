@@ -1,4 +1,4 @@
-// f32（§4.2・§4.5）：演算、> >= != は SWAP+FLT/FLE と FEQ+EQZ、i32 ⇔ f32、u32 → f32、狭い型への変換
+// f32（§4.2・§4.5）：演算、> >= != は SWAP+FLT/FLE と FEQ+EQZ、i32 ⇔ f32、u32 → f32、狭い型への変換、ビット列の読み替え（f32_bits・f32_from_bits は命令を出さない）
 export fn arith(a: f32, b: f32) -> f32 {
     return -a * b + a / b - 1.5
 }
@@ -12,4 +12,11 @@ export fn conv(i: i32, u: u32, f: f32) -> i32 {
     var y = u as f32
     var z = f as u8
     return (x + y) as i32 + z as i32
+}
+
+const ONE_BITS: u32 = f32_bits(1.0)
+
+export fn bits(f: f32) -> f32 {
+    var e = (f32_bits(f) >> 23) & 0xFF
+    return f32_from_bits((f32_bits(f) & 0x7FFF_FFFF) | ONE_BITS) + e as f32
 }

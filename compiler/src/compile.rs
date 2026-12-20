@@ -438,7 +438,7 @@ struct Local {
 }
 
 /// 組み込みの関数の名前（予約。DESIGN.md §4.7）
-pub const BUILTINS: &[&str] = &["min", "max", "abs", "assert", "trap", "print", "println", "format"];
+pub const BUILTINS: &[&str] = &["min", "max", "abs", "assert", "trap", "print", "println", "format", "f32_bits", "f32_from_bits"];
 
 /// 配列の要素の番地の再利用（DESIGN.md §4.6）：`base[i]` の番地を隠れローカルに残したもの
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -3022,6 +3022,15 @@ impl<'a> Compiler<'a> {
                     return Ok((TE::Const(r), Some(t)));
                 }
                 Ok((TE::Abs(Box::new(ta), t.clone()), Some(t)))
+            }
+            "f32_bits" | "f32_from_bits" => {
+                // f32 のビット列の読み替え（DESIGN.md §4.7）：セルはそのままで型だけを変える（命令は出さない）
+                let (from, to) = if n == "f32_bits" { (Ty::F32, Ty::U32) } else { (Ty::U32, Ty::F32) };
+                let (te, t) = self.check(&args[0], Some(&from))?;
+                if t != from {
+                    return err(args[0].pos, format!("'{n}' needs {}, found {}", self.tn(&from), self.tn(&t)));
+                }
+                Ok((te, Some(to)))
             }
             "assert" => {
                 let c = self.cond(&args[0])?;

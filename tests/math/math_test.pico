@@ -1,5 +1,5 @@
-// std/math.pico の f32 の関数を、C の libm と比べるためのエクスポート（tests/math/math_cmp.c が呼ぶ）
-// ppsc tests/math/math_test.pico std/math.pico -o math_test.ppb
+// 数学のライブラリの関数を、C の libm と比べるためのエクスポート（tests/math/math_cmp.c が呼ぶ）
+// ppsc tests/math/math_test.pico std/math.pico std/math_f32.pico -o math_test.ppb（libm 版は std/math_libm.pico）
 
 export fn t_sqrt(x: f32) -> f32 { return sqrt(x) }
 export fn t_cbrt(x: f32) -> f32 { return cbrt(x) }

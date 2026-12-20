@@ -1,0 +1,41 @@
+// requires: f32
+// requires: libm
+// with: ../../std/std.pico
+// with: ../../std/math.pico
+// with: ../../std/math_libm.pico
+// 数学のライブラリの C の libm 版（std/math_libm.pico）：math.pico と同じ値になること（誤差は tests/math/ で libm と比べる）
+// 出力は NuttX の selftest が受け取れる 1KB より短くしておく
+// expect: 10 0 -1 0 243 -2147483648
+// expect: 0 9 10 65535 6 5
+// expect: 270369 67634689 11 5
+// expect: x=0.50 sqrt=0.707107 cbrt=0.793701 floor=0.0 ceil=1.0 round=1.0
+// expect: exp=1.6487 log=-0.693147 log2=-1.000000 log10=-0.301030 pow=0.35355
+// expect: sin=0.479426 cos=0.877583 tan=0.546303 atan=0.463648 atan2=2.677945
+// expect: sinh=0.52110 cosh=1.12763 tanh=0.462117 fmod=0.500000 hypot=4.031129
+// expect: x=2.00 sqrt=1.414214 cbrt=1.259921 floor=2.0 ceil=2.0 round=2.0
+// expect: exp=7.3891 log=0.693147 log2=1.000000 log10=0.301030 pow=2.82843
+// expect: sin=0.909297 cos=-0.416147 tan=-2.185040 atan=1.107149 atan2=2.034444
+// expect: sinh=3.62686 cosh=3.76220 tanh=0.964028 fmod=0.500000 hypot=4.472136
+// expect: x=-3.25 sqrt=1.802776 cbrt=-1.481248 floor=-4.0 ceil=-3.0 round=-3.0
+// expect: exp=0.0388 log=1.178655 log2=1.700440 log10=0.511883 pow=5.85902
+// expect: sin=0.108195 cos=-0.994130 tan=-0.108834 atan=-1.272297 atan2=-1.869295
+// expect: sinh=-12.87578 cosh=12.91456 tanh=-0.996998 fmod=-0.250000 hypot=5.153882
+// expect: 0.523599 1.047198 3.141593 inf -inf nan nan
+// expect: true true true true -2.0 24.0
+var xs: [f32; 3] = [0.5, 2.0, -3.25]
+
+export fn main() {
+    println(clamp(15, 0, 10), " ", clamp(-3, 0, 10), " ", sign(-7), " ", sign(0), " ", ipow(3, 5), " ", ipow(-2, 31))
+    println(isqrt(0), " ", isqrt(99), " ", isqrt(100), " ", isqrt(4294967295), " ", gcd(48, 18), " ", gcd(0, 5))
+    srand(1)
+    println(rand(), " ", rand(), " ", rand_range(10, 20), " ", rand_range(5, 5))
+    for i in 0..xs.len {
+        var x = xs[i]
+        println(f"x={x:.2} sqrt={sqrt(abs(x)):.6} cbrt={cbrt(x):.6} floor={floor(x):.1} ceil={ceil(x):.1} round={round(x):.1}")
+        println(f"exp={exp(x):.4} log={log(abs(x)):.6} log2={log2(abs(x)):.6} log10={log10(abs(x)):.6} pow={pow(abs(x), 1.5):.5}")
+        println(f"sin={sin(x):.6} cos={cos(x):.6} tan={tan(x):.6} atan={atan(x):.6} atan2={atan2(x, -1.0):.6}")
+        println(f"sinh={sinh(x):.5} cosh={cosh(x):.5} tanh={tanh(x):.6} fmod={fmod(x, 0.75):.6} hypot={hypot(x, 4.0):.6}")
+    }
+    println(f"{asin(0.5):.6} {acos(0.5):.6} {PI:.6} {exp(100.0):.1} {log(0.0):.1} {sqrt(-1.0):.1} {pow(-8.0, 1.0 / 3.0):.1}")
+    println(isnan(NAN), " ", isinf(INFINITY), " ", isfinite(1.0), " ", signbit(-0.0), " ", f"{copysign(2.0, -1.0):.1} {ldexp(1.5, 4):.1}")
+}

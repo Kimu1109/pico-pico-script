@@ -1,0 +1,35 @@
+// C の <math.h> に当たる f32 の関数を、ポートの C の libm（sqrtf など）で計算する宣言。std/math.pico と一緒に、
+// std/math_f32.pico の代わりに渡す（関数の名前と型は同じなので、スクリプトは変えずに差し替えられる）：
+//   ppsc main.pico std/std.pico std/math.pico std/math_libm.pico -o prog.ppb
+// ポートが用意する f32 の任意の標準（DESIGN.md §4.8）。用意するポートは、この 27 個をすべて用意する（一部だけにしない）。
+// グルーは ppsbind がこのファイルから作る（vm/port/math/pps_math_libm.c、表の名前は pps_math_libm_natives）。
+// 用意しているポート：posix の pps_run、NuttX（CONFIG_PPS_MATH_LIBM）、プレイグラウンド（JavaScript の Math）。
+// ppsbind-include: <math.h>
+
+extern fn sqrt(x: f32) -> f32            // ppsbind: sqrtf
+extern fn cbrt(x: f32) -> f32            // ppsbind: cbrtf
+extern fn hypot(x: f32, y: f32) -> f32   // ppsbind: hypotf
+extern fn floor(x: f32) -> f32           // ppsbind: floorf
+extern fn ceil(x: f32) -> f32            // ppsbind: ceilf
+extern fn round(x: f32) -> f32           // ppsbind: roundf
+extern fn trunc(x: f32) -> f32           // ppsbind: truncf
+extern fn fmod(x: f32, y: f32) -> f32    // ppsbind: fmodf
+extern fn ldexp(x: f32, n: i32) -> f32   // ppsbind: ldexpf
+extern fn exp(x: f32) -> f32             // ppsbind: expf
+extern fn expm1(x: f32) -> f32           // ppsbind: expm1f
+extern fn exp2(x: f32) -> f32            // ppsbind: exp2f
+extern fn log(x: f32) -> f32             // ppsbind: logf
+extern fn log1p(x: f32) -> f32           // ppsbind: log1pf
+extern fn log2(x: f32) -> f32            // ppsbind: log2f
+extern fn log10(x: f32) -> f32           // ppsbind: log10f
+extern fn pow(x: f32, y: f32) -> f32     // ppsbind: powf
+extern fn sin(x: f32) -> f32             // ppsbind: sinf
+extern fn cos(x: f32) -> f32             // ppsbind: cosf
+extern fn tan(x: f32) -> f32             // ppsbind: tanf
+extern fn asin(x: f32) -> f32            // ppsbind: asinf
+extern fn acos(x: f32) -> f32            // ppsbind: acosf
+extern fn atan(x: f32) -> f32            // ppsbind: atanf
+extern fn atan2(y: f32, x: f32) -> f32   // ppsbind: atan2f
+extern fn sinh(x: f32) -> f32            // ppsbind: sinhf
+extern fn cosh(x: f32) -> f32            // ppsbind: coshf
+extern fn tanh(x: f32) -> f32            // ppsbind: tanhf

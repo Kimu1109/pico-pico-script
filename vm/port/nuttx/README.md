@@ -29,7 +29,7 @@ trap: BOUNDS at pc=16
 ```sh
 ppsdis prog.ppb --pc 16 --pc 39 --pc 81   # 隣の prog.ppd を読む
 ```
-表は `natives.pico` から ppsbind で生成しています（`pps_natives.c`・`pps_natives.h`）。
+表は `natives.pico` から ppsbind で生成しています（`pps_natives.c`・`pps_natives.h`。数学のネイティブを入れた表は `pps_natives_math.c`）。
 
 ## ビルド
 
@@ -123,6 +123,21 @@ Windows の対応（DESIGN.md §8 の P17）は、CI ではビルドと単体テ
 4. `pps upload tests\e2e\trap_backtrace.pico` で、トラップがソースの位置で出ることを確かめます。
 5. うまくいかなければ `$env:PPS_UPLOAD_TRACE=1` を付けて実行し、やりとりを見ます。結果を `bench/README.md` の「実機での確認」に記録してください。
 
+### 数学のネイティブ（PPS_MATH_LIBM）と、実機で速さを比べる手順
+
+Kconfig の `PPS_MATH_LIBM` を有効にすると、`std/math_libm.pico` の 27 個（`sqrt`・`sin`・`pow` など）を、C の libm（`sqrtf` など）を
+呼ぶネイティブとして入れます（表は `natives.pico` と `std/math_libm.pico` から作った `pps_natives_math.c`）。`build.sh` では
+`PPS_MATH_LIBM=1` を付けます（ツールチェーンの libm を使い、`PPS_MAX_SLOTS` を 40 にする）。`pps info` の `natives:` の行に `libm` が出ます。
+PC では `ctest` の `nuttx.host_selftest_libm` が、この表でビルドしたものを走らせます。
+
+速さの比較は完了条件に入れていません（DESIGN.md §10.8）。実機で測るときは次のようにします。
+
+1. `PPS_MATH_LIBM=1 sh vm/port/nuttx/build.sh rp2350 usbnsh` でビルドし、UF2 を書き込みます（「実機で動かす」の手順）。
+2. pico で書いた版：`pps upload bench/math_speed_f32.pico`。関数ごとに 2 万回呼んだ 1 回あたりの µs が出ます。
+3. libm の版：`pps upload bench/math_speed_libm.pico`。
+4. 2 つの結果と、`size nuttx` の text の増え方（`PPS_MATH_LIBM` なしのビルドとの差）を、`bench/README.md` の
+   「数学のライブラリ」に記録してください。
+
 ## 実機で動かす
 
 手元でビルドしなくても、CI（GitHub Actions の `ci` ワークフロー）の各実行の成果物 `pps-rp2350-uf2` に、
@@ -155,4 +170,6 @@ PASS decls        load   ... us  run   ... us
 cargo run -q -p ppsc --bin ppsctest -- embed -o vm/port/nuttx/pps_tests.c tests/e2e/*.pico
 cargo run -q -p ppsc --bin ppsbind -- vm/port/nuttx/natives.pico -o vm/port/nuttx/pps_natives.c \
     --header vm/port/nuttx/pps_natives.h --table pps_nuttx_natives
+cargo run -q -p ppsc --bin ppsbind -- vm/port/nuttx/natives.pico std/math_libm.pico -o vm/port/nuttx/pps_natives_math.c \
+    --header vm/port/nuttx/pps_natives_math.h --table pps_nuttx_natives
 ```

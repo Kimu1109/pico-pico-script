@@ -4,7 +4,7 @@
 const KEYWORDS = new Set(['if', 'else', 'while', 'loop', 'for', 'in', 'break', 'continue', 'return', 'match']);
 const STORAGE = new Set(['fn', 'struct', 'enum', 'const', 'var', 'extern', 'export', 'mut', 'as']);
 const TYPES = new Set(['bool', 'i8', 'u8', 'i16', 'u16', 'i32', 'u32', 'f32', 'str']);
-const BUILTINS = new Set(['min', 'max', 'abs', 'assert', 'trap']);
+const BUILTINS = new Set(['min', 'max', 'abs', 'assert', 'trap', 'f32_bits', 'f32_from_bits']);
 const CONSTS = new Set(['true', 'false']);
 
 const TOKEN = new RegExp(

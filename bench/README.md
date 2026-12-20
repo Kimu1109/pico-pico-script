@@ -520,44 +520,57 @@ PC（posix の `pps_run`、`-DCMAKE_BUILD_TYPE=Release`）で、疑似乱数の 
 
 ## 数学のライブラリ（std/math.pico、2026-12-20）
 
-`std/math.pico` の f32 の関数を、C の libm（double で計算して float に丸めた値）と比べた結果です（`tests/math/math_cmp.c`、
-関数ごとに特別な値 42 個と、20 万個の入力（半分は範囲内の一様、半分は float のビット列の一様））。`sin`・`cos`・`tan` の 2 行目は、
-|x| が 10^38 までの全体です。速さは PC（x86_64、`-DCMAKE_BUILD_TYPE=Release` の VM）で 1 回の呼び出しの時間、右は C の float 版（`sinf` など）。
-大きさは、その関数だけを使ったときのバイトコードと ROM（使わない関数は入らない）。
+C の cmath にあたる f32 の関数の 2 つの版、pico-pico-script で書いた `std/math_f32.pico`（「pico」）と、C の libm を呼ぶネイティブの
+`std/math_libm.pico`（「libm」、DESIGN.md §10.8）を、C の libm（double で計算して float に丸めた値）と比べた結果です
+（`tests/math/math_cmp.c`。関数ごとに特別な値 42 個と、20 万個の入力（半分は範囲内の一様、半分は float のビット列の一様））。
+`sin`・`cos`・`tan` の「全体」は |x| が 10^38 までです。速さは PC（x86_64、`-DCMAKE_BUILD_TYPE=Release` の VM、glibc）で 1 回の呼び出しの時間、
+「C の float 版」は C から `sinf` などを直に呼んだ時間。大きさは、その関数だけを使ったときのバイトコードと ROM（使わない関数は入らない）。
+libm の版は 1 回 11〜24 ns で、ほとんどがネイティブの呼び出しの手間です。libm の版の誤差はポートの libm のもの（ここでは glibc）。
 
-作り直し：`ppsc tests/math/math_test.pico std/math.pico -o mt.ppb` のあと `math_cmp mt.ppb --report --bench`。
+作り直し：`ppsc tests/math/math_test.pico std/math.pico std/math_f32.pico -o mt.ppb`（libm の版は `std/math_libm.pico`）のあと
+`math_cmp mt.ppb --report --bench`。
 
-| 関数 | 最大の誤差（ulp） | VM（pico） | C の float 版 | 大きさ（コード＋ROM） |
-| --- | ---: | ---: | ---: | ---: |
-| `sqrt` | 0.00 | 398 ns | 3 ns | 368 B＋56 B |
-| `cbrt` | 0.50 | 610 ns | 11 ns | 573 B＋56 B |
-| `floor` | 0.00 | 38 ns | 1 ns | 57 B |
-| `ceil` | 0.00 | 38 ns | 1 ns |  |
-| `round` | 0.00 | 44 ns | 2 ns | 83 B |
-| `trunc` | 0.00 | 25 ns | 1 ns |  |
-| `exp` | 0.85 | 269 ns | 3 ns | 412 B |
-| `expm1` | 1.69 | 269 ns | 9 ns |  |
-| `exp2` | 0.93 | 376 ns | 3 ns |  |
-| `log` | 0.73 | 283 ns | 3 ns | 310 B＋56 B |
-| `log1p` | 1.05 | 313 ns | 7 ns |  |
-| `log2` | 1.39 | 294 ns | 3 ns |  |
-| `log10` | 1.30 | 307 ns | 6 ns |  |
-| `sin` | 1.88 | 171 ns | 4 ns | 1188 B＋88 B |
-| `cos` | 1.88 | 168 ns | 4 ns |  |
-| `tan` | 3.37 | 223 ns | 12 ns | 1186 B＋88 B |
-| `sin`（全体） | 1.48 | 171 ns | 4 ns |  |
-| `cos`（全体） | 1.58 | 167 ns | 4 ns |  |
-| `tan`（全体） | 2.97 | 217 ns | 13 ns |  |
-| `asin` | 1.48 | 279 ns | 4 ns | 1018 B＋88 B |
-| `acos` | 1.71 | 274 ns | 5 ns |  |
-| `atan` | 0.72 | 99 ns | 6 ns |  |
-| `sinh` | 2.39 | 294 ns | 7 ns |  |
-| `cosh` | 2.05 | 292 ns | 5 ns |  |
-| `tanh` | 2.15 | 248 ns | 11 ns | 685 B |
-| `fmod` | 0.00 | 81 ns | 4 ns | 132 B |
-| `atan2` | 1.33 | 205 ns | 11 ns | 532 B＋32 B |
-| `pow` | 2.02 | 733 ns | 7 ns | 1239 B＋56 B |
-| `hypot` | 1.87 | 319 ns | 3 ns | 473 B＋56 B |
+| 関数 | 誤差（ulp）pico | 誤差 libm | 速さ pico | 速さ libm | C の float 版 | 大きさ pico（コード＋ROM） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `sqrt` | 0.00 | 0.00 | 158 ns | 11 ns | 2 ns | 350 B |
+| `cbrt` | 0.50 | 0.94 | 323 ns | 20 ns | 11 ns | 453 B |
+| `floor` | 0.00 | 0.00 | 35 ns | 12 ns | 1 ns | 57 B |
+| `ceil` | 0.00 | 0.00 | 34 ns | 15 ns | 1 ns |  |
+| `round` | 0.00 | 0.00 | 42 ns | 12 ns | 2 ns | 83 B |
+| `trunc` | 0.00 | 0.00 | 24 ns | 11 ns | 1 ns |  |
+| `exp` | 0.85 | 0.50 | 141 ns | 12 ns | 3 ns | 356 B |
+| `expm1` | 1.69 | 0.75 | 151 ns | 23 ns | 9 ns |  |
+| `exp2` | 0.93 | 0.50 | 233 ns | 14 ns | 3 ns |  |
+| `log` | 0.73 | 0.73 | 113 ns | 12 ns | 3 ns | 246 B |
+| `log1p` | 1.05 | 0.72 | 146 ns | 16 ns | 7 ns |  |
+| `log2` | 1.39 | 0.60 | 113 ns | 14 ns | 3 ns |  |
+| `log10` | 1.30 | 1.59 | 120 ns | 16 ns | 6 ns |  |
+| `sin` | 1.88 | 0.56 | 162 ns | 12 ns | 4 ns | 1076 B＋32 B |
+| `cos` | 1.88 | 0.56 | 160 ns | 12 ns | 4 ns |  |
+| `tan` | 3.37 | 0.86 | 209 ns | 22 ns | 13 ns | 1074 B＋32 B |
+| `sin`（全体） | 1.48 | 0.56 | 164 ns | 15 ns | 4 ns |  |
+| `cos`（全体） | 1.58 | 0.56 | 159 ns | 12 ns | 4 ns |  |
+| `tan`（全体） | 2.97 | 1.33 | 208 ns | 22 ns | 12 ns |  |
+| `asin` | 1.48 | 0.87 | 213 ns | 13 ns | 4 ns | 983 B＋32 B |
+| `acos` | 1.71 | 0.87 | 207 ns | 13 ns | 5 ns |  |
+| `atan` | 0.72 | 0.72 | 92 ns | 14 ns | 7 ns |  |
+| `sinh` | 2.39 | 1.76 | 180 ns | 17 ns | 7 ns |  |
+| `cosh` | 2.05 | 1.76 | 162 ns | 14 ns | 4 ns |  |
+| `tanh` | 2.15 | 2.07 | 155 ns | 24 ns | 11 ns | 629 B |
+| `fmod` | 0.00 | 0.00 | 72 ns | 20 ns | 4 ns | 132 B |
+| `atan2` | 1.33 | 1.33 | 184 ns | 21 ns | 11 ns | 515 B＋32 B |
+| `pow` | 2.02 | 0.50 | 452 ns | 16 ns | 7 ns | 1102 B |
+| `hypot` | 1.87 | 0.50 | 210 ns | 13 ns | 3 ns | 455 B |
 
-f32 の関数を全部使うと 4820 B＋ROM 120 B。`ldexp` は C の `ldexpf` とビットまで一致、整数の関数と乱数の列も `math_cmp` が確かめています。
-C の libm をネイティブで結ぶ案と、その Flash（Cortex-M33 の newlib-nano で 27 個 14080 B）は DESIGN.md §10.8 にあります。
+pico の版の f32 の関数を全部使うと 4622 B＋ROM 64 B。2026-12-20 に指数部をビットで読み書きする形（組み込み `f32_bits`・`f32_from_bits`）に
+書き直し、同じ PC で `sqrt`・`exp`・`log`・`pow` が約 2〜3 倍速くなり（例：`log` 362 → 113 ns、`pow` 872 → 452 ns）、2 のべきの表（ROM 56 B）が要らなくなりました。
+`ldexp` は C の `ldexpf` とビットまで一致、整数の関数と乱数の列も `math_cmp` が確かめています。
+
+**libm の版の Flash**（Cortex-M33、`arm-none-eabi-gcc -Os`、newlib-nano）：27 個のグルーと表で 1122 B、libm を含めて全部で 14780 B。
+関数ごとの libm の大きさは、`sqrtf`・`floorf` 8 B（1 命令）、`fmodf` 528 B、`expf` 876 B、`logf` 717 B、`atan2f` 852 B、`asinf` 733 B、`tanhf` 1132 B、
+`powf` 2388 B、`sinf`・`tanf` 約 4 KB（大きな引数の還元の表を含み、`sinf`・`cosf`・`tanf` で共有）。表から全部を参照するので、
+`CONFIG_PPS_MATH_LIBM` を入れると、スクリプトが使うかどうかにかかわらず全部入ります。
+実際の NuttX（RP2350、`build.sh rp2350 usbnsh`、ツールチェーンの newlib の libm）では、`PPS_MATH_LIBM=1` で text が 261112 → 275976 B（+14864 B）、
+bss が +96 B（`PPS_MAX_SLOTS` を 16 → 40）でした（2026-12-20）。
+
+実機（RP2350）での速さは、`bench/math_speed_f32.pico`・`bench/math_speed_libm.pico` で測ります（手順は `vm/port/nuttx/README.md`、まだ測っていない）。

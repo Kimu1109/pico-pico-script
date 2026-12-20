@@ -118,16 +118,32 @@ if(PPS_BUILD_TOOLS)
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/debug/cli.sh ${PPS_CARGO_DIR}/debug/ppsc ${PPS_CARGO_DIR}/debug/ppsdis
                      $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/debug ${CMAKE_CURRENT_SOURCE_DIR}/e2e)
 
-    # 数学のライブラリ（std/math.pico）：C の libm と誤差を比べる（tests/math/math_cmp.c）
+    # 数学のライブラリ（std/math.pico）：C の libm と誤差を比べる（tests/math/math_cmp.c）。
+    # math.libm は pico で書いた std/math_f32.pico、math.libm_native は C の libm を呼ぶ std/math_libm.pico
     if(PPS_ENABLE_F32)
-        add_executable(math_cmp math/math_cmp.c)
+        add_executable(math_cmp math/math_cmp.c ${PROJECT_SOURCE_DIR}/vm/port/math/pps_math_libm.c)
+        target_include_directories(math_cmp PRIVATE ${PROJECT_SOURCE_DIR}/vm/port/math)
         target_compile_definitions(math_cmp PRIVATE _POSIX_C_SOURCE=199309L)
         target_link_libraries(math_cmp PRIVATE ppsvm m)
         add_dependencies(math_cmp ppstools)
-        add_test(NAME math.libm
-                 COMMAND sh -c "mkdir -p '${CMAKE_BINARY_DIR}/math' && \
-                     '${PPS_CARGO_DIR}/debug/ppsc' '${CMAKE_CURRENT_SOURCE_DIR}/math/math_test.pico' '${PROJECT_SOURCE_DIR}/std/math.pico' -o '${CMAKE_BINARY_DIR}/math/math_test.ppb' && \
-                     '$<TARGET_FILE:math_cmp>' '${CMAKE_BINARY_DIR}/math/math_test.ppb'")
+        foreach(impl f32 libm)
+            if(impl STREQUAL "f32")
+                set(name math.libm)
+            else()
+                set(name math.libm_native)
+            endif()
+            add_test(NAME ${name}
+                     COMMAND sh -c "mkdir -p '${CMAKE_BINARY_DIR}/math' && \
+                         '${PPS_CARGO_DIR}/debug/ppsc' '${CMAKE_CURRENT_SOURCE_DIR}/math/math_test.pico' '${PROJECT_SOURCE_DIR}/std/math.pico' \
+                         '${PROJECT_SOURCE_DIR}/std/math_${impl}.pico' -o '${CMAKE_BINARY_DIR}/math/math_test_${impl}.ppb' && \
+                         '$<TARGET_FILE:math_cmp>' '${CMAKE_BINARY_DIR}/math/math_test_${impl}.ppb'")
+        endforeach()
+        # vm/port/math/pps_math_libm.c は std/math_libm.pico から ppsbind で作ったもの（作り直しを忘れていないか）
+        add_test(NAME math.libm_bind_up_to_date
+                 COMMAND sh -c "mkdir -p '${CMAKE_BINARY_DIR}/math' && '${PPSBIND}' '${PROJECT_SOURCE_DIR}/std/math_libm.pico' -o '${CMAKE_BINARY_DIR}/math/pps_math_libm.c' \
+                     --header '${CMAKE_BINARY_DIR}/math/pps_math_libm.h' --table pps_math_libm_natives && \
+                     cmp '${CMAKE_BINARY_DIR}/math/pps_math_libm.c' '${PROJECT_SOURCE_DIR}/vm/port/math/pps_math_libm.c' && \
+                     cmp '${CMAKE_BINARY_DIR}/math/pps_math_libm.h' '${PROJECT_SOURCE_DIR}/vm/port/math/pps_math_libm.h'")
     endif()
 
     # まとめたコマンド pps（DESIGN.md §5.1、P10）
@@ -147,6 +163,19 @@ target_include_directories(pps_nuttx_host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nu
 target_link_libraries(pps_nuttx_host PRIVATE ppsvm)
 set_target_properties(pps_nuttx_host PROPERTIES C_EXTENSIONS ON) # clock_gettime / open
 add_test(NAME nuttx.host_selftest COMMAND pps_nuttx_host selftest)
+if(PPS_ENABLE_F32)
+    # 数学のネイティブ（Kconfig の PPS_MATH_LIBM）を入れた形：表は pps_natives_math.c
+    add_executable(pps_nuttx_host_libm
+        ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_main.c
+        ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_natives_math.c
+        ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_tests.c
+        ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_recv.c)
+    target_include_directories(pps_nuttx_host_libm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nuttx ${PROJECT_SOURCE_DIR}/vm/port/nuttx)
+    target_compile_definitions(pps_nuttx_host_libm PRIVATE CONFIG_PPS_MATH_LIBM=1)
+    target_link_libraries(pps_nuttx_host_libm PRIVATE ppsvm m)
+    set_target_properties(pps_nuttx_host_libm PROPERTIES C_EXTENSIONS ON)
+    add_test(NAME nuttx.host_selftest_libm COMMAND pps_nuttx_host_libm selftest)
+endif()
 if(PPS_BUILD_TOOLS)
     # pps upload ⇔ pps recv（DESIGN.md §8 P14）。偽の NSH（tests/tools/fake_nsh.sh）が pps_nuttx_host を動かす
     add_test(NAME tools.pps_upload
@@ -164,7 +193,10 @@ if(PPS_BUILD_TOOLS)
     add_test(NAME nuttx.natives_up_to_date
              COMMAND sh -c "mkdir -p '${PPS_NX_GEN}' && \
                  '${PPSBIND}' '${PPS_NX}/natives.pico' -o '${PPS_NX_GEN}/pps_natives.c' --header '${PPS_NX_GEN}/pps_natives.h' --table pps_nuttx_natives && \
-                 cmp '${PPS_NX_GEN}/pps_natives.c' '${PPS_NX}/pps_natives.c' && cmp '${PPS_NX_GEN}/pps_natives.h' '${PPS_NX}/pps_natives.h'")
+                 cmp '${PPS_NX_GEN}/pps_natives.c' '${PPS_NX}/pps_natives.c' && cmp '${PPS_NX_GEN}/pps_natives.h' '${PPS_NX}/pps_natives.h' && \
+                 '${PPSBIND}' '${PPS_NX}/natives.pico' '${PROJECT_SOURCE_DIR}/std/math_libm.pico' -o '${PPS_NX_GEN}/pps_natives_math.c' \
+                     --header '${PPS_NX_GEN}/pps_natives_math.h' --table pps_nuttx_natives && \
+                 cmp '${PPS_NX_GEN}/pps_natives_math.c' '${PPS_NX}/pps_natives_math.c' && cmp '${PPS_NX_GEN}/pps_natives_math.h' '${PPS_NX}/pps_natives_math.h'")
     # Lua との比較（bench/）に埋め込んだ処理（bench_data.c）が、bench/workloads/ と合っていること
     file(GLOB PPS_BENCH_ALL CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/bench/workloads/*.pico)
     add_test(NAME bench.data_up_to_date

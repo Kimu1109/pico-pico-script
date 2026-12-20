@@ -21,7 +21,9 @@ const stdSrc = fs.readFileSync(path.join(dist, 'std.pico'), 'utf8');
 const vmBytes = fs.readFileSync(path.join(dist, 'pps_vm.wasm'));
 // ページはいつも std.pico と board.pico を一緒にコンパイルする
 const LIBS = [{ name: 'std.pico', src: stdSrc }, { name: 'board.pico', src: boardSrc }];
-const BOARD_NATIVES = new Set([...(stdSrc + boardSrc).matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
+// ページの VM のネイティブ：std.pico・board.pico と、数学の std/math_libm.pico（JavaScript の Math）
+const mathLibmSrc = fs.readFileSync(path.join(root, 'std', 'math_libm.pico'), 'utf8');
+const BOARD_NATIVES = new Set([...(stdSrc + boardSrc + mathLibmSrc).matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
 
 // ボード：出力を集め、LED を覚え、ボタンは buttons の値
 function makeBoard() {
@@ -60,7 +62,7 @@ const e2eDir = path.join(root, 'tests', 'e2e');
 let e2eRun = 0;
 for (const name of fs.readdirSync(e2eDir).filter((f) => f.endsWith('.pico')).sort()) {
     const src = fs.readFileSync(path.join(e2eDir, name), 'utf8');
-    const reqs = directives(src, 'requires').filter((r) => r !== 'f32'); // ページの VM は f32 あり
+    const reqs = directives(src, 'requires').filter((r) => r !== 'f32' && r !== 'libm'); // ページの VM は f32 と数学のネイティブあり
     if (reqs.length || ['args', 'load'].some((k) => directives(src, k).length)) continue;
     // // with: の std/std.pico はページの std.pico と board.pico に置き換える（std_f32.pico の write_f32・fmt_f32 はボードにある）
     const files = [{ name, src }];
@@ -112,10 +114,10 @@ function picoBlocks(md) {
 const guide = picoBlocks(fs.readFileSync(path.join(root, 'docs', 'language.md'), 'utf8'));
 let guideRun = 0;
 for (const [i, src] of guide.entries()) {
-    // `// with: std/math.pico` で始まる例は数学のライブラリも渡す
-    const extra = src.startsWith('// with: std/math.pico')
-        ? [{ name: 'math.pico', src: fs.readFileSync(path.join(root, 'std', 'math.pico'), 'utf8') }]
-        : [];
+    // `// with: std/math.pico` などの行がある例は、その数学のライブラリも渡す（ページの app.js と同じ）
+    const extra = ['math.pico', 'math_f32.pico', 'math_libm.pico']
+        .filter((n) => directives(src, 'with').some((w) => w.split('/').pop() === n))
+        .map((n) => ({ name: n, src: fs.readFileSync(path.join(root, 'std', n), 'utf8') }));
     const r = compiler.compile([{ name: 'example.pico', src }, ...LIBS, ...extra]);
     assert.ok(r.ok, `docs/language.md example ${i + 1}: ${JSON.stringify(r.error)}`);
     const externs = [...src.matchAll(/^\s*extern fn (\w+)/gm)].map((m) => m[1]);

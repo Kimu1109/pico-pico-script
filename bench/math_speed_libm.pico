@@ -1,0 +1,5 @@
+// with: ../std/std.pico
+// with: ../std/math.pico
+// with: ../std/math_libm.pico
+// with: math_speed.pico
+// bench/math_speed.pico を、C の libm を呼ぶ数学のネイティブ（std/math_libm.pico）で動かす

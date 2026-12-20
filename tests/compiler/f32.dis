@@ -1,7 +1,8 @@
-; ppb version=3 flags=0x0001 globals=0 rom=0 code=97
+; ppb version=3 flags=0x0001 globals=0 rom=0 code=141
 .export arith -> func 1
 .export cmp -> func 2
 .export conv -> func 3
+.export bits -> func 4
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
@@ -91,3 +92,35 @@
   005d  LDL 5
   005f  ADD
   0060  RET1
+
+.func 4 args=1 locals=2 max_stack=4 ret=1    ; bits (export)
+  0061  LDL0
+  0062  PUSH_I8 23
+  0064  SHR_U
+  0065  PUSH_I16 255
+  0068  AND
+  0069  STL 1
+  006b  LDL0
+  006c  PUSH_I32 2147483647
+  0071  AND
+  0072  PUSH_I32 1065353216
+  0077  OR
+  0078  LDL1
+  0079  DUP
+  007a  PUSH_0
+  007b  LT_S
+  007c  JZ_S 008a
+  007e  DUP
+  007f  PUSH_1
+  0080  SHR_U
+  0081  SWAP
+  0082  PUSH_1
+  0083  AND
+  0084  OR
+  0085  I2F
+  0086  DUP
+  0087  FADD
+  0088  JMP_S 008b
+  008a  I2F
+  008b  FADD
+  008c  RET1

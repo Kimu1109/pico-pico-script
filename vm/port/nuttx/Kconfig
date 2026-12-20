@@ -30,6 +30,17 @@ config PPS_ENABLE_F32
 	bool "Enable f32 instructions"
 	default y
 
+config PPS_MATH_LIBM
+	bool "Math natives from the C libm (std/math_libm.pico)"
+	default n
+	depends on PPS_ENABLE_F32
+	---help---
+		std/math_libm.pico の 27 個（sqrt・sin・pow など）を、C の libm（sqrtf・sinf・powf など）を呼ぶ
+		ネイティブとして入れる（ネイティブの表は pps_natives_math.c）。スクリプトは std/math_f32.pico の
+		代わりに std/math_libm.pico と一緒にコンパイルする。NuttX の libm（CONFIG_LIBM）かツールチェーンの
+		libm（CONFIG_LIBM_TOOLCHAIN）が要る。Flash は使う関数の分だけ増える（Cortex-M33 の newlib で
+		全部なら約 14 KB。bench/README.md）。1 つのスクリプトで多くの関数を使うなら PPS_MAX_SLOTS も増やす。
+
 config PPS_TRUSTED_BYTECODE
 	bool "Skip load-time verification (PPS_TRUSTED_BYTECODE)"
 	default n

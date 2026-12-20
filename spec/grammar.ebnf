@@ -80,7 +80,7 @@ field_init  = IDENT ':' expr ;                                 (* フィール�
 if_expr     = 'if' head if_branch { NL } 'else' ( if_expr | if_branch ) ;   (* DESIGN.md §4.10。文の先頭の if は if_stmt *)
 if_branch   = { NL } '{' { NL } expr { NL } '}' ;
 
-(* 組み込みの min max abs assert trap format print println は IDENT の呼び出しとして書く（名前は予約）。 *)
+(* 組み込みの min max abs assert trap format print println f32_bits f32_from_bits は IDENT の呼び出しとして書く（名前は予約）。 *)
 
 (* 字句（DESIGN.md §4.1） *)
 IDENT       = ( letter | '_' ) { letter | digit | '_' } ;      (* 予約語を除く *)

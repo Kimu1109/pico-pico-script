@@ -1,7 +1,8 @@
 // requires: f32
 // with: ../../std/std.pico
 // with: ../../std/math.pico
-// 数学のライブラリ（std/math.pico）：整数の関数・乱数と、f32 の関数の代表的な値（誤差は tests/math/ で libm と比べる）
+// with: ../../std/math_f32.pico
+// 数学のライブラリ（std/math.pico・std/math_f32.pico）：整数の関数・乱数と、f32 の関数の代表的な値（誤差は tests/math/ で libm と比べる）
 // 出力は NuttX の selftest が受け取れる 1KB より短くしておく
 // expect: 10 0 -1 0 243 -2147483648
 // expect: 0 9 10 65535 6 5

@@ -1,0 +1,42 @@
+// 数学の関数の速さを測る本体（bench/README.md「数学のライブラリ」、vm/port/nuttx/README.md の実機の手順）。
+// pico の版は math_speed_f32.pico、C の libm を呼ぶ版は math_speed_libm.pico をビルドする（このファイルを // with: で読む）：
+//   pps run bench/math_speed_f32.pico           PC（pps_run）
+//   pps upload bench/math_speed_libm.pico       実機（PPS_MATH_LIBM=1 でビルドした NuttX）
+// 関数ごとに N 回呼んだ時間（millis）から、1 回あたりの µs を出す
+const N: i32 = 20000
+
+var pps_bench_sink: f32
+
+fn pps_bench_report(_name: str, _t0: u32) {
+    var _ms = millis() - _t0
+    println(f"{_name:6}: {(_ms * 1000) as f32 / N as f32:.2} us")
+}
+
+export fn main() {
+    println(f"math speed ({N} calls each)")
+    var t = millis()
+    for i in 0..N { pps_bench_sink += sqrt(0.5 + i as f32 * 0.37) }
+    pps_bench_report("sqrt", t)
+    t = millis()
+    for i in 0..N { pps_bench_sink += floor(0.5 + i as f32 * 0.37) }
+    pps_bench_report("floor", t)
+    t = millis()
+    for i in 0..N { pps_bench_sink += exp(i as f32 * 0.001 - 10.0) }
+    pps_bench_report("exp", t)
+    t = millis()
+    for i in 0..N { pps_bench_sink += log(0.5 + i as f32 * 0.37) }
+    pps_bench_report("log", t)
+    t = millis()
+    for i in 0..N { pps_bench_sink += sin(i as f32 * 0.01) }
+    pps_bench_report("sin", t)
+    t = millis()
+    for i in 0..N { pps_bench_sink += atan2(i as f32 * 0.01, 1.5) }
+    pps_bench_report("atan2", t)
+    t = millis()
+    for i in 0..N { pps_bench_sink += pow(1.0 + i as f32 * 0.001, 2.5) }
+    pps_bench_report("pow", t)
+    t = millis()
+    for i in 0..N { pps_bench_sink += i as f32 * 0.01 }
+    pps_bench_report("(loop)", t)
+    println(f"sink {pps_bench_sink:.1}")
+}

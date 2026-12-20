@@ -1,10 +1,12 @@
 /*
- * math_cmp.c — std/math.pico の関数を C の libm と比べる（ctest の math.libm）
+ * math_cmp.c — 数学のライブラリ（std/math.pico と、std/math_f32.pico か std/math_libm.pico）の関数を C の libm と比べる
+ *              （ctest の math.libm と math.libm_native）
  *
  *   math_cmp <math_test.ppb> [--report] [--bench]
  *
  * tests/math/math_test.pico をコンパイルしたモジュールをロードし、エクスポートした t_* を pps_call で呼ぶ。
- * セルは f32 のビット列そのままなので、結果を誤差なしに受け取れる。
+ * セルは f32 のビット列そのままなので、結果を誤差なしに受け取れる。std/math_libm.pico と一緒にコンパイルしたモジュールは、
+ * ネイティブの表 pps_math_libm_natives（vm/port/math/、ポートの libm を呼ぶ）で動かす（ポートの libm の精度を確かめる）。
  *
  * - f32 の関数：入力を、決まった特別な値（±0・±無限大・NaN・境目）、範囲の中の一様な値、範囲の中のランダムなビット列で作り、
  *   double の libm（sin など）の値との差を ulp（正しい値を f32 に丸めた位置の 1 ビット）で数える。
@@ -21,6 +23,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "pps_math_libm.h"
 #include "pps_vm.h"
 
 #define STACK_CELLS 256u
@@ -33,6 +36,7 @@ static uint32_t g_stack[STACK_CELLS];
 static uint8_t  g_frames[MAX_FRAMES * PPS_FRAME_SIZE];
 static uint32_t g_ram[RAM_SIZE / 4u];
 static uint8_t  g_verify[VERIFY_BUF];
+static pps_native_fn g_slots[32];
 static uint32_t g_module[MODULE_MAX / 4u];
 static pps_vm   g_vm;
 static int      failures;
@@ -391,7 +395,7 @@ static void bench(void)
     size_t i;
     int k;
     const int n = 200000;
-    printf("| 関数 | VM（pico） | C の float 版 |\n| --- | ---: | ---: |\n");
+    printf("| 関数 | VM | C の float 版 |\n| --- | ---: | ---: |\n");
     for (i = 0; i < sizeof(T1) / sizeof(T1[0]); i++) {
         char nm[32];
         uint16_t f;
@@ -461,6 +465,9 @@ int main(int argc, char **argv)
     cfg.frames = g_frames;      cfg.max_frames = MAX_FRAMES;
     cfg.ram = (uint8_t *)g_ram; cfg.ram_size = RAM_SIZE;
     cfg.verify_buf = g_verify;  cfg.verify_buf_size = VERIFY_BUF;
+    cfg.natives = pps_math_libm_natives; cfg.n_natives = pps_math_libm_natives_count;
+    cfg.natives_sorted = 1;
+    cfg.native_slots = g_slots; cfg.max_slots = 32;
     if (pps_vm_init(&g_vm, &cfg) != PPS_OK || pps_load(&g_vm, (const uint8_t *)g_module, (uint32_t)size) != PPS_OK) {
         fprintf(stderr, "cannot load %s\n", argv[1]);
         return 1;

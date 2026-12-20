@@ -10,7 +10,13 @@ MODULE    = $(CONFIG_PICO_PICO_SCRIPT)
 PPS_VM := $(if $(wildcard $(CURDIR)/vm/src/interp.c),$(CURDIR)/vm,$(abspath $(CURDIR)/../..))
 
 VPATH  += $(PPS_VM)/src
-CSRCS   = interp.c loader.c verify.c mem.c pps_natives.c pps_tests.c pps_recv.c
+CSRCS   = interp.c loader.c verify.c mem.c pps_tests.c pps_recv.c
+# ネイティブの表：数学のネイティブ（Kconfig の PPS_MATH_LIBM）を入れるなら natives.pico と std/math_libm.pico から作った表
+ifeq ($(CONFIG_PPS_MATH_LIBM),y)
+CSRCS  += pps_natives_math.c
+else
+CSRCS  += pps_natives.c
+endif
 MAINSRC = pps_main.c
 
 CFLAGS += ${INCDIR_PREFIX}$(PPS_VM)/include ${INCDIR_PREFIX}$(PPS_VM)/src

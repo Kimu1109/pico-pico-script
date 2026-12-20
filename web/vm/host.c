@@ -19,7 +19,7 @@
 #define STACK_CELLS 1024u
 #define MAX_FRAMES  256u
 #define RAM_SIZE    65536u
-#define MAX_SLOTS   32u
+#define MAX_SLOTS   64u   /* 数学のネイティブ 27 個（std/math_libm.pico）とボードの関数を全部使っても足りる数 */
 #define VERIFY_BUF  65536u
 #define MODULE_MAX  262144u
 #define NAME_MAX    64u

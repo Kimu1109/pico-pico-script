@@ -1,0 +1,5 @@
+// f32_bits は f32 だけ、f32_from_bits は u32 だけを受け取る
+// error: 4:26: 'f32_from_bits' needs u32, found i32
+fn f(a: i32) -> f32 {
+    return f32_from_bits(a)
+}
