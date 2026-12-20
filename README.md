@@ -21,11 +21,14 @@ export fn tick() {
 
 ## 特徴
 
-- **小さい**：VM のコードは Flash 約 4.7 KB（Cortex-M33、`-Os`、f32 なし）、VM 本体の状態（`pps_vm`）は 108 B です。
+- **小さい**：VM のコードは Flash 約 5.0 KB（4,955 B。Cortex-M33、`-Os`、f32 なし、検証器込み）、VM 本体の状態（`pps_vm`）は 112 B です。
   スタック・フレーム・グローバル変数の領域は、ホストが静的に渡します。VM は `malloc` も `printf` も使いません。
-- **静的型付け、ヒープなし、GC なし**：型の誤りはすべてコンパイル時に見つかります。データはグローバル変数と ROM の表に置きます。
+- **静的型付け、ヒープなし、GC なし**：型の誤りはすべてコンパイル時に見つかります（エラーは続けて既定で 20 個まで出す）。
+  データはグローバル変数・ローカル変数（配列・構造体も）と ROM の表に置き、グローバルと ROM は 64KB を超えてもかまいません。
 - **文字列**：`str` は場所と長さの組（コピーしない）で、範囲 `s[4..]`・`==`・`match`・`println(f"t={t}")` が使えます。
-  出力はバッファを使わず、ポートは `write_str` を1つ用意するだけです。
+  出力はバッファを使わず、ポートは `write_str` を1つ用意するだけです。決まった大きさのバッファに組み立てる `format` と、
+  `{x:04x}`・`{f:.2}` のような書式も使えます。
+- **書きやすさ**：`enum`・`match`・`for`・参照とスライス・関数の値・if 式・ラベル付きの `break` があります（`docs/language.md`）。
 - **安全**：ロード時にバイトコードを検査します。範囲外の添字・0 での割り算などは**トラップ**になってスクリプトが止まるだけで、
   ホストのメモリは壊れません（検査を省く `PPS_TRUSTED_BYTECODE` もあります）。
 - **Flash から直接実行（XIP）**：モジュールを RAM にコピーせずに実行できます。
@@ -33,8 +36,9 @@ export fn tick() {
 - **デバッグ情報**：`ppsc -g` で別ファイルの `.ppd` を出し、トラップの位置と呼び出し元をソースの行で示せます。
 - **道具**：まとめたコマンド `pps`（build・check・run・upload・dis・asm・bind）、言語サーバー `pps lsp` と VS Code の拡張、
   CI が作る RP2350（Pico 2）向けの UF2、ブラウザで動くプレイグラウンド（コンパイラと VM を WebAssembly に）。
+  `pps upload` で、UF2 を作り直さずに USB シリアルで実機（NuttX）へスクリプトを送って実行できます。
 
-Lua 5.4 との比較（`bench/README.md`）：Flash は Lua（32 ビット設定、パーサなし）のリンク後 69,708 B に対して pps は 4,904 B。
+Lua 5.4 との比較（`bench/README.md`、P12 の時点の計測）：Flash は Lua（32 ビット設定、パーサなし）のリンク後 69,708 B に対して pps は 4,904 B。
 RP2350（Pico 2、150 MHz）での実行時間は、pps ÷ Lua でループ 0.998、構造体 0.65、ネイティブ呼び出し 0.32 です。
 
 ## はじめかた
@@ -50,15 +54,20 @@ ctest --test-dir build --output-on-failure
 PC の道具は1つのコマンド `pps` にまとまっています（DESIGN.md §5.1）。`cargo install --path compiler` で入れるか、
 `cargo run -q -p ppsc --bin pps -- ...` で使います。
 
+`pps run` は C の VM で作った PC 用のホスト `pps_run`（上の CMake のビルドで `build/vm/pps_run` にできる）を呼びます。
+`pps_run` が用意するネイティブ関数は `write_str`・`millis`・`write_f32`・`fmt_f32` とテスト用のものだけで、LED などの
+ボードの関数は PC では使えません（プレイグラウンドには仮想の LED・ボタン・`delay_ms` があります）。
+
 ```sh
-pps run hello.pico            # -g でコンパイルして、C の VM のホスト pps_run で export fn main を呼ぶ
+pps run hello.pico            # -g でコンパイルして、pps_run で export fn main を 1 回呼ぶ
 pps build hello.pico -g       # hello.ppb とデバッグ情報 hello.ppd
 pps check hello.pico          # 型検査だけ（エラーは見つけた順に 20 個まで。--max-errors N で変える）
 pps dis hello.ppb             # 逆アセンブル（隣の .ppd があればソースの行も）
-pps upload hello.pico         # USB シリアルで実機（NuttX の NSH）に送って実行（vm/port/nuttx/README.md）
+pps upload hello.pico --run   # USB シリアルで実機（NuttX の NSH）に送って実行（Linux・macOS。vm/port/nuttx/README.md）
 ```
 
 一緒にコンパイルするファイルは、スクリプトの行頭に `// with: ../std/std.pico` のように書きます（そのファイルからの相対パス）。
+`print`・`println`・`format` を使うときは `std/std.pico` が要ります（自動では入りません）。
 `pps run` は `pps_run` を `$PPS_RUN`、`pps` と同じディレクトリ、`./build/vm/`、`PATH` の順に探します。
 
 ## 資料
@@ -97,5 +106,10 @@ bench/       Flash・RAM・速さの計測と Lua との比較
 
 ## 状態
 
-DESIGN.md §8 のフェーズ P0〜P11（VM、アセンブラ、コンパイラ、バインド、NuttX ポート、Lua との比較、高速化、
-言語仕様 v1、関数値、デバッグ情報、ツールチェーン、プレイグラウンド）まで済んでいます。
+DESIGN.md §8 のフェーズ P0〜P16（VM、アセンブラ、コンパイラ、バインド、NuttX ポート、Lua との比較、高速化、
+言語仕様 v1、関数値、デバッグ情報、ツールチェーン、プレイグラウンド、文字列、ローカルの配列・構造体と 64KB の制限の解除、
+実機への転送、`format`・書式・if 式・ラベル付きの break、複数のエラー）まで済んでいます。
+
+P12〜P15 は、実機（RP2350）ではまだ確かめていません（P13・P15 は NuttX の sim でも）。
+後で決めるもの（i64、コルーチン、ポインタと `new T`、ネイティブ番号の固定モード、署名検証、`pps upload` の Windows 対応など）は
+DESIGN.md §9 にあります。
