@@ -203,6 +203,9 @@ pre.pane { font: 13px/1.5 var(--mono); white-space: pre-wrap; word-break: break-
 .out-trap { color: var(--err); }
 .out-sys { color: var(--dim); }
 .out-err { color: var(--err); cursor: pointer; text-decoration: underline dotted; }
+.inform { display: flex; border-top: 1px solid var(--line); background: var(--panel); }
+.inform input { flex: 1; font: 13px var(--mono); padding: 6px 14px; border: 0; background: transparent; color: var(--text); }
+.inform input:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
 .help { line-height: 1.7; }
 .help li { margin: 4px 0; }
 

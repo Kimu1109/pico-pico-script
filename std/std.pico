@@ -1,9 +1,11 @@
 // 標準のライブラリ（DESIGN.md §4.8）。スクリプトと一緒にコンパイラに渡す：ppsc main.pico std/std.pico -o prog.ppb
-// ポートが用意するネイティブ関数は write_str と millis の 2 つ。print・println・format はここの関数を名前で呼ぶ。
+// ポートが用意するネイティブ関数は write_str・millis・delay_ms・micros の 4 つ。print・println・format はここの関数を名前で呼ぶ。
 // 使わない関数はモジュールに入らない（f32 の関数も、使わなければ f32 なしの VM で動く）。
 // pps_ で始まる名前はコンパイラが使う内部の関数。
 extern fn write_str(s: str)      // 改行しない。出力先はポートが決める
 extern fn millis() -> u32        // 起動からのミリ秒（約49日でラップする）
+extern fn delay_ms(ms: u32)      // ms ミリ秒待つ（そのあいだ VM は止まる。RTOS ではほかのタスクが動く）
+extern fn micros() -> u32        // 起動からのマイクロ秒（約71分でラップする）
 
 // 10 のべき（PPS_P10[i] = 10^(9-i)）と、"00"〜"99" を並べた表（write_u32 が使う。使わなければモジュールに入らない）
 const PPS_P10: [u32; 10] = [1000000000, 100000000, 10000000, 1000000, 100000, 10000, 1000, 100, 10, 1]

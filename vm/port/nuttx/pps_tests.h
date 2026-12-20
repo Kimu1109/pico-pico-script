@@ -11,6 +11,7 @@ struct pps_test {
     uint32_t       size;
     const char    *entry;     /* 呼ぶエクスポート */
     const char    *expect;    /* 期待する出力（ネイティブの print_* の出力をつなげたもの） */
+    const char    *input;     /* read_byte が返す入力（テストの // stdin:）。NULL なら入力なし */
     const char    *trap;      /* 期待するトラップ名（"BOUNDS" など）。NULL なら正常終了 */
     uint8_t        needs_f32; /* f32 命令を使う（PPS_ENABLE_F32 でなければ飛ばす） */
     uint8_t        no_f32;    /* PPS_ENABLE_F32 のときは飛ばす */

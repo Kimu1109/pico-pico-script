@@ -1,5 +1,6 @@
 /*
- * natives.c — 標準のネイティブ関数 write_str / millis（DESIGN.md §4.8、std/std.pico）、f32 の write_f32・fmt_f32
+ * natives.c — 標準のネイティブ関数 write_str / millis / delay_ms / micros（DESIGN.md §4.8、std/std.pico）、入力の read_byte
+ *              （std/io.pico。標準入力を待たずに読む）、f32 の write_f32・fmt_f32
  *              （std/std_f32.pico）と、テスト用の print_i32 / print_u32 / print_str（VM テストの tests/vm の .ppsa が
  *              使う。1 行ずつ出す）・check / test_add（戻り値のあるネイティブ呼び出しのテスト用）
  *
@@ -10,12 +11,15 @@
  * 1つの表にまとめて並べ替え、natives_sorted = 1 で使う（DESIGN.md §6.1）。
  * f32 のビルド（PPS_RUN_MATH_LIBM）では、C の libm を呼ぶ数学のネイティブ（std/math_libm.pico、vm/port/math/）も結合する。
  */
-#define _POSIX_C_SOURCE 199309L /* clock_gettime */
+#define _POSIX_C_SOURCE 200112L /* clock_gettime・nanosleep・poll */
 
+#include <errno.h>
 #include <inttypes.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "natives.h"
 #include "pps_bind.h"
@@ -120,23 +124,61 @@ static pps_status n_fmt_f32(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 }
 #endif
 
-/* 単調時計のミリ秒（u32 でラップする） */
-static uint32_t now_ms(void)
+/* 単調時計のマイクロ秒（u64） */
+static uint64_t now_us(void)
 {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
         return 0u;
     }
-    return (uint32_t)((uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
 }
 
-static uint32_t start_ms; /* pps_posix_natives の呼び出し時（起動時）の now_ms */
+static uint64_t start_us; /* pps_posix_natives の呼び出し時（起動時）の now_us */
 
 static pps_status n_millis(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
     (void)args;
-    *ret = now_ms() - start_ms;
+    *ret = (uint32_t)((now_us() - start_us) / 1000u); /* u32 でラップする */
+    return PPS_OK;
+}
+
+static pps_status n_micros(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    (void)vm;
+    (void)args;
+    *ret = (uint32_t)(now_us() - start_us);
+    return PPS_OK;
+}
+
+static pps_status n_delay_ms(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    struct timespec req, rem;
+    (void)vm;
+    (void)ret;
+    req.tv_sec = (time_t)(args[0] / 1000u);
+    req.tv_nsec = (long)(args[0] % 1000u) * 1000000L;
+    while (nanosleep(&req, &rem) != 0 && errno == EINTR) {
+        req = rem;
+    }
+    return PPS_OK;
+}
+
+/* 標準入力から 1 バイト。届いていなければ（終わりに達していても）待たずに -1 */
+static pps_status n_read_byte(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    struct pollfd p;
+    unsigned char c;
+    (void)vm;
+    (void)args;
+    *ret = (uint32_t)-1;
+    p.fd = 0;
+    p.events = POLLIN;
+    p.revents = 0;
+    if (poll(&p, 1, 0) == 1 && (p.revents & (POLLIN | POLLHUP)) != 0 && read(0, &c, 1) == 1) {
+        *ret = c;
+    }
     return PPS_OK;
 }
 
@@ -175,6 +217,9 @@ static const struct {
     { "print_u32", 1, 0, 2, { PPS_T_VOID, PPS_T_U32 },           n_print_u32 },
     { "print_str", 2, 0, 2, { PPS_T_VOID, PPS_T_SLICE + PPS_T_U8 }, n_print_str },
     { "millis",    0, 1, 1, { PPS_T_U32 },                       n_millis    },
+    { "micros",    0, 1, 1, { PPS_T_U32 },                       n_micros    },
+    { "delay_ms",  1, 0, 2, { PPS_T_VOID, PPS_T_U32 },           n_delay_ms  },
+    { "read_byte", 0, 1, 1, { PPS_T_I32 },                       n_read_byte },
     { "check",     1, 0, 2, { PPS_T_VOID, PPS_T_BOOL },          n_check     },
     { "test_add",  2, 1, 3, { PPS_T_I32, PPS_T_I32, PPS_T_I32 }, n_test_add  },
 };
@@ -219,7 +264,7 @@ const pps_native_def *pps_posix_natives(uint16_t *n)
 {
     size_t i, j;
     n_merged = 0;
-    start_ms = now_ms();
+    start_us = now_us();
     for (i = 0; i < N_BASE; i++) {
         pps_native_def d;
         d.name = base[i].name;

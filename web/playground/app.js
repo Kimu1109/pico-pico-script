@@ -1,6 +1,6 @@
 // app.js — プレイグラウンドのページ（DESIGN.md §5.2）
 // - 入力のたびに wasm のコンパイラでコンパイルし、エラーの行に印を付ける（std.pico・board.pico といつも一緒に。
-//   `// with: std/math.pico` などと書いた標準のライブラリ（math・math_f32・math_libm・str・bits・crc・time の .pico）も渡す）
+//   `// with: std/math.pico` などと書いた標準のライブラリ（math・math_f32・math_libm・str・bits・crc・time・io の .pico）も渡す）
 // - 実行は Web Worker（worker.js）。停止は Worker ごと terminate
 // - ソースは localStorage に保存し、「共有」で URL（#code=…）にする
 import { loadCompiler } from './pps.js';
@@ -20,6 +20,8 @@ const ui = {
     dis: $('tab-dis'),
     board: $('tab-board'),
     runstate: $('runstate'),
+    inform: $('inform'),
+    input: $('input'),
     leds: $('leds'),
 };
 
@@ -27,7 +29,7 @@ let compiler = null;
 let boardSrc = '';
 let stdSrc = '';
 // `// with:` で選べる標準のライブラリ（名前 → ソース）。math_libm.pico のネイティブは JavaScript の Math（pps.js）
-const MATH_LIBS = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico'];
+const MATH_LIBS = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico'];
 const mathSrc = {};
 
 // ソースの `// with: …/NAME` のうち、ページにある標準のライブラリ
@@ -37,6 +39,7 @@ function withLibs(src) {
 }
 let last = null; // 最後のコンパイルの結果
 let worker = null;
+let pendingInput = ''; // 実行前に入力欄で送った行（次の run と一緒に渡す）
 let timer = 0;
 
 // ---- LED ----
@@ -173,8 +176,19 @@ function run() {
     ui.stop.disabled = false;
     setRunState('実行中', 'running');
     pressed.forEach((down, n) => worker.postMessage({ type: 'button', n, down }));
-    worker.postMessage({ type: 'run', ppb: r.ppb, ppd: r.ppd });
+    worker.postMessage({ type: 'run', ppb: r.ppb, ppd: r.ppd, input: pendingInput });
+    pendingInput = '';
 }
+
+// ---- 入力欄（std/io.pico の read_byte が読む）。実行していなければ、次の実行に渡す ----
+ui.inform.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const line = ui.input.value;
+    ui.input.value = '';
+    print(`> ${line}`, 'out-sys');
+    if (worker) worker.postMessage({ type: 'input', text: line + '\n' });
+    else pendingInput += line + '\n';
+});
 
 // ---- ボタン（マウス・タッチ・キーボードの 0 と 1） ----
 const pressed = [false, false];

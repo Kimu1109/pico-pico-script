@@ -34,7 +34,7 @@ pps build hello.pico std/std.pico          # hello.ppb を作る（ppsc hello.pi
 
 - `export fn` はホストから名前で呼べる関数です（`pps_run` は既定で `main` を呼びます）。
 - `println` は組み込みの出力です（値を並べて書き、最後に改行。§10）。`std/std.pico` の関数を使うので、一緒に渡します。
-  どのポートにもある標準のネイティブ関数（ホストの C などで書いた関数）は `write_str`・`millis` の 2 つです。
+  どのポートにもある標準のネイティブ関数（ホストの C などで書いた関数）は `write_str`・`millis`・`delay_ms`・`micros` の 4 つです（入力は §8 の `std/io.pico`）。
 - 入力ファイルはいくつでも並べられ、1 つのモジュールになります（`import` 文はありません）。
 
 ## 2. 字句
@@ -346,9 +346,10 @@ NaN・無限大・`-0.0` の扱いも C と同じです。正しい値との差�
 速さ（PC）は、`std/math_f32.pico` で 1 回 0.02〜0.45 µs（`sin` 0.16、`pow` 0.45 µs）、`std/math_libm.pico` で 0.01〜0.02 µs です
 （表は [bench/README.md](../bench/README.md)）。
 
-### 文字列・ビット・CRC・時間のライブラリ（`std/str.pico`・`std/bits.pico`・`std/crc.pico`・`std/time.pico`）
+### 文字列・ビット・CRC・時間・入力のライブラリ（`std/str.pico`・`std/bits.pico`・`std/crc.pico`・`std/time.pico`・`std/io.pico`）
 
-どれも pico-pico-script で書いてあり、ポートの用意は要りません。使うファイルだけをコンパイラに渡します（`// with:` の行でも）。
+どれも pico-pico-script で書いてあり、ポートの用意は要りません（`std/io.pico` だけは、ポートの `read_byte` を 1 つ使います）。
+使うファイルだけをコンパイラに渡します（`// with:` の行でも）。
 使わない関数・表はモジュールに入りません。結果の `str` は引数の一部を指すスライスで、コピーしません。
 
 ```pico
@@ -385,12 +386,32 @@ export fn main() {
 | bits.pico | `bit`・`set_bit`・`clear_bit`・`toggle_bit`・`get_bits(x, lo, w)`・`set_bits`、`popcount`・`clz`・`ctz`・`rotl`・`rotr`・`bswap16`・`bswap32`・`bit_reverse` |
 | bits.pico（バイト列） | `get_u16_le(buf, off)`・`get_u16_be`・`get_i16_*`・`get_u32_*`・`get_i32_*`・`get_f32_*`、`put_u16_le(buf, off, v)`・`put_u16_be`・`put_u32_*`・`put_f32_*` |
 | crc.pico | `crc8(d, poly, init)`・`crc8_maxim`、`crc16(d, poly, init)`・`crc16_ccitt`・`crc16_modbus`、`crc32`・`crc32_fast`（1 KB の表で約 7 倍速い）、`*_update`（分けて計算）、`fnv1a`・`sum8`・`xor8` |
-| time.pico | `elapsed_ms(since)`・`timed_out(since, ms)`・`time_after(a, b)`（`millis()` が 0 に戻っても正しい）、周期の `Ticker`・`ticker_start`・`tick`・`ticker_remaining` |
+| time.pico | `elapsed_ms(since)`・`timed_out(since, ms)`・`time_after(a, b)`（`millis()` が 0 に戻っても正しい）、`elapsed_us`・`delay_us(us)`（`micros()` を回す短い待ち）、周期の `Ticker`・`ticker_start`・`tick`・`ticker_remaining`・`ticker_wait`（次の周期まで `delay_ms` で待つ） |
+| io.pico | `read_byte()`（ネイティブ。入力があれば 0〜255、なければ待たずに -1）、`wait_byte(timeout_ms)`、`read_line(buf, timeout_ms)`・`read_until(buf, delim, timeout_ms)`（読んだ長さ、時間切れは -1）、`discard_input()`、`IO_FOREVER` |
 
 - `parse_*` は前後の空白を無視し、数字でない文字があるか、空か、型に収まらなければ 0 を返して `parse_ok()` が `false` になります。
   `parse_f32` の誤差は 1 ulp ほどです（正しく丸めるとは限りません）。
 - `crc32` は zlib・Ethernet と同じ、`crc16_modbus` は Modbus RTU、`crc8(d, 0x31, 0xFF)` は Sensirion のセンサー、`crc8_maxim` は 1-Wire です。
-- 待つ関数（スリープ）はまだありません（ポートの `delay_ms` などを使います）。
+- 待つのは標準の `delay_ms(ms)` です（待つあいだ VM は止まり、RTOS ではほかのタスクが動きます）。`micros()` はマイクロ秒の時計で、
+  約 71 分で 0 に戻ります。
+- `read_line` は `"\n"`・`"\r"`・`"\r\n"` のどれでも行を終え、改行は `buf` に入れません。`buf` がいっぱいになったら、そこまでの長さを
+  返します（続きは次の呼び出しで）。時間は呼び出しからの合計で、`IO_FOREVER` ならいつまでも待ちます。入力元はポートが決めます
+  （`pps_run` と NuttX は標準入力、プレイグラウンドは画面の入力欄）。
+
+```pico
+// with: std/io.pico
+var line: [u8; 32]
+
+export fn main() {
+    println("コマンドを入力してください")
+    var n = read_line(&mut line, 10000)        // 10 秒待つ
+    if n < 0 {
+        println("時間切れ")
+    } else if line[0..n] == "on" {
+        println("ON")
+    }
+}
+```
 
 ## 9. 参照とスライス
 

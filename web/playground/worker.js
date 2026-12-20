@@ -1,13 +1,26 @@
 // worker.js — プレイグラウンドでスクリプトを動かす Web Worker（DESIGN.md §5.2）。
 // 無限ループでもページが固まらないよう、VM はここで動かす。止めるときはページが Worker ごと terminate する。
 //
-// ページ → Worker：{type:'run', ppb, ppd} / {type:'button', n, down}
+// ページ → Worker：{type:'run', ppb, ppd, input} / {type:'button', n, down} / {type:'input', text}
+//   input・text は入力欄の行（改行付き）。read_byte が 1 バイトずつ返す。VM が main や delay_ms で動いているあいだは
+//   メッセージを受け取れないので、届くのは tick の合間（実行前に書いた行は run と一緒に渡る）
 // Worker → ページ：{type:'out', lines} / {type:'led', n, on} / {type:'state', state: 'main'|'tick'|'done'}
 //                 / {type:'trap', lines} / {type:'error', text}
 import { loadVM, parsePpd, describeTrap } from './pps.js';
 
 const TICK_MS = 10;
 const buttons = [false, false];
+const enc = new TextEncoder();
+let input = new Uint8Array(0); // まだ読まれていない入力
+let inPos = 0;
+function addInput(text) {
+    const b = enc.encode(text);
+    const rest = input.subarray(inPos);
+    input = new Uint8Array(rest.length + b.length);
+    input.set(rest);
+    input.set(b, rest.length);
+    inPos = 0;
+}
 let pending = [];
 let partial = ''; // 改行がまだ来ていない行
 let t0 = performance.now();
@@ -33,6 +46,8 @@ const board = {
         if (pending.length >= 200) flush();
     },
     millis: () => Math.floor(performance.now() - t0),
+    micros: () => Math.floor((performance.now() - t0) * 1000),
+    readByte: () => (inPos < input.length ? input[inPos++] : -1),
     led: (n, on) => {
         if (n < 8) postMessage({ type: 'led', n, on });
     },
@@ -84,8 +99,11 @@ async function run(ppb, ppdText) {
 onmessage = (e) => {
     const m = e.data;
     if (m.type === 'run') {
+        if (m.input) addInput(m.input);
         run(m.ppb, m.ppd).catch((err) => postMessage({ type: 'error', text: String(err) }));
     } else if (m.type === 'button') {
         buttons[m.n] = m.down;
+    } else if (m.type === 'input') {
+        addInput(m.text);
     }
 };

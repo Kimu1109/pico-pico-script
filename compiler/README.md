@@ -83,7 +83,9 @@ e2e の指示：`// expect: TEXT`（標準出力の1行）、`// trap: NAME`（�
 `// args: ...`（pps_run に渡すオプション。`--set NAME=V` は __init の後・呼ぶ前に export var の先頭 4 バイトに書き、
 `--get NAME` は呼んだ後に export var のバイトを `NAME: 01 02 ...` と表示する）、
 `// where: TEXT`（トラップしたときに pps_run が表示する位置とバックトレースの行。`at 関数 (ファイル:行:列)`・
-`called from …` を順に）。e2e は `.ppd` も書くので、pps_run はソースの位置で表示します。
+`called from …` を順に）、`// stdin: TEXT`（標準入力の1行。順に並べ、各行の後に改行を付ける。`\r` は CR。
+ファイルにして渡すので、`read_byte` がすぐ読める。NuttX のセルフテストにも埋め込まれ、`read_byte` がそこから読む）。
+e2e は `.ppd` も書くので、pps_run はソースの位置で表示します。
 ゴールデンに `// debug: ppd` と書くと、デバッグ情報も `NAME.ppd` と比べます（`tests/compiler/debug.pico`）。
 `bind` は C・C++・Rust でバインドしたテスト用のネイティブ（`tests/bind/`）が pps_run に入っていること
 （CMake の `PPS_BIND_TESTS`、既定 ON）。

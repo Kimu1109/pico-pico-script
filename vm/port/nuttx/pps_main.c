@@ -16,7 +16,9 @@
  */
 #include <nuttx/config.h>
 
+#include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -61,6 +63,7 @@ static char     g_out[1024];
 static size_t   g_out_len;
 static int      g_capture;
 static int      g_out_overflow;
+static const char *g_in;     /* セルフテスト中の入力（テストの // stdin:）。read_byte はここから読む */
 
 static void out(const char *s, size_t n)
 {
@@ -84,14 +87,55 @@ void host_write_str(const char *s, uint32_t len)
     out(s, len);
 }
 
-uint32_t host_millis(void)
+static uint64_t now_us(void)
 {
-    /* CLOCK_MONOTONIC は起動からの時間。ミリ秒にして u32 でラップする */
+    /* CLOCK_MONOTONIC は起動からの時間 */
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
         return 0u;
     }
-    return (uint32_t)((uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+uint32_t host_millis(void)
+{
+    return (uint32_t)(now_us() / 1000u); /* u32 でラップする */
+}
+
+uint32_t host_micros(void)
+{
+    return (uint32_t)now_us();
+}
+
+void host_delay_ms(uint32_t ms)
+{
+    /* usleep は 1 秒未満に限る実装があるので nanosleep。待つあいだ NuttX のほかのタスクが動く */
+    struct timespec req, rem;
+    req.tv_sec = (time_t)(ms / 1000u);
+    req.tv_nsec = (long)(ms % 1000u) * 1000000L;
+    while (nanosleep(&req, &rem) != 0 && errno == EINTR) {
+        req = rem;
+    }
+}
+
+int32_t host_read_byte(void)
+{
+    struct pollfd p;
+    unsigned char c;
+    if (g_capture) {
+        /* セルフテスト：テストの入力を 1 バイトずつ返す（終わったら -1） */
+        if (g_in == NULL || *g_in == '\0') {
+            return -1;
+        }
+        return (int32_t)(unsigned char)*g_in++;
+    }
+    p.fd = 0;
+    p.events = POLLIN;
+    p.revents = 0;
+    if (poll(&p, 1, 0) == 1 && (p.revents & POLLIN) != 0 && read(0, &c, 1) == 1) {
+        return (int32_t)c;
+    }
+    return -1;
 }
 
 int32_t host_test_add(int32_t a, int32_t b)
@@ -246,6 +290,7 @@ static int selftest(const char *only)
         g_out_len = 0;
         g_out[0] = '\0';
         g_out_overflow = 0;
+        g_in = t->input;
         g_capture = 1;
         r = run(t->module, t->size, t->entry);
         g_capture = 0;

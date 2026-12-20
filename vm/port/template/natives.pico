@@ -1,4 +1,5 @@
-// テンプレートのポートのネイティブ関数（docs/porting.md §4）。std/std.pico の標準の 2 つ（write_str・millis）を、port.h の関数に結ぶ。
+// テンプレートのポートのネイティブ関数（docs/porting.md §4）。std/std.pico の標準の 4 つ（write_str・millis・delay_ms・micros）と
+// std/io.pico の read_byte を、port.h の関数に結ぶ（read_byte が要らなければ消してよい）。
 // ビルドで ppsbind がグルーコード（サンクと name_hash 順の表）を生成する：
 //   ppsbind vm/port/template/natives.pico -o natives_bind.c --header natives_bind.h --table port_natives
 // 自分のボードの関数（GPIO など）も、ここに extern fn を足し、port.h と port.c に実装を書く。
@@ -6,3 +7,6 @@
 // ppsbind-include: "port.h"
 extern fn write_str(s: str)          // ppsbind: port_write_str
 extern fn millis() -> u32            // ppsbind: port_millis
+extern fn delay_ms(ms: u32)          // ppsbind: port_delay_ms
+extern fn micros() -> u32            // ppsbind: port_micros
+extern fn read_byte() -> i32         // ppsbind: port_read_byte

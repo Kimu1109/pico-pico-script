@@ -60,14 +60,19 @@
       <ul>
         <li><code>export fn main()</code> があれば、はじめに 1 回呼びます。</li>
         <li><code>export fn tick()</code> があれば、その後 10 ms ごとに呼び続けます（「停止」まで）。</li>
-        <li>出力は <code>println("x=", x)</code> や <code>println(f"x={x}")</code> です。使えるネイティブ関数は <b>board.pico</b> のタブにあります（<code>led_set</code>・<code>button_read</code>・<code>delay_ms</code>、標準の <code>write_str</code>・<code>millis</code> など）。宣言を書かずにそのまま呼べます。</li>
+        <li>出力は <code>println("x=", x)</code> や <code>println(f"x={x}")</code> です。使えるネイティブ関数は <b>board.pico</b> のタブにあります（<code>led_set</code>・<code>button_read</code>、標準の <code>write_str</code>・<code>millis</code>・<code>delay_ms</code>・<code>micros</code> など）。宣言を書かずにそのまま呼べます。</li>
         <li>範囲外の添字や 0 での割り算は<b>トラップ</b>になり、止まった場所と呼び出し元をソースの行で表示します。</li>
         <li>入力するたびにコンパイルして、エラーの行に印を付けます。エラーをクリックするとその場所に移ります。</li>
         <li>ソースはこのブラウザに保存されます。「共有」で、ソースを入れた URL をコピーできます。</li>
         <li>ショートカット：Ctrl+Enter（⌘+Enter）で実行、Esc で停止。</li>
       </ul>
+      <p>入力欄の行は <code>std/io.pico</code> の <code>read_line</code>・<code>read_byte</code> で読めます（<code>// with: std/io.pico</code>）。
+        実行中に送った行は <code>tick</code> の合間に届きます（<code>main</code> や <code>delay_ms</code> の途中では届かないので、先に書いてから実行してください）。</p>
       <p>言語の書き方は<a href="https://github.com/Kimu1109/pico-pico-script/blob/main/docs/language.md" target="_blank" rel="noopener">言語ガイド</a>を見てください。</p>
     </div>
+    <form id="inform" class="inform">
+      <input id="input" autocomplete="off" spellcheck="false" placeholder="入力（Enter で送る。read_line で読む）" aria-label="スクリプトへの入力">
+    </form>
   </section>
 </main>
 <script type="module" src="app.js"></script>

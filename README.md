@@ -6,9 +6,9 @@
 **ブラウザで試す**：[プレイグラウンド](https://kimu1109.github.io/pico-pico-script/)（インストール不要。仮想の LED とボタンつき）
 
 ```pico
-// blink.pico（led_set と delay_ms はホストが用意するネイティブ関数）
+// blink.pico（led_set はボードのネイティブ関数。delay_ms は標準 std/std.pico の関数で、どのポートにもある）
+// with: std/std.pico
 extern fn led_set(on: bool)
-extern fn delay_ms(ms: u32)
 
 var count: u32 = 0
 
@@ -55,8 +55,9 @@ PC の道具は1つのコマンド `pps` にまとまっています（DESIGN.md
 `cargo run -q -p ppsc --bin pps -- ...` で使います。
 
 `pps run` は C の VM で作った PC 用のホスト `pps_run`（上の CMake のビルドで `build/vm/pps_run` にできる）を呼びます。
-`pps_run` が用意するネイティブ関数は `write_str`・`millis`・`write_f32`・`fmt_f32` とテスト用のものだけで、LED などの
-ボードの関数は PC では使えません（プレイグラウンドには仮想の LED・ボタン・`delay_ms` があります）。
+`pps_run` が用意するネイティブ関数は標準の `write_str`・`millis`・`delay_ms`・`micros`、`write_f32`・`fmt_f32`、
+入力の `read_byte`（標準入力から）とテスト用のものだけで、LED などのボードの関数は PC では使えません
+（プレイグラウンドには仮想の LED・ボタンと入力欄があります）。
 
 ```sh
 pps run hello.pico            # -g でコンパイルして、pps_run で export fn main を 1 回呼ぶ
@@ -95,8 +96,8 @@ vm/          VM（C99）。include/ が公開ヘッダ、src/ が本体、port/ 
 compiler/    コンパイラ ppsc とバインド生成 ppsbind（Rust）
 tools/       アセンブラ ppsasm、逆アセンブラ ppsdis、テスト用ツール（Rust）
 bind/        ネイティブ関数のバインド（C++ ヘッダ、Rust の pps-native）とサイズ計測
-std/         標準のライブラリ std.pico（write_str・millis と print の書き出し）、std_f32.pico、数学の math.pico・math_f32.pico・math_libm.pico、
-             文字列の str.pico、ビットの bits.pico、CRC の crc.pico、時間の time.pico
+std/         標準のライブラリ std.pico（write_str・millis・delay_ms・micros と print の書き出し）、std_f32.pico、数学の math.pico・math_f32.pico・math_libm.pico、
+             文字列の str.pico、ビットの bits.pico、CRC の crc.pico、時間の time.pico、入力の io.pico
 spec/        バイトコード・デバッグ情報・文法の仕様
 docs/        設計書と開発者向けの資料
 tests/       VM・コンパイラ・e2e・バインド・ファジング・数学（C の libm との比較）のテスト

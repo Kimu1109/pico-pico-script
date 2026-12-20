@@ -510,7 +510,8 @@ fn write_i32(v: i32) { ... }         // pico-pico-script で書く（10 進に�
 fn write_u32(v: u32) { ... }
 ```
 
-- **ポートが用意するのは `write_str` と `millis` の2つ**です。f32 のポートは、任意で `extern fn write_f32(v: f32)` を用意します（宣言は `std/std_f32.pico`）。
+- **ポートが用意するのは `write_str` と `millis` の2つ**です（P19 で `delay_ms(ms: u32)`・`micros() -> u32` を足して 4 つにした。§9 の 18）。
+  入力のあるポートは任意で `read_byte() -> i32`（宣言は `std/io.pico`。待たずに 1 バイト、なければ -1）を用意します。f32 のポートは、任意で `extern fn write_f32(v: f32)` を用意します（宣言は `std/std_f32.pico`）。
 - `print_i32`・`print_u32`・`print_str` はなくします。スクリプトは `println` を使います。
 - コンパイラは**使われない関数をモジュールに入れません**（エクスポート・`__init`・関数の値として使われるものから呼ばれる関数だけを残す）。`std.pico` の関数を使わないスクリプトは大きくなりません。
 
@@ -795,7 +796,7 @@ GitHub Pages（https://kimu1109.github.io/pico-pico-script/）に置きます。
 - **VM**：`vm/src` をそのまま clang（`--target=wasm32`、libc なし）でビルドし、ブラウザ用のポート `web/vm/host.c` を載せる。
   `memcpy` などはポート側に置く。ネイティブ関数は `web/vm/board.pico` から `ppsbind` で作り、中身は JavaScript から import する。
   バッファは posix ポートと同じ考え方で静的に取る。
-- **ボード**（ブラウザの中のネイティブ関数、`web/vm/board.pico`）：標準の2つ（`write_str`・`millis`、`std/std.pico`）と `write_f32`、
+- **ボード**（ブラウザの中のネイティブ関数、`web/vm/board.pico`）：標準の4つ（`write_str`・`millis`・`delay_ms`・`micros`、`std/std.pico`）と入力欄の `read_byte`（`std/io.pico`）、`write_f32`、
   仮想の LED `led_set(n: u8, on: bool)`（8 個）、ボタン `button_read(n: u8) -> bool`（2 個）、`delay_ms(ms: u32)`。
   スクリプトはいつも `std.pico`・`board.pico` と一緒にコンパイルする（P12 から）。
 - **実行**：Web Worker の中で動かす。`export fn main` があれば1回呼び、`export fn tick` があれば 10 ms ごとに呼び続ける
@@ -993,6 +994,8 @@ uint32_t pps_trap_caller_pc(const pps_vm *vm, uint16_t level); /* level 段上�
 | P16 | 複数のエラー（§5） | 複数のエラーのテスト（コマンド・言語サーバー・プレイグラウンド）がある。エラーを重ねて出さないことのテストがある |
 | P17 | `pps upload` の Windows 対応（§5.1、§10.7） | Windows のポートの設定とポートの選び方に単体テストがあり、CI の `windows-latest` で `pps` のビルドと単体テストが通る。Windows で確かめる手順を `vm/port/nuttx/README.md` に書く（実機での確認は完了条件に含めない） |
 | P18 | 数学のライブラリと f32 のビット列（§4.7・§4.8、§10.8） | `math_libm.pico` を posix・NuttX・プレイグラウンドで用意し、`math_cmp` が pico 版とネイティブ版の両方で通る。`f32_bits`・`f32_from_bits` に型検査とゴールデンのテストがあり、`math_f32.pico` を書き直しても `math_cmp` の上限を満たす。NuttX の Flash の増分を `bench/README.md` に記録する（実機での計測は完了条件に含めず、手順を `vm/port/nuttx/README.md` に書く） |
+| P19 | 待つ・細かい時間・入力（§4.8、§10.9 の案 1・2） | `delay_ms`・`micros` が `std/std.pico` の標準で、`read_byte` が `std/io.pico` にあり、posix・NuttX（sim）・プレイグラウンド・雛形で用意する。`read_line`・`read_until` を pico で書く。e2e（`// stdin:` で posix の標準入力と NuttX のセルフテストに流し込む）がある。プレイグラウンドに入力欄がある |
+| P20 | ボードの入出力の共通の宣言（§10.9 の案 3） | `std/gpio.pico`・`i2c`・`spi`・`uart`・`adc`・`pwm` とポートの実装（NuttX は Kconfig で周辺機器ごと）、posix の偽の機器での e2e、NuttX の RP2350 向けのビルド、プレイグラウンドの GPIO の例があり、実機で確かめる手順を `vm/port/nuttx/README.md` に書く |
 
 P6 は2段階で進め、段階ごとに実機で測ります（測り方と結果は `bench/README.md`）。P5 で、遅い理由が命令の数（レジスタ型の Lua の約2倍）と、`-Os` で振り分けが1か所にまとめられることだと分かったためです。
 
@@ -1078,7 +1081,7 @@ P18 は完了条件を満たしました（2026-12-20）。VM（`vm/src`）は�
 JavaScript の `Math` を import します。`ctest` の `math.libm`・`math.libm_native`・`e2e.math_libm`・`nuttx.host_selftest_libm` と、
 NuttX の sim（`PPS_MATH_LIBM=1 build.sh sim`）で確かめました。RP2350 向けのビルドで Flash（text）は +14864 B、RAM は +96 B（スロットを 40 に）です。実機での速さは `bench/math_speed_*.pico` で測る手順だけを書いています。
 
-テスト用のネイティブ関数として、posix ポートは標準の2つ（`write_str(s: str)`、`millis() -> u32`。§4.8）と f32 の `write_f32(v: f32)`（`%g`）、VM テスト（`tests/vm/*.ppsa`）用の `print_i32(v: i32)`・`print_u32(v: u32)`・`print_str(s: str)`（1 行ずつ出す。P12 で標準から外し、posix のテスト用にだけ残した）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
+テスト用のネイティブ関数として、posix ポートは標準の4つ（`write_str(s: str)`、`millis() -> u32`、`delay_ms(ms: u32)`、`micros() -> u32`。§4.8）と入力の `read_byte() -> i32`（標準入力。e2e の `// stdin:` 行を流し込む）と f32 の `write_f32(v: f32)`（`%g`）、VM テスト（`tests/vm/*.ppsa`）用の `print_i32(v: i32)`・`print_u32(v: u32)`・`print_str(s: str)`（1 行ずつ出す。P12 で標準から外し、posix のテスト用にだけ残した）と、`check(c: bool)`（偽ならトラップ。VM テスト用。P7 で `assert` から名前を変え、e2e テストは組み込みの `assert` を使う）、`test_add(a: i32, b: i32) -> i32`（戻り値のあるネイティブ呼び出しのテスト用）を提供します。e2e テストは、`.pico` ファイル先頭の `// expect:` 行と標準出力を比べます。
 
 ## 9. 未決事項
 
@@ -1127,6 +1130,14 @@ NuttX の sim（`PPS_MATH_LIBM=1 build.sh sim`）で確かめました。RP2350 
     「数学関数は宣言ファイルを作らない」を置き換える）。組み込み `f32_bits`・`f32_from_bits` を足す（命令は出さない）。
     RP2350 の実機での速さの計測は完了条件に含めず、手順を `vm/port/nuttx/README.md` に書く。
 
+18. **入力・待つ・細かい時間と、ボードの入出力**（2026-12-20）：§10.9（H）の「確認すること」をすべておすすめの案で決めた（§4.8、P19・P20）。
+    `delay_ms`・`micros` を `std/std.pico` の標準にする（ポートの標準は 4 つ。11 を変える）。入力は任意の `std/io.pico` の待たない
+    `read_byte` 1 つで、`read_line`・`read_until` などは pico で書く。プレイグラウンドに入力欄を足す。ボードの入出力は周辺機器ごとの
+    任意の共通の宣言ファイル（`std/gpio.pico`・`i2c`・`spi`・`uart`・`adc`・`pwm`）にし、ポートは用意するファイルの関数をすべて用意する
+    （7 の「GPIO などはポートごとの宣言ファイル」を変える）。失敗は負の戻り値（-1 一般、-2 応答なし、-3 時間切れ、-4 番号が範囲の外）。
+    対象は NuttX（RP2350）・posix（偽の機器）・プレイグラウンド（GPIO だけ）。案 1・2 を先に、案 3 を後に進める。実機での確認は
+    完了条件に含めず、手順を `vm/port/nuttx/README.md` に書く。
+
 後で決めるもの（v1 では見送る）：
 
 §10 に案をまとめたもの（A〜E）は、A・B は 12、E は 13、C は 14、D は 15 で決めた。
@@ -1139,7 +1150,7 @@ NuttX の sim（`PPS_MATH_LIBM=1 build.sh sim`）で確かめました。RP2350 
 
 済んだもの：比較＋分岐の融合命令は P5 で出現頻度を測り、P6 の段階2で入れた（§8）。
 
-## 10. 次の候補（P13〜P18 は了承済み。H は確認待ち）
+## 10. 次の候補（A〜H は了承済み）
 
 2026-12-18 に、§9 の「後で決めるもの」から次の 5 つ（A〜E）を選び、案をまとめました。**A・B は同じ日にユーザーの了承を得て、§9 の 12・§4.9・§8 の P13 に組み込みました。E は 2026-12-19 に了承を得て、§9 の 13・§5・§8 の P16 に、C も同じ日に了承を得て、§9 の 14・§5.1・§8 の P14 に、D も同じ日に了承を得て、§9 の 15・§4.10・§8 の P15 に組み込みました。**
 この節は、決めたときの案と「確認すること」の記録として残しています（決まった内容は §4・§5・§9 が正です）。新しい案を足すときも、実装を始める前に「確認すること」をユーザーに聞き、決まったら §9 の「決定済み」に移して、§4・§8 と spec/bytecode.md に組み込みます。
@@ -1157,7 +1168,7 @@ NuttX の sim（`PPS_MATH_LIBM=1 build.sh sim`）で確かめました。RP2350 
 | E | コンパイラが複数のエラーを出す | コンパイラ・言語サーバー・プレイグラウンド | — |
 | F | `pps upload` の Windows 対応（§10.7） | `pps`・CI | — |
 | G | 数学関数のネイティブ（libm）と f32 のビット列の読み替え（§10.8） | `std/`・ポート・コンパイラ・プレイグラウンド | — |
-| H | 入力・待つ・細かい時間と、ボードの入出力（§10.9、確認待ち） | `std/`・ポート・プレイグラウンド | — |
+| H | 入力・待つ・細かい時間と、ボードの入出力（§10.9） | `std/`・ポート・プレイグラウンド | — |
 
 ### 10.1 A：ローカル変数の配列・構造体（了承済み。§4.9）
 
@@ -1456,11 +1467,12 @@ Windows で確かめる手順を `vm/port/nuttx/README.md` に書く（実機で
 f32 のビット列の組み込みに型検査とゴールデンのテストがあり、`math_f32.pico` を書き直しても `math_cmp` の上限を満たす。
 NuttX の Flash の増分を `bench/README.md` に記録する（実機で測ったら、その速さも）。
 
-### 10.9 H：入力・待つ・細かい時間と、ボードの入出力（確認待ち）
+### 10.9 H：入力・待つ・細かい時間と、ボードの入出力（了承済み。§4.8・§9 の 18、P19・P20）
 
 2026-12-20 に、ユーザーの依頼で標準のライブラリの足りないものを洗い出しました。そのうち pico-pico-script だけで書けるものは `std/str.pico`・`std/bits.pico`・
 `std/crc.pico`・`std/time.pico` として足しました（仕様は変えていない）。ここにまとめるのは、ポートが用意するネイティブを決める必要があるもので、
-§4.8（ポートの標準は `write_str`・`millis`）と §9 の 7（GPIO などはポートごとの宣言ファイル）を変えます。実装はまだです。
+§4.8（ポートの標準は `write_str`・`millis`）と §9 の 7（GPIO などはポートごとの宣言ファイル）を変えます。同じ日に「確認すること」を
+すべておすすめの案で了承を得ました（案 1・2 を P19、案 3 を P20 として実装。下の「今の状態」は案をまとめたときのもの）。
 
 **今の状態**
 

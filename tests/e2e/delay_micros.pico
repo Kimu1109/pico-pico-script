@@ -1,0 +1,30 @@
+// with: ../../std/std.pico
+// with: ../../std/time.pico
+// 標準の delay_ms・micros（std/std.pico）と std/time.pico の delay_us・ticker_wait：待った時間が
+// 少なくとも指定どおりで、長すぎないこと（ゆるい上限は遅い CI でも通るように）
+// expect: delay_ms ok
+// expect: micros ok
+// expect: delay_us ok
+// expect: ticker_wait ok
+var tk: Ticker
+
+export fn main() {
+    var m0 = millis()
+    var u0 = micros()
+    delay_ms(20)
+    var dm = millis() - m0
+    var du = micros() - u0
+    println(if dm >= 20 && dm < 2000 { "delay_ms ok" } else { "delay_ms NG" })
+    // micros は millis の 1000 倍で進む（丸めの分の 1 ms は許す）
+    println(if du >= 20000 && du + 1000 >= dm * 1000 && du <= (dm + 1) * 1000 { "micros ok" } else { "micros NG" })
+    u0 = micros()
+    delay_us(300)
+    var d = elapsed_us(u0)
+    println(if d >= 300 && d < 2000000 { "delay_us ok" } else { "delay_us NG" })
+    ticker_start(&mut tk, 5)
+    m0 = millis()
+    ticker_wait(&mut tk)
+    ticker_wait(&mut tk)
+    dm = millis() - m0
+    println(if dm >= 9 && dm < 2000 { "ticker_wait ok" } else { "ticker_wait NG" })
+}

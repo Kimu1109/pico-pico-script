@@ -18,7 +18,8 @@
 //! `// with: FILE`（一緒にコンパイルする入力ファイル。同じディレクトリからの相対パス）、
 //! `// load: NAME`（pps_run がロードでそのエラーになること。ホストのネイティブとの sig の不一致など）、
 //! `// args: ...`（pps_run に渡すオプション。`--set NAME=V`・`--get NAME` で export var をホストから読み書きする）、
-//! `// where: TEXT`（トラップしたときに pps_run が表示する位置とバックトレースの1行。`at …`・`called from …` を順に）。
+//! `// where: TEXT`（トラップしたときに pps_run が表示する位置とバックトレースの1行。`at …`・`called from …` を順に）、
+//! `// stdin: TEXT`（pps_run の標準入力の1行。順に並べ、各行の後に改行を付ける。`\r` は CR。std/io.pico の read_byte が読む）。
 //! e2e はデバッグ情報（spec/debug.md）も `.ppb` の隣に書くので、pps_run はソースの位置で表示する。
 //! 終了コード：0 成功、1 失敗、2 使い方の誤り、77 スキップ（CTest の SKIP_RETURN_CODE）。
 
@@ -76,7 +77,15 @@ fn e2e(pps_run: &Path, work: &Path, pico: &Path) -> Result<E2e, String> {
 
     let entry = directives(&src, "entry").pop().unwrap_or_else(|| "main".into());
     let args: Vec<String> = directives(&src, "args").iter().flat_map(|a| a.split_whitespace().map(String::from).collect::<Vec<_>>()).collect();
-    let run = Command::new(pps_run).args(&args).arg(&ppb).arg(&entry).output().map_err(|e| format!("pps_run: {e}"))?;
+    let mut cmd = Command::new(pps_run);
+    cmd.args(&args).arg(&ppb).arg(&entry);
+    if let Some(input) = stdin_text(&src) {
+        // ファイルにして渡す（パイプだと、書き終わる前に read_byte が -1 を返すことがある）
+        let path = work.join(format!("{stem}.stdin"));
+        std::fs::write(&path, input).map_err(|e| format!("{}: {e}", path.display()))?;
+        cmd.stdin(std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?);
+    }
+    let run = cmd.output().map_err(|e| format!("pps_run: {e}"))?;
     let stdout = String::from_utf8_lossy(&run.stdout);
     let stderr = String::from_utf8_lossy(&run.stderr);
     let mut want = directives(&src, "expect").join("\n");
@@ -122,6 +131,15 @@ fn e2e(pps_run: &Path, work: &Path, pico: &Path) -> Result<E2e, String> {
     } else {
         Err(format!("{}: {}", pico.display(), errs.join("\n")))
     }
+}
+
+/// `// stdin:` の行をつないだ入力（各行の後に改行。`\r` は CR）。指示がなければ None
+fn stdin_text(src: &str) -> Option<String> {
+    let lines = directives(src, "stdin");
+    if lines.is_empty() {
+        return None;
+    }
+    Some(lines.iter().map(|l| l.replace("\\r", "\r") + "\n").collect())
 }
 
 /// C の文字列リテラル（ASCII 以外と制御文字は8進のエスケープ）
@@ -179,8 +197,9 @@ fn embed(files: &[PathBuf]) -> Result<String, String> {
         let needs_libm = req.iter().any(|r| r == "libm");
         let entry = directives(&src, "entry").pop().unwrap_or_else(|| "main".into());
         let trap = directives(&src, "trap").pop().map_or("NULL".to_string(), |t| c_str(&t));
+        let input = stdin_text(&src).map_or("NULL".to_string(), |t| c_str(&t));
         entries.push(format!(
-            "    {{ {}, m_{id}.b, {}u, {}, {}, {trap}, {}u, {}u, {}u }},\n",
+            "    {{ {}, m_{id}.b, {}u, {}, {}, {input}, {trap}, {}u, {}u, {}u }},\n",
             c_str(&name),
             bytes.len(),
             c_str(&entry),

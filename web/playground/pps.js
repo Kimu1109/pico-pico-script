@@ -61,7 +61,8 @@ const MATH_IMPORTS = {
 
 /**
  * pps_vm.wasm を読む。board はネイティブ関数の中身：
- *   { write(text)（改行しない）, millis() -> number, led(n, on), button(n) -> bool, delay(ms) }
+ *   { write(text)（改行しない）, millis() -> number, micros() -> number, led(n, on), button(n) -> bool, delay(ms),
+ *     readByte() -> number（入力の 1 バイト、なければ -1） }
  */
 export async function loadVM(bytes, board) {
     let mem = null;
@@ -81,6 +82,8 @@ export async function loadVM(bytes, board) {
                 return p + n;
             },
             millis: () => board.millis() >>> 0,
+            micros: () => board.micros() >>> 0,
+            read_byte: () => board.readByte() | 0,
             led_set: (n, on) => board.led(n, !!on),
             button_read: (n) => (board.button(n) ? 1 : 0),
             delay_ms: (ms) => board.delay(ms >>> 0),

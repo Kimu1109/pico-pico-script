@@ -21,13 +21,18 @@ const stdSrc = fs.readFileSync(path.join(dist, 'std.pico'), 'utf8');
 const vmBytes = fs.readFileSync(path.join(dist, 'pps_vm.wasm'));
 // ページはいつも std.pico と board.pico を一緒にコンパイルする
 const LIBS = [{ name: 'std.pico', src: stdSrc }, { name: 'board.pico', src: boardSrc }];
-// ページの VM のネイティブ：std.pico・board.pico と、数学の std/math_libm.pico（JavaScript の Math）
+// ページの VM のネイティブ：std.pico・board.pico と、数学の std/math_libm.pico（JavaScript の Math）、入力の std/io.pico
 const mathLibmSrc = fs.readFileSync(path.join(root, 'std', 'math_libm.pico'), 'utf8');
-const BOARD_NATIVES = new Set([...(stdSrc + boardSrc + mathLibmSrc).matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
+const ioSrc = fs.readFileSync(path.join(root, 'std', 'io.pico'), 'utf8');
+const BOARD_NATIVES = new Set([...(stdSrc + boardSrc + mathLibmSrc + ioSrc).matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
 
-// ボード：出力を集め、LED を覚え、ボタンは buttons の値
-function makeBoard() {
+// ボード：出力を集め、LED を覚え、ボタンは buttons の値、read_byte は input（文字列）を 1 バイトずつ返す
+function makeBoard(input = '') {
     const b = { text: '', leds: Array(8).fill(false), buttons: [false, false], t0: performance.now() };
+    const inBytes = new TextEncoder().encode(input);
+    let inPos = 0;
+    b.readByte = () => (inPos < inBytes.length ? inBytes[inPos++] : -1);
+    b.micros = () => Math.floor((performance.now() - b.t0) * 1000);
     b.write = (s) => {
         b.text += s;
     };
@@ -77,7 +82,8 @@ for (const name of fs.readdirSync(e2eDir).filter((f) => f.endsWith('.pico')).sor
 
     const r = compiler.compile(files);
     assert.ok(r.ok, `${name}: ${JSON.stringify(r.error)}`);
-    const board = makeBoard();
+    const stdin = directives(src, 'stdin');
+    const board = makeBoard(stdin.map((l) => l.replaceAll('\\r', '\r') + '\n').join(''));
     const vm = await loadVM(vmBytes, board);
     const ppd = parsePpd(r.ppd);
     let st = vm.load(r.ppb);
@@ -115,7 +121,7 @@ const guide = picoBlocks(fs.readFileSync(path.join(root, 'docs', 'language.md'),
 let guideRun = 0;
 for (const [i, src] of guide.entries()) {
     // `// with: std/math.pico` などの行がある例は、その標準のライブラリも渡す（ページの app.js と同じ）
-    const extra = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico']
+    const extra = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico']
         .filter((n) => directives(src, 'with').some((w) => w.split('/').pop() === n))
         .map((n) => ({ name: n, src: fs.readFileSync(path.join(root, 'std', n), 'utf8') }));
     const r = compiler.compile([{ name: 'example.pico', src }, ...LIBS, ...extra]);
@@ -135,9 +141,12 @@ checked += guideRun;
 
 // ---- ページの例 ----
 for (const ex of EXAMPLES) {
-    const r = compiler.compile([{ name: 'main.pico', src: ex.src }, ...LIBS]);
+    const extra = ['io.pico', 'time.pico', 'str.pico']
+        .filter((n) => directives(ex.src, 'with').some((w) => w.split('/').pop() === n))
+        .map((n) => ({ name: n, src: fs.readFileSync(path.join(root, 'std', n), 'utf8') }));
+    const r = compiler.compile([{ name: 'main.pico', src: ex.src }, ...LIBS, ...extra]);
     assert.ok(r.ok, `example '${ex.name}': ${JSON.stringify(r.error)}`);
-    const board = makeBoard();
+    const board = makeBoard(ex.input ?? '');
     const vm = await loadVM(vmBytes, board);
     assert.equal(vm.load(r.ppb), 'OK', ex.name);
     const main = vm.find('main');

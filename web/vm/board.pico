@@ -1,5 +1,7 @@
 // プレイグラウンドのボード（DESIGN.md §5.2）：ブラウザの中のネイティブ関数。スクリプトはいつもこのファイルと
-// std/std.pico（標準の write_str・millis と、print が使う関数）と一緒にコンパイルする。
+// std/std.pico（標準の write_str・millis・delay_ms・micros と、print が使う関数）と一緒にコンパイルする。
+// delay_ms は std.pico の標準（待つあいだは画面のボタンの変化や入力欄の行を受け取れない）。std/io.pico の read_byte は
+// 画面の入力欄の行（Enter で改行が付く）を返す。
 // ppsbind が std.pico とこのファイルからグルーコードを作り、中身は JavaScript（web/playground/worker.js）が用意する。
 // ppsbind-include: "board.h"
 
@@ -10,5 +12,3 @@ extern fn fmt_f32(buf: &mut [u8], p: i32, v: f32) -> i32   // ppsbind: web_fmt_f
 // 画面の LED（0〜7）とボタン（0〜1）
 extern fn led_set(n: u8, on: bool)   // ppsbind: web_led_set
 extern fn button_read(n: u8) -> bool // ppsbind: web_button_read
-// 指定したミリ秒だけ待つ（その間は画面のボタンの変化を読めない）
-extern fn delay_ms(ms: u32)          // ppsbind: web_delay_ms

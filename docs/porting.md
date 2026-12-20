@@ -12,7 +12,7 @@ API の定義は [`DESIGN.md`](DESIGN.md) §6、バイトコードは [`spec/byt
 | --- | --- |
 | VM のソース | `vm/src/*.c` と `vm/include/`（C99、OS に依存しない） |
 | バッファ | 値スタック・呼び出しスタック・RAM 領域・ネイティブのスロット・検証の作業領域（§3） |
-| ネイティブ関数 | 少なくとも標準の 2 つ（`write_str`・`millis`）。f32 のポートは任意で `write_f32` と数学のネイティブ（`std/math_libm.pico`）。ボードの機能（GPIO など）も（§4） |
+| ネイティブ関数 | 少なくとも標準の 4 つ（`write_str`・`millis`・`delay_ms`・`micros`）。入力のあるポートは任意で `read_byte`（`std/io.pico`）。f32 のポートは任意で `write_f32` と数学のネイティブ（`std/math_libm.pico`）。ボードの機能（GPIO など）も（§4） |
 | モジュールの置き場所 | Flash 上の `.ppb`（コピーせずにそのまま実行できる）か、RAM に読み込んだもの |
 | 呼び出しとエラーの表示 | `pps_load`・`pps_call` を呼び、トラップを表示する（§5・§6） |
 
@@ -65,6 +65,9 @@ arm-none-eabi-gcc -std=c99 -Os -Ivm/include -DPPS_ENABLE_F32 -c vm/src/interp.c 
   // ppsbind-include: "port.h"
   extern fn write_str(s: str)          // ppsbind: port_write_str
   extern fn millis() -> u32            // ppsbind: port_millis
+  extern fn delay_ms(ms: u32)          // ppsbind: port_delay_ms
+  extern fn micros() -> u32            // ppsbind: port_micros
+  extern fn read_byte() -> i32         // ppsbind: port_read_byte
   ```
 
   ```sh
@@ -78,11 +81,18 @@ arm-none-eabi-gcc -std=c99 -Os -Ivm/include -DPPS_ENABLE_F32 -c vm/src/interp.c 
 
 決まりごと：
 
-- 標準の 2 つ（`std/std.pico` の宣言）はどのポートでも用意します。`write_str(s, len)` は `len` バイトをそのまま
+- 標準の 4 つ（`std/std.pico` の宣言）はどのポートでも用意します。`write_str(s, len)` は `len` バイトをそのまま
   書き出します（**改行を足さない**、NUL 終端はない）。出力先（UART・USB・ログ）はポートが決めます。
   `print`・`println` は `std/std.pico` の `write_i32`・`write_u32`（スクリプトで書いた関数）とこれを呼ぶので、
   ポートが数値の書式を用意する必要はありません。
-  `millis()` は起動からのミリ秒で、u32 でラップしてかまいません。
+  `millis()` は起動からのミリ秒、`micros()` は起動からのマイクロ秒で、どちらも u32 でラップしてかまいません
+  （同じ時計から作り、`micros` が `millis` の 1000 倍で進むようにします）。`delay_ms(ms)` は少なくとも `ms` ミリ秒待ちます。
+  RTOS があればそのスリープ（NuttX は `nanosleep`、FreeRTOS は `vTaskDelay`）にして、ほかのタスクを動かします。
+  なければ時計を回して待ってかまいません（テンプレートの `port_delay_ms`）。
+- 入力のあるポートは、任意で `read_byte() -> i32`（宣言は `std/io.pico`）を用意します。届いた入力の 1 バイト（0〜255）を返し、
+  なければ**待たずに** -1 を返します（UART の受信バッファ、USB CDC、標準入力など。入力元はポートが決める）。`read_line` などは
+  `std/io.pico` に pico で書いてあり、`read_byte` と `delay_ms` を使います。posix の `pps_run` と NuttX は標準入力を `poll` で
+  待たずに読みます。用意しないポートでは、`std/io.pico` を使うスクリプトがロード時に `PPS_E_BADMOD` になります。
 - f32 のポートは、任意で `write_f32(v: f32)`（宣言は `std/std_f32.pico`、書式はポートが決める。posix は `%g`）を用意します。
 - f32 のポートは、任意で数学のネイティブ（宣言は `std/math_libm.pico` の 27 個。`sqrt`・`sin`・`pow` など）を用意できます。
   用意するなら 27 個すべてです（一部だけにしない）。グルーは `ppsbind` が作ったもの `vm/port/math/pps_math_libm.c`（表は

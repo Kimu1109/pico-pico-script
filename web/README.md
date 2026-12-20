@@ -31,9 +31,10 @@ python3 -m http.server -d web/dist     # http://localhost:8000/ で開く（file
 | `playground/examples.js` | 例（テストでもコンパイル・実行する） |
 | `test/playground.test.mjs` | Node のテスト |
 
-ボードのネイティブ関数（std/std.pico といつも一緒にコンパイルする）：`write_str`・`millis`（標準の2つ、std.pico）、`write_f32`（f32 の print）、`led_set(n: u8, on: bool)`（LED 8 個）、
-`button_read(n: u8) -> bool`（ボタン 2 個、キーボードの 0・1 でも押せる）、`delay_ms(ms: u32)`。
+ボードのネイティブ関数（std/std.pico といつも一緒にコンパイルする）：`write_str`・`millis`・`delay_ms`・`micros`（標準の4つ、std.pico）、`write_f32`（f32 の print）、`led_set(n: u8, on: bool)`（LED 8 個）、
+`button_read(n: u8) -> bool`（ボタン 2 個、キーボードの 0・1 でも押せる）、`read_byte() -> i32`（`std/io.pico`。画面の入力欄の行を返す。
+Worker がメッセージを受け取れるのは `tick` の合間だけなので、実行中に送った行は `tick` の合間に届き、実行前に送った行は実行の始めに渡す）。
 
 標準のライブラリ：ソースに `// with: std/math.pico` と `// with: std/math_f32.pico`（または `std/math_libm.pico`）、`std/str.pico`・`std/bits.pico`・
-`std/crc.pico`・`std/time.pico` の行があれば、ページはそのファイルも一緒にコンパイルします（`app.js`）。`std/math_libm.pico` の 27 個のネイティブは、`vm/include/math.h` が
+`std/crc.pico`・`std/time.pico`・`std/io.pico` の行があれば、ページはそのファイルも一緒にコンパイルします（`app.js`）。`std/math_libm.pico` の 27 個のネイティブは、`vm/include/math.h` が
 JavaScript の `Math` を import し、double で計算して float に丸めます（`playground/pps.js` の `MATH_IMPORTS`）。

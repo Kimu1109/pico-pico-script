@@ -1,0 +1,35 @@
+// with: ../../std/std.pico
+// with: ../../std/io.pico
+// 入力（std/io.pico）：read_line は "\n"・"\r"・"\r\n" のどれでも行を終え、改行は入れない。buf がいっぱいなら
+// そこまで、入力が尽きたら timeout で -1。read_byte は待たずに -1
+// stdin: hello
+// stdin: a,b;c\r
+// stdin: 0123456789
+// stdin: x
+// expect: 5 [hello]
+// expect: 2 [a,] 1 [b]
+// expect: 1 [c]
+// expect: 4 [0123] 4 [4567] 2 [89]
+// expect: 120 10 -1
+// expect: -1 -1
+var buf: [u8; 16]
+
+export fn main() {
+    var n = read_line(&mut buf, 1000)
+    println(n, " [", buf[0..n as i32], "]")
+    var a = read_until(&mut buf, 44, 1000)          // ','
+    print(a + 1, " [", buf[0..a as i32], ",] ")
+    var b = read_until(&mut buf, 59, 1000)          // ';'
+    println(b, " [", buf[0..b as i32], "]")
+    n = read_line(&mut buf, 1000)                   // "c\r" の後の "\n" は次の行の始めで読み飛ばす
+    println(n, " [", buf[0..n as i32], "]")
+    var n1 = read_line(&mut buf[0..4], 1000)
+    var s1 = buf[0..4]
+    print(n1, " [", s1, "] ")
+    var n2 = read_line(&mut buf[0..4], 1000)
+    print(n2, " [", buf[0..4], "] ")
+    var n3 = read_line(&mut buf, 1000)
+    println(n3, " [", buf[0..n3 as i32], "]")
+    println(wait_byte(1000), " ", read_byte(), " ", read_byte())
+    println(read_line(&mut buf, 30), " ", wait_byte(0))
+}

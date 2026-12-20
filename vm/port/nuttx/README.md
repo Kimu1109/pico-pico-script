@@ -14,7 +14,7 @@ nsh> pps recv - [EXPORT]      # 標準入力からモジュールを受け取っ
 nsh> pps recv /tmp/prog.ppb   # 受け取ってファイルに書く
 ```
 
-ネイティブ関数は posix の `pps_run` と同じ、標準の `write_str`・`millis`（`std/std.pico`）と `test_add` です（posix の VM テスト用の `check`・`print_*` と、任意の `write_f32` はありません。`std/std_f32.pico` を使う e2e テストは埋め込みません）。
+ネイティブ関数は posix の `pps_run` と同じ、標準の `write_str`・`millis`・`delay_ms`・`micros`（`std/std.pico`）、入力の `read_byte`（`std/io.pico`。コンソールの標準入力を `poll` で待たずに読む。`pps` の実行中は NSH ではなくスクリプトがコンソールを読む。セルフテストではテストの `// stdin:` 行を返す）と `test_add` です（posix の VM テスト用の `check`・`print_*` と、任意の `write_f32` はありません。`std/std_f32.pico` を使う e2e テストは埋め込みません）。
 
 `pps FILE` がトラップしたときは、トラップの位置と呼び出し元の pc を表示します（spec/debug.md §2）。
 PC で `ppsc -g` を付けてコンパイルしておけば、その pc をソースの位置にできます：

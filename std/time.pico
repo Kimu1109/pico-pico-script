@@ -2,7 +2,8 @@
 //   ppsc main.pico std/std.pico std/time.pico -o prog.ppb
 // pico-pico-script だけで書いてあり、ネイティブ関数も新しい命令も要らない。使わない関数はモジュールに入らない。
 // 時刻どうしの差は u32 の引き算（ラップする）で求めるので、間隔が約 24 日（2^31 ms）より短ければ正しい。
-// 待つ（スリープ）関数はない（ポートの delay_ms などを使う。ここで millis() を回して待つと CPU を使い続ける）。
+// ミリ秒単位で待つのは標準の delay_ms（std/std.pico。待つあいだ RTOS のほかのタスクが動く）。ここの delay_us は
+// micros() を回して待つ（CPU を使い続ける）ので、1 ms より短い待ちに使う。
 // 関数の引数・ローカルは _ で始める。
 
 // since（millis() の値）からの経過ミリ秒
@@ -20,10 +21,23 @@ fn time_after(_a: u32, _b: u32) -> bool {
     return (_a - _b) as i32 > 0
 }
 
+// since（micros() の値）からの経過マイクロ秒（約 35 分より短い間隔で使う）
+fn elapsed_us(_since: u32) -> u32 {
+    return micros() - _since
+}
+
+// us マイクロ秒待つ（micros() を回す。CPU を使い続けるので短い待ちに使う。長ければ delay_ms で）
+fn delay_us(_us: u32) {
+    var _t0 = micros()
+    while micros() - _t0 < _us {
+    }
+}
+
 // ---- 周期の処理 ----
 // var blink: Ticker
 // ticker_start(&mut blink, 500)
 // loop { if tick(&mut blink) { ... 500 ms ごと ... } }
+// ほかにすることがなければ、ticker_wait(&mut blink) で次の周期まで delay_ms で待てる
 
 struct Ticker {
     next: u32,      // 次に tick が true になる時刻
@@ -54,4 +68,12 @@ fn tick(_t: &mut Ticker) -> bool {
 fn ticker_remaining(_t: &Ticker) -> u32 {
     var _now = millis()
     return if time_after(_t.next, _now) { _t.next - _now } else { 0 }
+}
+
+// 次の周期まで delay_ms で待ち、周期を進める（tick が true になるまで待つのと同じ。CPU を使わない）
+fn ticker_wait(_t: &mut Ticker) {
+    delay_ms(ticker_remaining(_t))
+    while !tick(_t) {
+        delay_ms(1)
+    }
 }

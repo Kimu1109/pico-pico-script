@@ -4,7 +4,8 @@
  *   pps_template <module.ppb> [export]
  *
  * 新しいマイコン・RTOS に移植するときは、このファイルを写して、次の 3 か所をボードに合わせる：
- *   1. ネイティブ関数（port_write_str の出力先、port_millis の時計）
+ *   1. ネイティブ関数（port_write_str の出力先、port_millis・port_micros の時計、port_delay_ms の待ち方、
+ *      port_read_byte の入力元）
  *   2. モジュールの置き場所（ここではファイルから読む。マイコンでは Flash 上の配列を指せばよい）
  *   3. バッファの大きさ（下の #define。docs/porting.md §3）
  * VM 本体（vm/src）は C99 で、malloc も printf も使わない。stdio はこのポート側だけが使う。
@@ -40,6 +41,24 @@ uint32_t port_millis(void)
 {
     /* ボードの起動からのミリ秒に置き換える（SysTick など）。ここでは標準 C の clock() で代用する */
     return (uint32_t)((uint64_t)clock() * 1000u / CLOCKS_PER_SEC);
+}
+uint32_t port_micros(void)
+{
+    /* ボードのマイクロ秒のタイマーに置き換える（u32 でラップしてよい） */
+    return (uint32_t)((uint64_t)clock() * 1000000u / CLOCKS_PER_SEC);
+}
+void port_delay_ms(uint32_t ms)
+{
+    /* RTOS があればそのスリープ（vTaskDelay・usleep など）に置き換える。ここでは時計を回して待つ */
+    uint32_t t0 = port_millis();
+    while ((uint32_t)(port_millis() - t0) < ms) {
+    }
+}
+int32_t port_read_byte(void)
+{
+    /* UART の受信バッファなどから 1 バイト返す。届いていなければ待たずに -1（標準 C には待たない読み方がないので、
+       ここでは入力なし） */
+    return -1;
 }
 
 static const char *status_name(pps_status s)

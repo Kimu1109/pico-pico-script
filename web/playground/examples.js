@@ -156,6 +156,36 @@ export fn main() {
 `,
     },
     {
+        name: '入力（read_byte）',
+        input: 'Pico\n',
+        expect: ['名前を入力欄に書いて Enter', 'こんにちは、Pico さん'],
+        src: `// with: std/io.pico
+// 下の入力欄に書いて Enter で送ると、tick の合間に届きます（read_byte は待たずに -1 を返す）
+var name: [u8; 32]
+var n = 0
+
+export fn main() {
+    println("名前を入力欄に書いて Enter")
+}
+
+export fn tick() {
+    loop {
+        var c = read_byte()
+        if c < 0 {
+            break
+        }
+        if c == 10 {
+            println("こんにちは、", name[0..n], " さん")
+            n = 0
+        } else if n < name.len {
+            name[n] = c as u8
+            n += 1
+        }
+    }
+}
+`,
+    },
+    {
         name: '構造体と参照',
         expect: ['3', '42'],
         src: `struct Ball { x: i16, vx: i16 }

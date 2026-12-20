@@ -52,6 +52,15 @@ static pps_status ppsb_pps_nuttx_natives_hypot(pps_vm *vm, const uint32_t *args,
     return PPS_OK;
 }
 
+/* micros() -> u32 */
+static pps_status ppsb_pps_nuttx_natives_micros(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    (void)vm;
+    (void)args;
+    *ret = pps_ret_u32(host_micros());
+    return PPS_OK;
+}
+
 /* acos(f32) -> f32 */
 static pps_status ppsb_pps_nuttx_natives_acos(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
@@ -106,6 +115,15 @@ static pps_status ppsb_pps_nuttx_natives_pow(pps_vm *vm, const uint32_t *args, u
 {
     (void)vm;
     *ret = pps_ret_f32(powf(pps_arg_f32(args[0]), pps_arg_f32(args[1])));
+    return PPS_OK;
+}
+
+/* delay_ms(u32) */
+static pps_status ppsb_pps_nuttx_natives_delay_ms(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    (void)vm;
+    (void)ret;
+    host_delay_ms(pps_arg_u32(args[0]));
     return PPS_OK;
 }
 
@@ -233,6 +251,15 @@ static pps_status ppsb_pps_nuttx_natives_cosh(pps_vm *vm, const uint32_t *args, 
     return PPS_OK;
 }
 
+/* read_byte() -> i32 */
+static pps_status ppsb_pps_nuttx_natives_read_byte(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    (void)vm;
+    (void)args;
+    *ret = pps_ret_i32(host_read_byte());
+    return PPS_OK;
+}
+
 /* cos(f32) -> f32 */
 static pps_status ppsb_pps_nuttx_natives_cos(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
@@ -257,6 +284,7 @@ const pps_native_def pps_nuttx_natives[] = {
     { NULL, 0x10D2583Fu, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_sinh }, /* sinh */
     { NULL, 0x11E4A02Du, 2u, 1u, 0xC283u, ppsb_pps_nuttx_natives_test_add }, /* test_add */
     { NULL, 0x18265A25u, 2u, 1u, 0x3145u, ppsb_pps_nuttx_natives_hypot }, /* hypot */
+    { NULL, 0x1ACD8758u, 0u, 1u, 0x5A6Au, ppsb_pps_nuttx_natives_micros }, /* micros */
     { NULL, 0x3C01DF1Fu, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_acos }, /* acos */
     { NULL, 0x3F515151u, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_log }, /* log */
     { NULL, 0x48668817u, 0u, 1u, 0x5A6Au, ppsb_pps_nuttx_natives_millis }, /* millis */
@@ -264,6 +292,7 @@ const pps_native_def pps_nuttx_natives[] = {
     { NULL, 0x508F8797u, 2u, 1u, 0x3145u, ppsb_pps_nuttx_natives_fmod }, /* fmod */
     { NULL, 0x54619836u, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_cbrt }, /* cbrt */
     { NULL, 0x58336AD5u, 2u, 1u, 0x3145u, ppsb_pps_nuttx_natives_pow }, /* pow */
+    { NULL, 0x5AA29C11u, 1u, 0u, 0x86BEu, ppsb_pps_nuttx_natives_delay_ms }, /* delay_ms */
     { NULL, 0x62E4E208u, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_ceil }, /* ceil */
     { NULL, 0x6868D2A4u, 2u, 0u, 0xB9A2u, ppsb_pps_nuttx_natives_write_str }, /* write_str */
     { NULL, 0x72A68728u, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_exp }, /* exp */
@@ -279,7 +308,8 @@ const pps_native_def pps_nuttx_natives[] = {
     { NULL, 0xD55E61E5u, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_trunc }, /* trunc */
     { NULL, 0xE0302A4Du, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_sin }, /* sin */
     { NULL, 0xF45C461Cu, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_cosh }, /* cosh */
+    { NULL, 0xF8B0B724u, 0u, 1u, 0x5AF5u, ppsb_pps_nuttx_natives_read_byte }, /* read_byte */
     { NULL, 0xFB8DE29Cu, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_cos }, /* cos */
     { NULL, 0xFEAE7EA6u, 1u, 1u, 0x3E27u, ppsb_pps_nuttx_natives_asin }, /* asin */
 };
-const uint16_t pps_nuttx_natives_count = 30u;
+const uint16_t pps_nuttx_natives_count = 33u;
