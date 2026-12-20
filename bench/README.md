@@ -181,6 +181,65 @@ PASS types        load     32 us  run        7 us
 12 passed, 0 failed, 0 skipped
 ```
 
+### 2026-12-20：P20（3a1e5e3）のセルフテスト・pps upload・ボードの入出力
+
+Pico 2 W（上と同じ実機）に、CI（run 50612375132）が 3a1e5e3 からビルドした `pps-rp2350-usbnsh-hal.uf2`
+（`PPS_HAL=1 … rp2350 usbnsh`、NuttX `d389871a`）を書き込んで確かめました。NSH の `reboot 3`（ボードの `board_reset` が
+BOOTROM の BOOTSEL に入る）で `RP2350` のドライブが出るので、BOOTSEL のボタンを押さずに書き込めます。
+`pps info`：`pps_vm: 112 bytes`、native slots 40、`natives: 19 (sorted), f32`。
+
+`pps selftest`：44 件のうち 43 件 PASS、`math_libm` は SKIP（このビルドは `PPS_MATH_LIBM` なし）。主な時間：
+
+```
+pico-pico-script selftest: 44 tests (f32)
+PASS decls        load    575 us  run      402 us
+PASS delay_micros load    556 us  run    76471 us
+PASS math         load   9805 us  run     8377 us
+PASS str_lib      load   4510 us  run     1644 us
+PASS trap_div0    load    382 us  run        6 us
+PASS types        load    697 us  run      586 us
+...
+43 passed, 0 failed, 1 skipped
+```
+
+`pps upload`（README の「実機で pps FILE を確かめる手順」）：
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| `pps upload tests/e2e/std.pico` | `-5`・`4000000000`・`hello` … と期待どおり |
+| `pps upload std.pico --save /tmp/std.ppb --run` | `saved 753 bytes to /tmp/std.ppb` の後、同じ出力 |
+| `pps upload tests/e2e/trap_backtrace.pico` | `trap: BOUNDS at pc=55`、`at get (inc/backtrace_lib.pico:5:5)` から `called from main (trap_backtrace.pico:26:9)` まで |
+
+`pps upload tests/hw/hal_rp2350.pico`（配線なし、I2C のセンサーなし）：
+
+```
+gpio1 (GPIO 6) = false
+i2c0: (none)
+ok   spi0 config
+NG   spi0 loopback (GPIO 19 - 16)
+NG   uart1 open
+NG   uart1 loopback (GPIO 20 - 21)
+adc0 (GPIO 26) = 1518862336  temp raw = 467140608
+temp ~ 47155 C
+ok   pwm2 1 kHz 25%
+ok   pwm2 stop
+ok   range errors
+```
+
+SPI・UART のループバックと I2C は配線がないので想定どおりです。次の 3 つは実機で動いていません（未修正）：
+
+- **ADC の値**：RP2350 の NuttX のドライバ（`arch/arm/src/rp23xx/rp23xx_adc.c`）は 12 ビットの値を `value <<= 19` で
+  32 ビットの上に寄せて渡します。`pps_hal_adc_read` はそのまま返すので、`>> 19` が要ります。戻すと温度の raw は 891
+  （約 20 °C）、GPIO 26 は 2897（つないでいないピン）です。
+- **GPIO の番号**：このボードの `/dev` は `gpio25`・`gpio6`・`gpio14`（ボードの `rp23xx_gpio.c` が GPIO の番号で登録する）で、
+  README の表の `/dev/gpio0`〜`gpio2` はありません。`gpio_mode(0, …)`・`gpio_write(0, …)` は開けずに何もしません。
+  なお Pico 2 W の基板の LED は無線チップにつながっていて、GPIO 25 では光りません。
+- **UART1**：`/dev/ttyS*` が 1 つもなく、`uart_open(1, …)` が失敗します。`build.sh` で有効にした `RP23XX_UART1` が
+  最終の `.config` に残っていないと見ていますが、確かめていません。NuttX は登録した順に `ttyS0` から名前を付けるので、
+  UART1 だけなら `/dev/ttyS0` になる点も README の表（1 = UART1）と合いません。
+
+ls /dev の出力：`adc0 console gpio14 gpio25 gpio6 i2c0 null pwm1 pwm4 spi0 ttyACM0 zero`。
+
 ## Lua 5.4 との比較（P5）
 
 docs/DESIGN.md §8 の P5 です。同じ処理を pico-pico-script と Lua 5.4.9 で書き、コードの大きさ・時間・RAM を比べます。
