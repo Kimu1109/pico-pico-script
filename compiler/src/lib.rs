@@ -14,6 +14,7 @@ pub mod lexer;
 pub mod lsp;
 pub mod parser;
 pub mod project;
+pub mod serial;
 pub mod testing;
 pub mod types;
 pub mod upload;

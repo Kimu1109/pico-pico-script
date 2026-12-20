@@ -63,7 +63,7 @@ pps run hello.pico            # -g でコンパイルして、pps_run で export
 pps build hello.pico -g       # hello.ppb とデバッグ情報 hello.ppd
 pps check hello.pico          # 型検査だけ（エラーは見つけた順に 20 個まで。--max-errors N で変える）
 pps dis hello.ppb             # 逆アセンブル（隣の .ppd があればソースの行も）
-pps upload hello.pico --run   # USB シリアルで実機（NuttX の NSH）に送って実行（Linux・macOS。vm/port/nuttx/README.md）
+pps upload hello.pico --run   # USB シリアルで実機（NuttX の NSH）に送って実行（Linux・macOS・Windows。vm/port/nuttx/README.md）
 ```
 
 一緒にコンパイルするファイルは、スクリプトの行頭に `// with: ../std/std.pico` のように書きます（そのファイルからの相対パス）。
@@ -106,10 +106,11 @@ bench/       Flash・RAM・速さの計測と Lua との比較
 
 ## 状態
 
-DESIGN.md §8 のフェーズ P0〜P16（VM、アセンブラ、コンパイラ、バインド、NuttX ポート、Lua との比較、高速化、
+DESIGN.md §8 のフェーズ P0〜P17（VM、アセンブラ、コンパイラ、バインド、NuttX ポート、Lua との比較、高速化、
 言語仕様 v1、関数値、デバッグ情報、ツールチェーン、プレイグラウンド、文字列、ローカルの配列・構造体と 64KB の制限の解除、
-実機への転送、`format`・書式・if 式・ラベル付きの break、複数のエラー）まで済んでいます。
+実機への転送、`format`・書式・if 式・ラベル付きの break、複数のエラー、`pps upload` の Windows 対応）まで済んでいます。
 
-P12〜P15 は、実機（RP2350）ではまだ確かめていません（P13・P15 は NuttX の sim でも）。
-後で決めるもの（i64、コルーチン、ポインタと `new T`、ネイティブ番号の固定モード、署名検証、`pps upload` の Windows 対応など）は
+P12〜P15 は、実機（RP2350）ではまだ確かめていません（P13・P15 は NuttX の sim でも）。P17 の Windows での `pps upload` も、
+CI のビルドと単体テストだけで、実機ではまだ確かめていません。
+後で決めるもの（i64、コルーチン、ポインタと `new T`、ネイティブ番号の固定モード、署名検証など）は
 DESIGN.md §9 にあります。

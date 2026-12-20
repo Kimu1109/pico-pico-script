@@ -88,15 +88,19 @@ pps upload prog.pico --run step                    # export fn step を呼ぶ
 pps upload prog.pico --save /tmp/prog.ppb          # /tmp（tmpfs）に書くだけ。後で NSH から pps /tmp/prog.ppb
 pps upload prog.pico --save /tmp/prog.ppb --run    # 書いてから pps /tmp/prog.ppb main
 pps upload prog.ppb --port /dev/ttyUSB0            # .ppb もそのまま（隣に .ppd があれば使う）。ポートを指定
+pps upload prog.pico --port COM5                   # Windows
 ```
 
 - 既定のポートは Linux が `/dev/ttyACM0`、macOS が最初の `/dev/cu.usbmodem*` です。`stty` で raw・115200 bps にします。
-  ほかのプログラム（picocom など）がポートを開いていれば閉じてください。Windows には対応していません。
+  ほかのプログラム（picocom など）がポートを開いていれば閉じてください。
+- Windows では `--port COM5` のように COM ポートを指定します（`COM10` 以上もそのまま書ける）。`--port` がなければ、
+  レジストリ（`HKLM\HARDWARE\DEVICEMAP\SERIALCOMM`）の COM ポートが 1 つだけならそれを使い、2 つ以上なら一覧を出して止まります。
+  設定（115200 bps、8N1、フロー制御なし、DTR・RTS）は `pps` が Windows の API でします。Tera Term などがポートを開いていれば閉じてください。
 - 送る本体は base64 と CRC32 付きで、壊れていれば `pps recv: error: CRC mismatch` などで止まります（ファイルは残りません）。
   `pps recv -` で受けられる大きさは `CONFIG_PPS_MODULE_MAX`（既定 16 KB）までです。
 - `/tmp` は RAM の上の tmpfs で、電源を切ると消えます。`build.sh` は `CONFIG_FS_TMPFS` を有効にし、`pps` は `/tmp` がなければ
   マウントします（`CONFIG_PPS_MOUNT_TMPFS`）。
-- `--exec CMD` を付けると、シリアルポートの代わりに `sh -c CMD` の標準入出力と話します。NuttX の sim に送るには
+- `--exec CMD` を付けると、シリアルポートの代わりに `sh -c CMD`（Windows では `cmd /C CMD`）の標準入出力と話します。NuttX の sim に送るには
   `pps upload prog.pico --exec 'cd build-nuttx/nuttx && exec ./nuttx'` です（`build.sh sim` はこれで確かめます）。
 - うまくいかないときは、環境変数 `PPS_UPLOAD_TRACE=1` でやりとりを標準エラーに出せます。
 
@@ -107,6 +111,17 @@ pps upload prog.ppb --port /dev/ttyUSB0            # .ppb もそのまま（隣�
 3. 端末でつなぎ直し、`nsh> ls -l /tmp` で `std.ppb` があること、`nsh> pps /tmp/std.ppb` で `-5`・`4000000000`・`hello` … が出ることを確かめます。
 4. 端末を閉じ、`pps upload tests/e2e/trap_backtrace.pico` で、トラップがソースの位置（`at get (inc/backtrace_lib.pico:5:5)` など）で出ることを確かめます。
 5. 結果を `bench/README.md` の「実機での確認」に記録してください。
+
+### Windows で pps upload を確かめる手順
+
+Windows の対応（DESIGN.md §8 の P17）は、CI ではビルドと単体テストだけを確かめています。実機では次のように確かめます。
+
+1. Windows に Rust を入れ、`cargo install --path compiler` で `pps` を入れます（`pps upload` に CMake や `pps_run` は要りません）。
+2. 上の手順 1 の UF2 を書き込んだ Pico 2 を USB でつなぎ、デバイス マネージャーの「ポート (COM と LPT)」で COM の番号を確かめます。
+3. PowerShell で `pps upload tests\e2e\std.pico` を実行し、`-5`・`4000000000`・`hello` … が出ることを確かめます
+   （COM ポートが 2 つ以上あれば `--port COMn` を付ける）。
+4. `pps upload tests\e2e\trap_backtrace.pico` で、トラップがソースの位置で出ることを確かめます。
+5. うまくいかなければ `$env:PPS_UPLOAD_TRACE=1` を付けて実行し、やりとりを見ます。結果を `bench/README.md` の「実機での確認」に記録してください。
 
 ## 実機で動かす
 

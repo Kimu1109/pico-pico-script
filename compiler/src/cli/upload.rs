@@ -8,11 +8,13 @@
 //! - トラップの pc は手元のデバッグ情報でソースの位置にして表示する（マイコンにデバッグ情報を置かない）。
 //! - シリアルポートは普通のファイルとして開き、`stty` で raw・115200 bps にする（Linux・macOS）。
 //!   既定のポートは Linux が `/dev/ttyACM0`、macOS が最初の `/dev/cu.usbmodem*`。
-//! - `--exec CMD`：シリアルポートの代わりに、`sh -c CMD` の標準入出力と話す（NuttX の sim、テストの偽の機器）。
+//! - Windows（P17）：`\\.\COMn` を開き、`kernel32` で設定する（`crate::serial`）。`--port` がなければ
+//!   レジストリの SERIALCOMM で COM ポートを調べ、1 つだけならそれを使う。
+//! - `--exec CMD`：シリアルポートの代わりに、`sh -c CMD`（Windows は `cmd /C CMD`）の標準入出力と話す
+//!   （NuttX の sim、テストの偽の機器）。
 //! - 環境変数 `PPS_UPLOAD_TRACE` があれば、やりとりを標準エラーに出す。
 
 use std::fs::OpenOptions;
-use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
@@ -117,8 +119,9 @@ fn load(inputs: &[String]) -> Result<(Vec<u8>, Option<Ppd>), String> {
 }
 
 fn via_command(cmd: &str, module: &[u8], ppd: Option<&Ppd>, opts: &Options) -> Result<bool, String> {
-    let mut child = Command::new("sh")
-        .arg("-c")
+    let (shell, flag) = if cfg!(windows) { ("cmd", "/C") } else { ("sh", "-c") };
+    let mut child = Command::new(shell)
+        .arg(flag)
         .arg(cmd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -134,7 +137,15 @@ fn via_command(cmd: &str, module: &[u8], ppd: Option<&Ppd>, opts: &Options) -> R
 }
 
 fn default_port() -> Result<String, String> {
-    if cfg!(target_os = "macos") {
+    if cfg!(windows) {
+        // COM ポートがひとつもないとキーがなく、reg は失敗する（そのときは 0 個）
+        let out = Command::new("reg")
+            .args(["query", r"HKLM\HARDWARE\DEVICEMAP\SERIALCOMM"])
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|e| format!("reg query: {e}"))?;
+        crate::serial::choose_port(&crate::serial::parse_serialcomm(&String::from_utf8_lossy(&out.stdout)))
+    } else if cfg!(target_os = "macos") {
         let mut found: Vec<String> = std::fs::read_dir("/dev")
             .map_err(|e| format!("/dev: {e}"))?
             .filter_map(|e| e.ok())
@@ -150,14 +161,31 @@ fn default_port() -> Result<String, String> {
 }
 
 fn via_serial(port: Option<&str>, module: &[u8], ppd: Option<&Ppd>, opts: &Options) -> Result<bool, String> {
-    if cfg!(windows) {
-        return Err("serial ports are supported on Linux and macOS only".into());
-    }
     let port = match port {
         Some(p) => p.to_string(),
         None => default_port()?,
     };
-    if !Path::new(&port).exists() {
+    open_serial(&port, module, ppd, opts)
+}
+
+#[cfg(windows)]
+fn open_serial(port: &str, module: &[u8], ppd: Option<&Ppd>, opts: &Options) -> Result<bool, String> {
+    let path = crate::serial::windows_port_path(port);
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .map_err(|e| format!("{port}: {e} (connect the board, or give --port COMn)"))?;
+    crate::serial::configure(&file).map_err(|e| format!("{port}: {e}"))?;
+    let reader = crate::serial::RetryZero(file.try_clone().map_err(|e| format!("{port}: {e}"))?);
+    let mut writer = file;
+    session(reader, &mut writer, module, ppd, opts, &mut std::io::stdout())
+}
+
+#[cfg(not(windows))]
+fn open_serial(port: &str, module: &[u8], ppd: Option<&Ppd>, opts: &Options) -> Result<bool, String> {
+    let port = port.to_string();
+    if !std::path::Path::new(&port).exists() {
         return Err(format!("{port}: no such port (connect the board, or give --port)"));
     }
     let file = OpenOptions::new().read(true).write(true).open(&port).map_err(|e| format!("{port}: {e}"))?;

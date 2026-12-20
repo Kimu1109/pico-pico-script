@@ -87,6 +87,15 @@ jobs:
       - run: cargo build --locked --workspace
       - run: cargo test --locked --workspace
 
+  # pps upload の Windows 対応（DESIGN.md §5.1・§8 P17）：pps などのビルドと ppsc の単体テスト（ポートの名前・選び方・DCB の設定値）。
+  # 実機との通信は CI では確かめない（手順は vm/port/nuttx/README.md）
+  rust-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked -p ppsc --bins
+      - run: cargo test --locked -p ppsc --lib
+
   # VS Code の拡張（editors/vscode、DESIGN.md §5.1）：文法のテストと .vsix のパッケージ
   vscode:
     runs-on: ubuntu-latest
