@@ -41,6 +41,63 @@ config PPS_MATH_LIBM
 		libm（CONFIG_LIBM_TOOLCHAIN）が要る。Flash は使う関数の分だけ増える（Cortex-M33 の newlib で
 		全部なら約 14 KB。bench/README.md）。1 つのスクリプトで多くの関数を使うなら PPS_MAX_SLOTS も増やす。
 
+config PPS_HAL
+	bool "Board I/O natives (std/gpio.pico, i2c, spi, uart, adc, pwm)"
+	default n
+	---help---
+		ボードの入出力の共通の宣言（std/gpio.pico・i2c・spi・uart・adc・pwm、DESIGN.md §4.8）のネイティブを
+		入れる（表は pps_natives_hal.c、実装は pps_hal_nuttx.c）。番号は /dev のデバイスの番号（README.md）。
+		下の周辺機器ごとの設定が無いものは、何もせずに -1 を返す。1 つのスクリプトで多くの関数を使うなら
+		PPS_MAX_SLOTS も増やす。
+
+if PPS_HAL
+
+config PPS_HAL_GPIO
+	bool "GPIO (/dev/gpioN)"
+	default y
+	depends on DEV_GPIO
+
+config PPS_HAL_GPIO_MAX
+	int "Number of /dev/gpioN to use"
+	default 16
+	depends on PPS_HAL_GPIO
+
+config PPS_HAL_I2C
+	bool "I2C master (/dev/i2cN)"
+	default y
+	depends on I2C_DRIVER
+
+config PPS_HAL_I2C_FREQUENCY
+	int "I2C frequency (Hz)"
+	default 100000
+	depends on PPS_HAL_I2C
+
+config PPS_HAL_SPI
+	bool "SPI master (/dev/spiN)"
+	default y
+	depends on SPI_DRIVER
+
+config PPS_HAL_SPI_BUFSIZE
+	int "Longest SPI transfer (bytes)"
+	default 256
+	depends on PPS_HAL_SPI
+
+config PPS_HAL_UART
+	bool "UART (/dev/ttySN)"
+	default y
+
+config PPS_HAL_ADC
+	bool "ADC (/dev/adc0)"
+	default y
+	depends on ADC
+
+config PPS_HAL_PWM
+	bool "PWM (/dev/pwmN)"
+	default y
+	depends on PWM
+
+endif # PPS_HAL
+
 config PPS_TRUSTED_BYTECODE
 	bool "Skip load-time verification (PPS_TRUSTED_BYTECODE)"
 	default n

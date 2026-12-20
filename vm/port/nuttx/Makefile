@@ -11,11 +11,13 @@ PPS_VM := $(if $(wildcard $(CURDIR)/vm/src/interp.c),$(CURDIR)/vm,$(abspath $(CU
 
 VPATH  += $(PPS_VM)/src
 CSRCS   = interp.c loader.c verify.c mem.c pps_tests.c pps_recv.c
-# ネイティブの表：数学のネイティブ（Kconfig の PPS_MATH_LIBM）を入れるなら natives.pico と std/math_libm.pico から作った表
-ifeq ($(CONFIG_PPS_MATH_LIBM),y)
-CSRCS  += pps_natives_math.c
-else
-CSRCS  += pps_natives.c
+# ネイティブの表：数学のネイティブ（Kconfig の PPS_MATH_LIBM）を入れるなら natives.pico と std/math_libm.pico から作った表（_math）
+# ボードの入出力（Kconfig の PPS_HAL）を入れるなら、std/gpio.pico などから作った表（_hal）と実装 pps_hal_nuttx.c
+PPS_NATIVES = pps_natives$(if $(filter y,$(CONFIG_PPS_HAL)),_hal)$(if $(filter y,$(CONFIG_PPS_MATH_LIBM)),_math).c
+CSRCS  += $(PPS_NATIVES)
+ifeq ($(CONFIG_PPS_HAL),y)
+CSRCS  += pps_hal_nuttx.c
+CFLAGS += ${INCDIR_PREFIX}$(PPS_VM)/port/hal
 endif
 MAINSRC = pps_main.c
 

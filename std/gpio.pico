@@ -1,0 +1,16 @@
+// GPIO（DESIGN.md §4.8）。ボードの入出力の共通の宣言で、用意するポートはこのファイルの関数をすべて用意する。使うときだけ一緒に渡す：
+//   ppsc main.pico std/std.pico std/gpio.pico -o prog.ppb
+// ピンの番号はポートの番号のまま（対応はポートの README：NuttX は /dev/gpioN の N、プレイグラウンドは LED 0〜7・ボタン 8〜9、
+// posix の pps_run は偽のピン 0〜31 で、偶数と奇数の隣どうし（0 と 1、2 と 3…）がつながっている）。
+// 戻り値がないので、ない番号のピンへの書き込みは何もせず、読むと false になる。
+// グルーは ppsbind がボードの入出力のファイルから作る（vm/port/hal/pps_hal_bind.c、C の関数は pps_hal.h）。
+// ppsbind-include: "pps_hal.h"
+
+const GPIO_INPUT: u8 = 0             // 入力（プルなし）
+const GPIO_OUTPUT: u8 = 1            // 出力
+const GPIO_INPUT_PULLUP: u8 = 2      // 入力（プルアップ）
+const GPIO_INPUT_PULLDOWN: u8 = 3    // 入力（プルダウン）
+
+extern fn gpio_mode(pin: u8, mode: u8)   // ppsbind: pps_hal_gpio_mode
+extern fn gpio_write(pin: u8, on: bool)  // ppsbind: pps_hal_gpio_write
+extern fn gpio_read(pin: u8) -> bool     // ppsbind: pps_hal_gpio_read

@@ -6,14 +6,13 @@
 **ブラウザで試す**：[プレイグラウンド](https://kimu1109.github.io/pico-pico-script/)（インストール不要。仮想の LED とボタンつき）
 
 ```pico
-// blink.pico（led_set はボードのネイティブ関数。delay_ms は標準 std/std.pico の関数で、どのポートにもある）
+// blink.pico（delay_ms は標準 std/std.pico の関数、gpio_write はボードの入出力の共通の宣言 std/gpio.pico）
 // with: std/std.pico
-extern fn led_set(on: bool)
-
+// with: std/gpio.pico
 var count: u32 = 0
 
 export fn tick() {
-    led_set(count % 2 == 0)
+    gpio_write(0, count % 2 == 0)
     count += 1
     delay_ms(500)
 }
@@ -56,7 +55,7 @@ PC の道具は1つのコマンド `pps` にまとまっています（DESIGN.md
 
 `pps run` は C の VM で作った PC 用のホスト `pps_run`（上の CMake のビルドで `build/vm/pps_run` にできる）を呼びます。
 `pps_run` が用意するネイティブ関数は標準の `write_str`・`millis`・`delay_ms`・`micros`、`write_f32`・`fmt_f32`、
-入力の `read_byte`（標準入力から）とテスト用のものだけで、LED などのボードの関数は PC では使えません
+入力の `read_byte`（標準入力から）、ボードの入出力（`std/gpio.pico` など。試験用の偽の機器につながる）とテスト用のものです
 （プレイグラウンドには仮想の LED・ボタンと入力欄があります）。
 
 ```sh
@@ -97,7 +96,8 @@ compiler/    コンパイラ ppsc とバインド生成 ppsbind（Rust）
 tools/       アセンブラ ppsasm、逆アセンブラ ppsdis、テスト用ツール（Rust）
 bind/        ネイティブ関数のバインド（C++ ヘッダ、Rust の pps-native）とサイズ計測
 std/         標準のライブラリ std.pico（write_str・millis・delay_ms・micros と print の書き出し）、std_f32.pico、数学の math.pico・math_f32.pico・math_libm.pico、
-             文字列の str.pico、ビットの bits.pico、CRC の crc.pico、時間の time.pico、入力の io.pico
+             文字列の str.pico、ビットの bits.pico、CRC の crc.pico、時間の time.pico、入力の io.pico、
+             ボードの入出力の gpio.pico・i2c.pico・spi.pico・uart.pico・adc.pico・pwm.pico（エラーの名前は hal.pico）
 spec/        バイトコード・デバッグ情報・文法の仕様
 docs/        設計書と開発者向けの資料
 tests/       VM・コンパイラ・e2e・バインド・ファジング・数学（C の libm との比較）のテスト

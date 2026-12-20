@@ -1,0 +1,12 @@
+// UART（DESIGN.md §4.8）。ボードの入出力の共通の宣言で、用意するポートはこのファイルの関数をすべて用意する：
+//   ppsc main.pico std/std.pico std/uart.pico -o prog.ppb
+// port はポートの番号（NuttX は /dev/ttySN の N。コンソールの UART は std/io.pico の read_byte と write_str で使う）。
+// 失敗は負の値（-1 一般（開いていない・開けない）、-4 番号・速さが範囲の外。名前は std/hal.pico）。
+// ppsbind-include: "pps_hal.h"
+
+// 8N1、baud ボーで開く（開き直すと速さを変える）。0 なら成功
+extern fn uart_open(port: u8, baud: u32) -> i32                 // ppsbind: pps_hal_uart_open
+// d を送る。戻り値は送ったバイト数（送りのバッファが空くまで待つ）
+extern fn uart_write(port: u8, d: &[u8]) -> i32                 // ppsbind: pps_hal_uart_write
+// 届いている分を buf に読み、バイト数を返す（待たない。なければ 0）
+extern fn uart_read(port: u8, buf: &mut [u8]) -> i32            // ppsbind: pps_hal_uart_read

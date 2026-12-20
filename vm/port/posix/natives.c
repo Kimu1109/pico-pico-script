@@ -9,6 +9,7 @@
  * PPS_RUN_BIND を定義したビルドでは、テスト用に C（ppsbind）・C++（pps_bind.hpp）・Rust（pps-native）で
  * バインドした表（tests/bind/）も結合する。各表が name_hash 順に並んでいることを確かめてから
  * 1つの表にまとめて並べ替え、natives_sorted = 1 で使う（DESIGN.md §6.1）。
+ * ボードの入出力（std/gpio.pico など、vm/port/hal/）は、試験用の偽の機器（hal_fake.c）につないで結合する（PPS_RUN_HAL）。
  * f32 のビルド（PPS_RUN_MATH_LIBM）では、C の libm を呼ぶ数学のネイティブ（std/math_libm.pico、vm/port/math/）も結合する。
  */
 #define _POSIX_C_SOURCE 200112L /* clock_gettime・nanosleep・poll */
@@ -23,6 +24,9 @@
 
 #include "natives.h"
 #include "pps_bind.h"
+#ifdef PPS_RUN_HAL
+#include "pps_hal_bind.h"
+#endif
 #ifdef PPS_RUN_MATH_LIBM
 #include "pps_math_libm.h"
 #endif
@@ -233,15 +237,15 @@ extern const pps_native_def *const pps_test_cxx_natives; /* C++ の表は pps::s
 extern const uint16_t pps_test_cxx_natives_count;
 extern const pps_native_def pps_test_rust_natives[];
 extern const uint16_t pps_test_rust_natives_count;
-#define MAX_NATIVES 160
+#define MAX_NATIVES 200
 #else
-#define MAX_NATIVES (N_BASE + 32)
+#define MAX_NATIVES (N_BASE + 64)
 #endif
 
 static pps_native_def merged[MAX_NATIVES];
 static uint16_t n_merged;
 
-#if defined(PPS_RUN_BIND) || defined(PPS_RUN_MATH_LIBM)
+#if defined(PPS_RUN_BIND) || defined(PPS_RUN_MATH_LIBM) || defined(PPS_RUN_HAL)
 static int add_table(const char *what, const pps_native_def *t, uint16_t n)
 {
     uint16_t i;
@@ -275,6 +279,11 @@ const pps_native_def *pps_posix_natives(uint16_t *n)
         d.fn = base[i].fn;
         merged[n_merged++] = d;
     }
+#ifdef PPS_RUN_HAL
+    if (!add_table("hal (std/gpio.pico ...)", pps_hal_natives, pps_hal_natives_count)) {
+        return NULL;
+    }
+#endif
 #ifdef PPS_RUN_MATH_LIBM
     if (!add_table("math (std/math_libm.pico)", pps_math_libm_natives, pps_math_libm_natives_count)) {
         return NULL;

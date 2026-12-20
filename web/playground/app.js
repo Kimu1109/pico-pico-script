@@ -1,6 +1,6 @@
 // app.js — プレイグラウンドのページ（DESIGN.md §5.2）
 // - 入力のたびに wasm のコンパイラでコンパイルし、エラーの行に印を付ける（std.pico・board.pico といつも一緒に。
-//   `// with: std/math.pico` などと書いた標準のライブラリ（math・math_f32・math_libm・str・bits・crc・time・io の .pico）も渡す）
+//   `// with: std/math.pico` などと書いた標準のライブラリ（math・math_f32・math_libm・str・bits・crc・time・io・gpio・hal の .pico）も渡す）
 // - 実行は Web Worker（worker.js）。停止は Worker ごと terminate
 // - ソースは localStorage に保存し、「共有」で URL（#code=…）にする
 import { loadCompiler } from './pps.js';
@@ -29,7 +29,7 @@ let compiler = null;
 let boardSrc = '';
 let stdSrc = '';
 // `// with:` で選べる標準のライブラリ（名前 → ソース）。math_libm.pico のネイティブは JavaScript の Math（pps.js）
-const MATH_LIBS = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico'];
+const MATH_LIBS = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico', 'gpio.pico', 'hal.pico'];
 const mathSrc = {};
 
 // ソースの `// with: …/NAME` のうち、ページにある標準のライブラリ

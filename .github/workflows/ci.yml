@@ -169,11 +169,15 @@ jobs:
         run: |
           sh vm/port/nuttx/build.sh rp2350
           cp build-nuttx/nuttx/nuttx.uf2 dist/pps-rp2350-nsh.uf2
+      - name: rp2350 (ボードの入出力 PPS_HAL=1、usbnsh)
+        run: |
+          PPS_HAL=1 sh vm/port/nuttx/build.sh rp2350 usbnsh
+          cp build-nuttx/nuttx/nuttx.uf2 dist/pps-rp2350-usbnsh-hal.uf2
       - name: VM の大きさ（bench/README.md）
         run: sh bench/measure_vm.sh
       - name: Lua 5.4 との比較（PC の時間と ARM の Flash、bench/README.md）
         run: sh bench/measure_lua.sh
-      # Pico 2 に書き込める UF2（usbnsh は USB の NSH で pps bench 入り、nsh は UART0 の NSH）
+      # Pico 2 に書き込める UF2（usbnsh は USB の NSH で pps bench 入り、nsh は UART0 の NSH、usbnsh-hal はボードの入出力入り）
       - uses: actions/upload-artifact@v4
         with:
           name: pps-rp2350-uf2

@@ -9,7 +9,8 @@
 #
 # 環境変数：WORK（作業ディレクトリ、既定 build-nuttx）、NUTTX_DIR・APPS_DIR（既にあるソースを使うとき）、
 #           PPS_BENCH=1（Lua 5.4 との比較 pps bench も入れる。Lua のソースを lua.org から取る）、
-#           PPS_MATH_LIBM=1（C の libm を呼ぶ数学のネイティブ std/math_libm.pico も入れる。Kconfig の PPS_MATH_LIBM）。
+#           PPS_MATH_LIBM=1（C の libm を呼ぶ数学のネイティブ std/math_libm.pico も入れる。Kconfig の PPS_MATH_LIBM）、
+#           PPS_HAL=1（ボードの入出力 std/gpio.pico などのネイティブと、そのドライバを入れる。Kconfig の PPS_HAL）。
 # 既定では下の NUTTX_REV・APPS_REV を取ってくる（動作を確かめた版）。
 # 必要なもの：git、make、python3、kconfig-frontends（kconfig-tweak）、genromfs、xxd、
 #   rp2350 では arm-none-eabi-gcc。
@@ -51,6 +52,8 @@ rm -rf "$ext"
 mkdir -p "$ext/vm"
 cp "$port"/Kconfig "$port"/Make.defs "$port"/Makefile "$port"/CMakeLists.txt "$port"/*.c "$port"/*.h "$ext/"
 cp -R "$root/vm/src" "$root/vm/include" "$ext/vm/"
+mkdir -p "$ext/vm/port/hal"
+cp "$root/vm/port/hal/pps_hal.h" "$ext/vm/port/hal/"
 
 # PPS_BENCH=1：Lua 5.4 との比較（pps bench、bench/README.md）も入れる。Lua は 32 ビット整数・float の構成にする
 LUA_VERSION=5.4.9
@@ -88,6 +91,13 @@ configure() { # configure BOARD:CONFIG
             kconfig-tweak --disable LIBM_NONE
             kconfig-tweak --enable LIBM_TOOLCHAIN
         fi
+    fi
+    # PPS_HAL=1：ボードの入出力。ドライバの設定はボードごと（rp2350 は下で足す）。UART は termios で速さを変える
+    if [ "${PPS_HAL:-0}" = 1 ]; then
+        kconfig-tweak --enable PPS_HAL
+        kconfig-tweak --set-val PPS_MAX_SLOTS 40
+        kconfig-tweak --enable SERIAL_TERMIOS
+        kconfig-tweak --enable DEV_GPIO
     fi
 }
 
@@ -146,6 +156,18 @@ rp2350)
     # ARM_M_MEMCPY は有効にしない：実機で USB の NSH が応答しなくなる（bench/README.md の「実機での確認」）
     kconfig-tweak --enable ARM_M_MEMSET
     kconfig-tweak --enable ARM_M_MEMMOVE
+    # PPS_HAL=1：RP2350 の I2C0（GPIO 4・5）、SPI0（16〜19）、UART1（20・21、/dev/ttyS1）、ADC（GPIO 26〜28 と温度）、
+    # PWM1・PWM4（GPIO 2・3・8・9。UART0 の 0・1 とぶつからないもの）の
+    # ドライバを入れる（ピンの割り当ては NuttX のボードの既定。README.md の「ボードの入出力」）
+    if [ "${PPS_HAL:-0}" = 1 ]; then
+        for o in I2C I2C_DRIVER RP23XX_I2C RP23XX_I2C0 RP23XX_I2C_DRIVER \
+                 SPI SPI_DRIVER SPI_EXCHANGE RP23XX_SPI RP23XX_SPI0 RP23XX_SPI_DRIVER \
+                 RP23XX_UART1 ADC ANALOG RP23XX_ADC RP23XX_ADC_CHANNEL0 RP23XX_ADC_CHANNEL1 \
+                 RP23XX_ADC_CHANNEL2 RP23XX_ADC_TEMPERATURE PWM RP23XX_PWM RP23XX_PWM1 RP23XX_PWM4; do
+            kconfig-tweak --enable "$o"
+        done
+        kconfig-tweak --set-val PWM_NCHANNELS 2
+    fi
     if ! command -v picotool >/dev/null 2>&1; then
         echo "picotool がないので UF2 は作りません（ELF の nuttx だけ）" >&2
         kconfig-tweak --disable RP23XX_UF2_BINARY

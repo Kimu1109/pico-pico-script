@@ -1,0 +1,28 @@
+// requires: hal
+// with: ../../std/std.pico
+// with: ../../std/hal.pico
+// with: ../../std/spi.pico
+// with: ../../std/uart.pico
+// with: ../../std/adc.pico
+// with: ../../std/pwm.pico
+// SPI・UART・ADC・PWM（std/spi.pico など）を pps_run の偽の機器で（SPI と UART はループバック）
+// expect: spi 0 3 [1 2 3] 2 [9 255] -4
+// expect: uart -1 0 5 [hello] 0
+// expect: adc 0 4095 -4
+// expect: pwm 0 0 -4
+var rx: [u8; 8]
+
+export fn main() {
+    var c = spi_config(0, 1000000, 0)
+    var n = spi_transfer(0, 0, &[1, 2, 3], &mut rx[0..3])
+    print("spi ", c, " ", n, " [", rx[0], " ", rx[1], " ", rx[2], "] ")
+    n = spi_transfer(0, 0, &[9], &mut rx[0..2])                 // tx が短ければ 0xFF を送る
+    println(n, " [", rx[0], " ", rx[1], "] ", spi_config(0, 1000000, 4))
+    var e = uart_write(1, "x")                                  // 開く前
+    var o = uart_open(1, 115200)
+    var w = uart_write(1, "hello")
+    var r = uart_read(1, &mut rx)
+    println("uart ", e, " ", o, " ", w, " [", rx[0..r], "] ", uart_read(1, &mut rx))
+    println("adc ", adc_read(0), " ", adc_read(3), " ", adc_read(9))
+    println("pwm ", pwm_set(2, 1000, 32768), " ", pwm_set(2, 0, 0), " ", pwm_set(99, 1000, 0))
+}

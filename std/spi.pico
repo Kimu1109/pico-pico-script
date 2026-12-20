@@ -1,0 +1,11 @@
+// SPI のマスター（DESIGN.md §4.8）。ボードの入出力の共通の宣言で、用意するポートはこのファイルの関数をすべて用意する：
+//   ppsc main.pico std/std.pico std/spi.pico -o prog.ppb
+// bus はポートのバスの番号（NuttX は /dev/spiN の N）、cs はチップセレクトの番号（ポートが決める。NuttX は SPIDEV_USER(cs)）。
+// 失敗は負の値（-1 一般、-3 時間切れ、-4 番号・設定が範囲の外。名前は std/hal.pico）。
+// ppsbind-include: "pps_hal.h"
+
+// 速さ（Hz）とモード（0〜3。CPOL・CPHA）を決める。0 なら成功
+extern fn spi_config(bus: u8, hz: u32, mode: u8) -> i32                       // ppsbind: pps_hal_spi_config
+// cs を選んで、tx と rx の長い方のバイト数だけ同時に送受信する（tx が短ければ残りは 0xFF を送り、rx が短ければ
+// 余った受信は捨てる。片方は空でよい）。戻り値は送受信したバイト数
+extern fn spi_transfer(bus: u8, cs: u8, tx: &[u8], rx: &mut [u8]) -> i32      // ppsbind: pps_hal_spi_transfer

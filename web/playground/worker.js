@@ -10,6 +10,7 @@ import { loadVM, parsePpd, describeTrap } from './pps.js';
 
 const TICK_MS = 10;
 const buttons = [false, false];
+const leds = Array(8).fill(false); // gpio_read で LED のピンを読むとき
 const enc = new TextEncoder();
 let input = new Uint8Array(0); // まだ読まれていない入力
 let inPos = 0;
@@ -49,8 +50,12 @@ const board = {
     micros: () => Math.floor((performance.now() - t0) * 1000),
     readByte: () => (inPos < input.length ? input[inPos++] : -1),
     led: (n, on) => {
-        if (n < 8) postMessage({ type: 'led', n, on });
+        if (n < 8) {
+            leds[n] = on;
+            postMessage({ type: 'led', n, on });
+        }
     },
+    ledState: (n) => !!leds[n],
     button: (n) => !!buttons[n],
     delay: (ms) => {
         flush();

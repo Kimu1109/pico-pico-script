@@ -212,6 +212,9 @@ int main(int argc, char **argv)
 #ifdef PPS_RUN_BIND
         fputs("bind ", stdout);
 #endif
+#ifdef PPS_RUN_HAL
+        fputs("hal ", stdout);
+#endif
 #ifdef PPS_RUN_MATH_LIBM
         fputs("libm ", stdout);
 #endif

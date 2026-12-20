@@ -66,6 +66,7 @@
         <li>ソースはこのブラウザに保存されます。「共有」で、ソースを入れた URL をコピーできます。</li>
         <li>ショートカット：Ctrl+Enter（⌘+Enter）で実行、Esc で停止。</li>
       </ul>
+      <p><code>// with: std/gpio.pico</code> を書くと、ボードの入出力の共通の宣言の <code>gpio_write</code>・<code>gpio_read</code> も使えます（ピン 0〜7 が LED、8・9 がボタン 0・1）。</p>
       <p>入力欄の行は <code>std/io.pico</code> の <code>read_line</code>・<code>read_byte</code> で読めます（<code>// with: std/io.pico</code>）。
         実行中に送った行は <code>tick</code> の合間に届きます（<code>main</code> や <code>delay_ms</code> の途中では届かないので、先に書いてから実行してください）。</p>
       <p>言語の書き方は<a href="https://github.com/Kimu1109/pico-pico-script/blob/main/docs/language.md" target="_blank" rel="noopener">言語ガイド</a>を見てください。</p>

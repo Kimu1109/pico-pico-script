@@ -639,18 +639,18 @@ export fn step(ev: u8) {
 ホストの関数は `extern fn` で宣言して呼びます。宣言はファイルにまとめ、スクリプトと一緒にコンパイラに渡します。
 
 ```pico
-extern fn gpio_write(pin: u8, on: bool)
-extern fn i2c_write(addr: u8, data: &[u8]) -> bool
-extern fn uart_read(buf: &mut [u8]) -> i32
+extern fn matrix_row(row: u8, bits: u8)
+extern fn eeprom_write(addr: u16, data: &[u8]) -> bool
+extern fn sensor_read(buf: &mut [u8]) -> i32
 
 var rx: [u8; 16]
 
 export fn main() {
-    gpio_write(25, true)
-    if !i2c_write(0x3C, &[0x00, 0xAF]) {
-        println("i2c error")
+    matrix_row(0, 0b1010_0101)
+    if !eeprom_write(0x10, &[0x00, 0xAF]) {
+        println("eeprom error")
     }
-    var n = uart_read(&mut rx)
+    var n = sensor_read(&mut rx)
     println(n)
 }
 ```
@@ -660,6 +660,44 @@ export fn main() {
 - `str` の引数は、C では `const char *s, uint32_t len`（**NUL 終端なし**）、C++ では `std::string_view`、Rust では `&[u8]` で受け取ります。
 - ホスト側の実装は、C・C++・Rust の関数からサンクを自動で作れます（[`bind/README.md`](../bind/README.md)）。
 - スクリプトの宣言とホストの関数の型が違うと、モジュールのロード時に `PPS_E_BADMOD` で断られます。
+
+### ボードの入出力（`std/gpio.pico`・`i2c`・`spi`・`uart`・`adc`・`pwm`）
+
+GPIO などは、どのボードでも同じ名前と型の宣言ファイルがあります。使うファイルだけを一緒に渡します（`// with:` の行でも）。
+用意しているポートは、そのファイルの関数をすべて用意します（NuttX は Kconfig の `PPS_HAL`、posix の `pps_run` は試験用の偽の機器、
+プレイグラウンドは GPIO だけ）。用意していないポートでは、ロード時に `PPS_E_BADMOD` になります。
+
+```pico
+// with: std/gpio.pico
+// with: std/i2c.pico
+// with: std/hal.pico
+var buf: [u8; 2]
+
+export fn main() {
+    gpio_mode(0, GPIO_OUTPUT)
+    gpio_write(0, true)
+    var n = i2c_write_read(0, 0x48, &[0x00], &mut buf)     // レジスタ 0 から 2 バイト
+    if n == HAL_NACK {
+        println("センサーが応答しません")
+    } else if n >= 0 {
+        println((buf[0] as i32 << 8) | buf[1] as i32)
+    }
+}
+```
+
+| ファイル | 関数 |
+| --- | --- |
+| gpio.pico | `gpio_mode(pin, mode)`（`GPIO_INPUT`・`GPIO_OUTPUT`・`GPIO_INPUT_PULLUP`・`GPIO_INPUT_PULLDOWN`）、`gpio_write(pin, on)`、`gpio_read(pin) -> bool` |
+| i2c.pico | `i2c_write(bus, addr, d)`・`i2c_read(bus, addr, buf)`・`i2c_write_read(bus, addr, w, r)`（間はリピーテッドスタート） |
+| spi.pico | `spi_config(bus, hz, mode)`、`spi_transfer(bus, cs, tx, rx)`（長い方のバイト数だけ同時に送受信） |
+| uart.pico | `uart_open(port, baud)`、`uart_write(port, d)`、`uart_read(port, buf)`（待たない。なければ 0） |
+| adc.pico | `adc_read(ch)`（生の値） |
+| pwm.pico | `pwm_set(ch, hz, duty)`（duty は 0〜65535、hz が 0 なら止める） |
+| hal.pico | エラーの名前 `HAL_ERROR`（-1）・`HAL_NACK`（-2）・`HAL_TIMEOUT`（-3）・`HAL_RANGE`（-4） |
+
+- 失敗はトラップにせず、負の値を返します（センサーが外れてもスクリプトは止まりません）。成功なら `i2c_*`・`spi_transfer`・`uart_*` は
+  バイト数、`spi_config`・`uart_open`・`pwm_set` は 0 です。GPIO の関数は戻り値がなく、ない番号のピンは書いても何もせず、読むと `false` です。
+- ピン・バス・チャンネルの番号はポートの番号のままです（NuttX は `/dev/gpioN` などの N。[`vm/port/nuttx/README.md`](../vm/port/nuttx/README.md)）。
 
 ## 13. ホストとのやりとり
 

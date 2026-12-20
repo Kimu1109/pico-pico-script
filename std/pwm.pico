@@ -1,0 +1,8 @@
+// PWM（DESIGN.md §4.8）。ボードの入出力の共通の宣言で、用意するポートはこのファイルの関数をすべて用意する：
+//   ppsc main.pico std/std.pico std/pwm.pico -o prog.ppb
+// ch はポートのチャンネルの番号（NuttX は /dev/pwmN の出力。1 つの N に 2 出力なら ch = N * 2 + 出力、RP2350 では GPIO の番号の
+// 下 4 ビットと同じ）。duty は 0〜65535（65535 でほぼ 100%）、hz が 0 なら止める。0 なら成功、
+// 失敗は負の値（-1 一般、-4 番号・周波数が範囲の外。名前は std/hal.pico）。同じタイマーの出力どうしは周波数が同じになる。
+// ppsbind-include: "pps_hal.h"
+
+extern fn pwm_set(ch: u8, hz: u32, duty: u16) -> i32     // ppsbind: pps_hal_pwm_set

@@ -1,0 +1,24 @@
+// requires: hal
+// with: ../../std/std.pico
+// with: ../../std/gpio.pico
+// GPIO（std/gpio.pico）を pps_run の偽のピンで：0 と 1、2 と 3 がつながっている
+// expect: pull false true false
+// expect: wire true false
+// expect: out true
+// expect: bad false
+export fn main() {
+    gpio_mode(1, GPIO_INPUT)
+    gpio_mode(3, GPIO_INPUT_PULLUP)
+    gpio_mode(5, GPIO_INPUT_PULLDOWN)
+    println("pull ", gpio_read(1), " ", gpio_read(3), " ", gpio_read(5))
+    gpio_mode(0, GPIO_OUTPUT)
+    gpio_write(0, true)
+    var a = gpio_read(1)
+    gpio_write(0, false)
+    println("wire ", a, " ", gpio_read(1))
+    gpio_mode(6, GPIO_OUTPUT)
+    gpio_write(6, true)
+    println("out ", gpio_read(6))
+    gpio_write(200, true)                    // ない番号は何もしない
+    println("bad ", gpio_read(200))
+}

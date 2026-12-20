@@ -24,7 +24,8 @@ const LIBS = [{ name: 'std.pico', src: stdSrc }, { name: 'board.pico', src: boar
 // ページの VM のネイティブ：std.pico・board.pico と、数学の std/math_libm.pico（JavaScript の Math）、入力の std/io.pico
 const mathLibmSrc = fs.readFileSync(path.join(root, 'std', 'math_libm.pico'), 'utf8');
 const ioSrc = fs.readFileSync(path.join(root, 'std', 'io.pico'), 'utf8');
-const BOARD_NATIVES = new Set([...(stdSrc + boardSrc + mathLibmSrc + ioSrc).matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
+const gpioSrc = fs.readFileSync(path.join(root, 'std', 'gpio.pico'), 'utf8');
+const BOARD_NATIVES = new Set([...(stdSrc + boardSrc + mathLibmSrc + ioSrc + gpioSrc).matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
 
 // ボード：出力を集め、LED を覚え、ボタンは buttons の値、read_byte は input（文字列）を 1 バイトずつ返す
 function makeBoard(input = '') {
@@ -49,6 +50,7 @@ function makeBoard(input = '') {
         if (n < 8) b.leds[n] = on;
     };
     b.button = (n) => !!b.buttons[n];
+    b.ledState = (n) => !!b.leds[n];
     b.delay = (ms) => {
         const end = performance.now() + ms;
         while (performance.now() < end);
@@ -121,13 +123,13 @@ const guide = picoBlocks(fs.readFileSync(path.join(root, 'docs', 'language.md'),
 let guideRun = 0;
 for (const [i, src] of guide.entries()) {
     // `// with: std/math.pico` などの行がある例は、その標準のライブラリも渡す（ページの app.js と同じ）
-    const extra = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico']
+    const extra = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico', 'gpio.pico', 'i2c.pico', 'spi.pico', 'uart.pico', 'adc.pico', 'pwm.pico', 'hal.pico']
         .filter((n) => directives(src, 'with').some((w) => w.split('/').pop() === n))
         .map((n) => ({ name: n, src: fs.readFileSync(path.join(root, 'std', n), 'utf8') }));
     const r = compiler.compile([{ name: 'example.pico', src }, ...LIBS, ...extra]);
     assert.ok(r.ok, `docs/language.md example ${i + 1}: ${JSON.stringify(r.error)}`);
-    const externs = [...src.matchAll(/^\s*extern fn (\w+)/gm)].map((m) => m[1]);
-    if (externs.some((e) => !BOARD_NATIVES.has(e))) continue; // ボードにないネイティブの例（gpio_write など）
+    const externs = [src, ...extra.map((x) => x.src)].flatMap((t) => [...t.matchAll(/^\s*extern fn (\w+)/gm)].map((m) => m[1]));
+    if (externs.some((e) => !BOARD_NATIVES.has(e))) continue; // ボードにないネイティブの例（i2c_write など）
     const board = makeBoard();
     const vm = await loadVM(vmBytes, board);
     let st = vm.load(r.ppb);
@@ -141,7 +143,7 @@ checked += guideRun;
 
 // ---- ページの例 ----
 for (const ex of EXAMPLES) {
-    const extra = ['io.pico', 'time.pico', 'str.pico']
+    const extra = ['io.pico', 'time.pico', 'str.pico', 'gpio.pico', 'hal.pico']
         .filter((n) => directives(ex.src, 'with').some((w) => w.split('/').pop() === n))
         .map((n) => ({ name: n, src: fs.readFileSync(path.join(root, 'std', n), 'utf8') }));
     const r = compiler.compile([{ name: 'main.pico', src: ex.src }, ...LIBS, ...extra]);

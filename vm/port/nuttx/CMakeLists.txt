@@ -43,11 +43,17 @@ if(CONFIG_PICO_PICO_SCRIPT)
   endif()
 
   # ネイティブの表：数学のネイティブ（Kconfig の PPS_MATH_LIBM）を入れるなら natives.pico と std/math_libm.pico から作った表
-  if(CONFIG_PPS_MATH_LIBM)
-    set(PPS_NATIVES_SRC pps_natives_math.c)
-  else()
-    set(PPS_NATIVES_SRC pps_natives.c)
+  # ボードの入出力（Kconfig の PPS_HAL）を入れるなら、std/gpio.pico などから作った表（_hal）と実装 pps_hal_nuttx.c
+  set(PPS_NATIVES_NAME pps_natives)
+  set(PPS_HAL_SRCS)
+  if(CONFIG_PPS_HAL)
+    string(APPEND PPS_NATIVES_NAME _hal)
+    set(PPS_HAL_SRCS pps_hal_nuttx.c)
   endif()
+  if(CONFIG_PPS_MATH_LIBM)
+    string(APPEND PPS_NATIVES_NAME _math)
+  endif()
+  set(PPS_NATIVES_SRC ${PPS_NATIVES_NAME}.c)
 
   # interp.c だけ -O2（振り分けを各命令に複製する。Kconfig の PPS_INTERP_O2）
   if(CONFIG_PPS_INTERP_O2)
@@ -60,6 +66,7 @@ if(CONFIG_PICO_PICO_SCRIPT)
     SRCS
     pps_main.c
     ${PPS_NATIVES_SRC}
+    ${PPS_HAL_SRCS}
     pps_tests.c
     pps_recv.c
     ${PPS_VM}/src/interp.c
@@ -70,6 +77,7 @@ if(CONFIG_PICO_PICO_SCRIPT)
     INCLUDE_DIRECTORIES
     ${PPS_VM}/include
     ${PPS_VM}/src
+    ${PPS_VM}/port/hal
     ${PPS_PORT_DIR}
     ${PPS_BENCH_INCS}
     DEFINITIONS

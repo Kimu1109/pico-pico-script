@@ -100,7 +100,13 @@ arm-none-eabi-gcc -std=c99 -Os -Ivm/include -DPPS_ENABLE_F32 -c vm/src/interp.c 
   `ppsbind natives.pico std/math_libm.pico -o …` でまとめて作ります（NuttX の `pps_natives_math.c`）。
   libm を足した分だけ Flash が増えます（Cortex-M33 の newlib で全部なら約 14 KB。`bench/README.md`）。用意しないポートでは、
   スクリプトは代わりに pico で書いた `std/math_f32.pico` を使います（名前と型は同じ）。`native_slots` は使う関数の数だけ要ります。
-- ボードの機能は、ポートごとの宣言ファイル（例：`gpio.pico`）にまとめ、スクリプトと一緒にコンパイラに渡します。
+- ボードの入出力は、周辺機器ごとの共通の宣言ファイル（`std/gpio.pico`・`i2c`・`spi`・`uart`・`adc`・`pwm`）を任意で用意します。
+  用意するファイルは、中の関数をすべて用意します（一部だけにしない）。C の関数の形は `vm/port/hal/pps_hal.h`（`pps_hal_gpio_write` など）で、
+  グルーは `ppsbind` が作ったもの `vm/port/hal/pps_hal_bind.c`（表は `pps_hal_natives`）をそのまま使えます。ほかのネイティブと 1 つの表に
+  するなら `ppsbind natives.pico std/gpio.pico … -o …` でまとめて作ります（NuttX の `pps_natives_hal.c`）。失敗はトラップにせず負の値で
+  返し（`PPS_HAL_E_*`）、番号はボードの番号のままにして、対応をポートの README に書きます。実装の例は NuttX の `pps_hal_nuttx.c`
+  （`/dev` のドライバ）と posix の `hal_fake.c`（試験用の偽の機器）です。
+- 共通の宣言にないボードの機能は、ポートごとの宣言ファイル（例：`board.pico`）にまとめ、スクリプトと一緒にコンパイラに渡します。
 - ネイティブ関数が `PPS_OK` 以外を返すと、スクリプトはそこでトラップします（エラーを伝える手段）。
 - ネイティブ関数の中から `pps_call` を呼んではいけません（再入は `PPS_E_BADMOD`）。
 - スクリプトの宣言とホストの関数の型が違うと、ロード時に sig の照合で `PPS_E_BADMOD` になります。

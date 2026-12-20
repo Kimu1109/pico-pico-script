@@ -156,6 +156,36 @@ export fn main() {
 `,
     },
     {
+        name: 'GPIO（std/gpio.pico）',
+        leds: true,
+        src: `// with: std/gpio.pico
+// ボードの入出力の共通の宣言 std/gpio.pico。ここではピン 0〜7 が LED、8・9 がボタン 0・1 です
+// （マイコンでは、ポートのピンの番号のまま。同じスクリプトが NuttX の /dev/gpioN でも動きます）
+var on = false
+var last = false
+
+export fn main() {
+    for p in 0..8 {
+        gpio_mode(p as u8, GPIO_OUTPUT)
+    }
+    gpio_mode(8, GPIO_INPUT_PULLUP)
+    gpio_write(0, true)
+}
+
+// ボタン 0 を押すたびに LED 1〜7 を切り替える
+export fn tick() {
+    var b = gpio_read(8)
+    if b && !last {
+        on = !on
+        for p in 1..8 {
+            gpio_write(p as u8, on)
+        }
+    }
+    last = b
+}
+`,
+    },
+    {
         name: '入力（read_byte）',
         input: 'Pico\n',
         expect: ['名前を入力欄に書いて Enter', 'こんにちは、Pico さん'],

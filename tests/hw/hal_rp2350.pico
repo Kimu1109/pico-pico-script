@@ -1,0 +1,65 @@
+// with: ../../std/std.pico
+// with: ../../std/hal.pico
+// with: ../../std/gpio.pico
+// with: ../../std/i2c.pico
+// with: ../../std/spi.pico
+// with: ../../std/uart.pico
+// with: ../../std/adc.pico
+// with: ../../std/pwm.pico
+// 実機（Pico 2、PPS_HAL=1 のビルド）でボードの入出力を確かめるスクリプト（vm/port/nuttx/README.md の「ボードの入出力」）。
+//   pps upload tests/hw/hal_rp2350.pico
+// 配線：UART1 の TX と RX（GPIO 20 と 21）、SPI0 の TX と RX（GPIO 19 と 16）をそれぞれ線でつなぐ。I2C0（GPIO 4・5）に
+// センサーがあれば、見つかったアドレスを出す（プルアップの抵抗が要る）。
+var rx: [u8; 8]
+var one: [u8; 1]
+
+fn check(name: str, ok: bool) {
+    println(if ok { "ok   " } else { "NG   " }, name)
+}
+
+export fn main() {
+    // GPIO：/dev/gpio0 は基板の LED（GPIO 25）。3 回点滅させる
+    gpio_mode(0, GPIO_OUTPUT)
+    for i in 0..6 {
+        gpio_write(0, i % 2 == 0)
+        delay_ms(150)
+    }
+    println("gpio1 (GPIO 6) = ", gpio_read(1))
+
+    // I2C：バス 0 のアドレス 0x08〜0x77 を探す（応答がなければ HAL_NACK）
+    print("i2c0:")
+    var found = 0
+    for a in 8..0x78 {
+        if i2c_read(0, a as u8, &mut one) >= 0 {
+            print(f" {a:02x}")
+            found += 1
+        }
+    }
+    println(if found == 0 { " (none)" } else { "" })
+
+    // SPI：ループバック
+    check("spi0 config", spi_config(0, 1000000, 0) == 0)
+    var n = spi_transfer(0, 0, &[0x12, 0x34, 0x56], &mut rx[0..3])
+    check("spi0 loopback (GPIO 19 - 16)", n == 3 && rx[0] == 0x12 && rx[1] == 0x34 && rx[2] == 0x56)
+
+    // UART：ループバック
+    check("uart1 open", uart_open(1, 115200) == 0)
+    uart_write(1, "ping")
+    delay_ms(20)
+    var r = uart_read(1, &mut rx)
+    check("uart1 loopback (GPIO 20 - 21)", r == 4 && rx[0..4] == "ping")
+
+    // ADC：チャンネル 0（GPIO 26）と温度センサー（チャンネル 4）。温度は 27 - (V - 0.706) / 0.001721
+    var raw = adc_read(4)
+    println("adc0 (GPIO 26) = ", adc_read(0), "  temp raw = ", raw)
+    if raw >= 0 {
+        var mv = raw * 3300 / 4095
+        println("temp ~ ", 27 - (mv - 706) * 1000 / 1721, " C")
+    }
+
+    // PWM：チャンネル 2（PWM1 A、GPIO 2）に 1 kHz・25%（オシロスコープか LED で確かめる）。2 秒後に止める
+    check("pwm2 1 kHz 25%", pwm_set(2, 1000, 16384) == 0)
+    delay_ms(2000)
+    check("pwm2 stop", pwm_set(2, 0, 0) == 0)
+    check("range errors", pwm_set(99, 1000, 0) == HAL_RANGE || pwm_set(99, 1000, 0) == HAL_ERROR)
+}

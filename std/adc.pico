@@ -1,0 +1,7 @@
+// ADC（DESIGN.md §4.8）。ボードの入出力の共通の宣言で、用意するポートはこのファイルの関数をすべて用意する：
+//   ppsc main.pico std/std.pico std/adc.pico -o prog.ppb
+// ch はポートのチャンネルの番号（NuttX は /dev/adc0 のチャンネル）。戻り値は変換した生の値（RP2350 なら 12 ビットの 0〜4095）、
+// 失敗は負の値（-1 一般、-3 時間切れ、-4 チャンネルが範囲の外。名前は std/hal.pico）。
+// ppsbind-include: "pps_hal.h"
+
+extern fn adc_read(ch: u8) -> i32               // ppsbind: pps_hal_adc_read

@@ -159,7 +159,7 @@ fn c_str(s: &str) -> String {
 }
 
 /// `ppsctest embed`：e2e テストを NuttX ポート（vm/port/nuttx）のセルフテスト用の C ソースにする。
-/// `// requires: bind`・`// load:`・`// args:` のテストと、std/std_f32.pico を使うテストは入れない（そのポートには
+/// `// requires: bind`・`// requires: hal`（posix の偽の機器）・`// load:`・`// args:` のテストと、std/std_f32.pico を使うテストは入れない（そのポートには
 /// テスト用のバインドや pps_run のオプション、任意の標準の write_f32 がない）。`// requires: libm` のテストは、数学の
 /// ネイティブ（CONFIG_PPS_MATH_LIBM）があるときだけ走らせる印を付けて入れる。
 fn embed(files: &[PathBuf]) -> Result<String, String> {
@@ -175,7 +175,7 @@ fn embed(files: &[PathBuf]) -> Result<String, String> {
     for f in &files {
         let src = std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
         let req = directives(&src, "requires");
-        if req.iter().any(|r| r == "bind")
+        if req.iter().any(|r| r == "bind" || r == "hal")
             || !directives(&src, "load").is_empty()
             || !directives(&src, "args").is_empty()
             || directives(&src, "with").iter().any(|w| w.ends_with("std_f32.pico"))

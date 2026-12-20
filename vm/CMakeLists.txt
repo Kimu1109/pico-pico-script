@@ -20,6 +20,10 @@ endif()
 # PC 上のテスト用ホスト
 add_executable(pps_run port/posix/pps_run.c port/posix/natives.c port/posix/ppd.c)
 target_link_libraries(pps_run PRIVATE ppsvm)
+# ボードの入出力（std/gpio.pico・i2c・spi・uart・adc・pwm、DESIGN.md §4.8）を試験用の偽の機器につなぐ
+target_sources(pps_run PRIVATE port/posix/hal_fake.c port/hal/pps_hal_bind.c)
+target_include_directories(pps_run PRIVATE port/hal)
+target_compile_definitions(pps_run PRIVATE PPS_RUN_HAL)
 # f32 のビルドでは、C の libm を呼ぶ数学のネイティブ（std/math_libm.pico、DESIGN.md §4.8）も入れる
 if(PPS_ENABLE_F32)
     target_sources(pps_run PRIVATE port/math/pps_math_libm.c)

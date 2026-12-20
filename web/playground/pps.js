@@ -84,6 +84,12 @@ export async function loadVM(bytes, board) {
             millis: () => board.millis() >>> 0,
             micros: () => board.micros() >>> 0,
             read_byte: () => board.readByte() | 0,
+            // std/gpio.pico：ピン 0〜7 は LED、8・9 はボタン（それ以外は書いても何もせず、読むと false）
+            gpio_mode: () => {},
+            gpio_write: (pin, on) => {
+                if (pin < 8) board.led(pin, !!on);
+            },
+            gpio_read: (pin) => (pin < 8 ? (board.ledState?.(pin) ? 1 : 0) : pin < 10 ? (board.button(pin - 8) ? 1 : 0) : 0),
             led_set: (n, on) => board.led(n, !!on),
             button_read: (n) => (board.button(n) ? 1 : 0),
             delay_ms: (ms) => board.delay(ms >>> 0),

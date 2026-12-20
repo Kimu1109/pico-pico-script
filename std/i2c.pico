@@ -1,0 +1,12 @@
+// I2C のマスター（DESIGN.md §4.8）。ボードの入出力の共通の宣言で、用意するポートはこのファイルの関数をすべて用意する：
+//   ppsc main.pico std/std.pico std/i2c.pico -o prog.ppb
+// bus はポートのバスの番号（NuttX は /dev/i2cN の N）、addr は 7 ビットのアドレス。戻り値は送った・受けたバイト数、
+// 失敗は負の値（-1 一般、-2 応答なし（NACK）、-3 時間切れ、-4 バスの番号が範囲の外。名前は std/hal.pico）。
+// ppsbind-include: "pps_hal.h"
+
+// d を送る
+extern fn i2c_write(bus: u8, addr: u8, d: &[u8]) -> i32                       // ppsbind: pps_hal_i2c_write
+// buf の長さだけ受ける
+extern fn i2c_read(bus: u8, addr: u8, buf: &mut [u8]) -> i32                  // ppsbind: pps_hal_i2c_read
+// w を送り、止めずに（リピーテッドスタート）r の長さだけ受ける。レジスタを読むとき。戻り値は受けたバイト数
+extern fn i2c_write_read(bus: u8, addr: u8, w: &[u8], r: &mut [u8]) -> i32    // ppsbind: pps_hal_i2c_write_read

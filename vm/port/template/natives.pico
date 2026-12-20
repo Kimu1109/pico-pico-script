@@ -2,7 +2,8 @@
 // std/io.pico の read_byte を、port.h の関数に結ぶ（read_byte が要らなければ消してよい）。
 // ビルドで ppsbind がグルーコード（サンクと name_hash 順の表）を生成する：
 //   ppsbind vm/port/template/natives.pico -o natives_bind.c --header natives_bind.h --table port_natives
-// 自分のボードの関数（GPIO など）も、ここに extern fn を足し、port.h と port.c に実装を書く。
+// ボードの入出力は共通の宣言（std/gpio.pico など。C の関数の形は vm/port/hal/pps_hal.h、グルーは vm/port/hal/pps_hal_bind.c）を使う。
+// それ以外の自分のボードの関数は、ここに extern fn を足し、port.h と port.c に実装を書く。
 // スクリプトのコンパイルには std/std.pico（と、足した宣言のファイル）を使う。
 // ppsbind-include: "port.h"
 extern fn write_str(s: str)          // ppsbind: port_write_str

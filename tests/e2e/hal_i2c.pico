@@ -1,0 +1,25 @@
+// requires: hal
+// with: ../../std/std.pico
+// with: ../../std/hal.pico
+// with: ../../std/i2c.pico
+// I2C（std/i2c.pico）を pps_run の偽のセンサー（バス 0、アドレス 0x48、16 バイトのレジスタ）で
+// expect: id 1 72
+// expect: temp 2 25.0
+// expect: write 3 read 2 171 205
+// expect: nack true range true
+var rx: [u8; 4]
+
+export fn main() {
+    var n = i2c_write_read(0, 0x48, &[0x00], &mut rx[0..1])     // レジスタ 0（ID）
+    println("id ", n, " ", rx[0])
+    n = i2c_write_read(0, 0x48, &[0x01], &mut rx[0..2])         // 温度（1/16 ℃）
+    var raw = (rx[0] as i32 << 8) | rx[1] as i32
+    println("temp ", n, " ", raw / 16, ".", raw % 16 * 10 / 16)
+    var w = i2c_write(0, 0x48, &[0x05, 0xAB, 0xCD])             // レジスタ 5 から書く
+    i2c_write(0, 0x48, &[0x05])
+    var r = i2c_read(0, 0x48, &mut rx[0..2])
+    println("write ", w, " read ", r, " ", rx[0], " ", rx[1])
+    var e1 = i2c_write(0, 0x50, &[0x00])                        // いないアドレス
+    var e2 = i2c_read(3, 0x48, &mut rx)                         // ないバス
+    println("nack ", e1 == HAL_NACK, " range ", e2 == HAL_RANGE)
+}

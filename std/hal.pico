@@ -1,0 +1,7 @@
+// ボードの入出力（std/gpio.pico・i2c・spi・uart・adc・pwm、DESIGN.md §4.8）が返すエラーの値。名前で比べたいときだけ一緒に渡す：
+//   ppsc main.pico std/std.pico std/hal.pico std/i2c.pico -o prog.ppb
+// 失敗はトラップにせず、負の戻り値で返す（センサーが外れてもスクリプトは止まらず、リトライや別の処理を選べる）。
+const HAL_ERROR: i32 = -1        // 一般の失敗（機器がない・開けない・ポートが用意していない）
+const HAL_NACK: i32 = -2         // 応答がない（I2C の NACK など）
+const HAL_TIMEOUT: i32 = -3      // 時間切れ
+const HAL_RANGE: i32 = -4        // 番号・設定が範囲の外

@@ -574,3 +574,11 @@ pico の版の f32 の関数を全部使うと 4622 B＋ROM 64 B。2026-12-20 �
 bss が +96 B（`PPS_MAX_SLOTS` を 16 → 40）でした（2026-12-20）。
 
 実機（RP2350）での速さは、`bench/math_speed_f32.pico`・`bench/math_speed_libm.pico` で測ります（手順は `vm/port/nuttx/README.md`、まだ測っていない）。
+
+## ボードの入出力（std/gpio.pico など、P20、2026-12-20）
+
+`PPS_HAL=1 sh vm/port/nuttx/build.sh rp2350 usbnsh` の `nuttx` の text は 290,292 B で、`PPS_HAL` なしの 277,320 B より
+12,972 B 増えました。そのうち pps の側は 2,394 B（実装 `pps_hal_nuttx.c` 1,578 B、13 個のグルーと表 816 B。bss は 772 B で、
+SPI のバッファ 2 × 256 B と開いた fd の表）で、残りは NuttX の I2C・SPI・ADC・PWM・UART1・GPIO のドライバと termios です。
+`PPS_HAL` を入れないビルドは変わりません。実機での動作の確認は `vm/port/nuttx/README.md` の手順（`tests/hw/hal_rp2350.pico`）で、
+まだ記録はありません。

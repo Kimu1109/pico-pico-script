@@ -163,6 +163,20 @@ target_include_directories(pps_nuttx_host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nu
 target_link_libraries(pps_nuttx_host PRIVATE ppsvm)
 set_target_properties(pps_nuttx_host PROPERTIES C_EXTENSIONS ON) # clock_gettime / open
 add_test(NAME nuttx.host_selftest COMMAND pps_nuttx_host selftest)
+# ボードの入出力（Kconfig の PPS_HAL）を入れた形：表は pps_natives_hal.c。PC では周辺機器のドライバがないので、
+# pps_hal_nuttx.c は周辺機器ごとの設定なし（どれも -1 を返す）でビルドする
+add_executable(pps_nuttx_host_hal
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_main.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_natives_hal.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_hal_nuttx.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_tests.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_recv.c)
+target_include_directories(pps_nuttx_host_hal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nuttx ${PROJECT_SOURCE_DIR}/vm/port/nuttx
+                           ${PROJECT_SOURCE_DIR}/vm/port/hal)
+target_compile_definitions(pps_nuttx_host_hal PRIVATE CONFIG_PPS_HAL=1)
+target_link_libraries(pps_nuttx_host_hal PRIVATE ppsvm)
+set_target_properties(pps_nuttx_host_hal PROPERTIES C_EXTENSIONS ON)
+add_test(NAME nuttx.host_selftest_hal COMMAND pps_nuttx_host_hal selftest)
 if(PPS_ENABLE_F32)
     # 数学のネイティブ（Kconfig の PPS_MATH_LIBM）を入れた形：表は pps_natives_math.c
     add_executable(pps_nuttx_host_libm
@@ -190,13 +204,30 @@ if(PPS_BUILD_TOOLS)
              COMMAND ${PPSCTEST} embed --check -o ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_tests.c ${PPS_E2E_ALL})
     set(PPS_NX ${PROJECT_SOURCE_DIR}/vm/port/nuttx)
     set(PPS_NX_GEN ${CMAKE_BINARY_DIR}/nuttx-gen)
+    set(PPS_STD ${PROJECT_SOURCE_DIR}/std)
+    set(PPS_HAL_DECLS "'${PPS_STD}/gpio.pico' '${PPS_STD}/i2c.pico' '${PPS_STD}/spi.pico' '${PPS_STD}/uart.pico' '${PPS_STD}/adc.pico' '${PPS_STD}/pwm.pico'")
     add_test(NAME nuttx.natives_up_to_date
              COMMAND sh -c "mkdir -p '${PPS_NX_GEN}' && \
                  '${PPSBIND}' '${PPS_NX}/natives.pico' -o '${PPS_NX_GEN}/pps_natives.c' --header '${PPS_NX_GEN}/pps_natives.h' --table pps_nuttx_natives && \
                  cmp '${PPS_NX_GEN}/pps_natives.c' '${PPS_NX}/pps_natives.c' && cmp '${PPS_NX_GEN}/pps_natives.h' '${PPS_NX}/pps_natives.h' && \
                  '${PPSBIND}' '${PPS_NX}/natives.pico' '${PROJECT_SOURCE_DIR}/std/math_libm.pico' -o '${PPS_NX_GEN}/pps_natives_math.c' \
                      --header '${PPS_NX_GEN}/pps_natives_math.h' --table pps_nuttx_natives && \
-                 cmp '${PPS_NX_GEN}/pps_natives_math.c' '${PPS_NX}/pps_natives_math.c' && cmp '${PPS_NX_GEN}/pps_natives_math.h' '${PPS_NX}/pps_natives_math.h'")
+                 cmp '${PPS_NX_GEN}/pps_natives_math.c' '${PPS_NX}/pps_natives_math.c' && cmp '${PPS_NX_GEN}/pps_natives_math.h' '${PPS_NX}/pps_natives_math.h' && \
+                 '${PPSBIND}' '${PPS_NX}/natives.pico' ${PPS_HAL_DECLS} -o '${PPS_NX_GEN}/pps_natives_hal.c' \
+                     --header '${PPS_NX_GEN}/pps_natives_hal.h' --table pps_nuttx_natives && \
+                 cmp '${PPS_NX_GEN}/pps_natives_hal.c' '${PPS_NX}/pps_natives_hal.c' && cmp '${PPS_NX_GEN}/pps_natives_hal.h' '${PPS_NX}/pps_natives_hal.h' && \
+                 '${PPSBIND}' '${PPS_NX}/natives.pico' '${PROJECT_SOURCE_DIR}/std/math_libm.pico' ${PPS_HAL_DECLS} -o '${PPS_NX_GEN}/pps_natives_hal_math.c' \
+                     --header '${PPS_NX_GEN}/pps_natives_hal_math.h' --table pps_nuttx_natives && \
+                 cmp '${PPS_NX_GEN}/pps_natives_hal_math.c' '${PPS_NX}/pps_natives_hal_math.c' && cmp '${PPS_NX_GEN}/pps_natives_hal_math.h' '${PPS_NX}/pps_natives_hal_math.h'")
+    # 実機でボードの入出力を確かめるスクリプト（vm/port/nuttx/README.md）がコンパイルできること
+    add_test(NAME hal.hw_script_compiles
+             COMMAND ${PPS_CARGO_DIR}/debug/pps build ${CMAKE_CURRENT_SOURCE_DIR}/hw/hal_rp2350.pico -o ${CMAKE_BINARY_DIR}/hal_rp2350.ppb)
+    # ボードの入出力の共通のグルー vm/port/hal/pps_hal_bind.c（posix の pps_run が使う）が、std/ の宣言と合っていること
+    add_test(NAME hal.bind_up_to_date
+             COMMAND sh -c "mkdir -p '${CMAKE_BINARY_DIR}/hal' && '${PPSBIND}' ${PPS_HAL_DECLS} -o '${CMAKE_BINARY_DIR}/hal/pps_hal_bind.c' \
+                     --header '${CMAKE_BINARY_DIR}/hal/pps_hal_bind.h' --table pps_hal_natives && \
+                 cmp '${CMAKE_BINARY_DIR}/hal/pps_hal_bind.c' '${PROJECT_SOURCE_DIR}/vm/port/hal/pps_hal_bind.c' && \
+                 cmp '${CMAKE_BINARY_DIR}/hal/pps_hal_bind.h' '${PROJECT_SOURCE_DIR}/vm/port/hal/pps_hal_bind.h'")
     # Lua との比較（bench/）に埋め込んだ処理（bench_data.c）が、bench/workloads/ と合っていること
     file(GLOB PPS_BENCH_ALL CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/bench/workloads/*.pico)
     add_test(NAME bench.data_up_to_date
