@@ -1,0 +1,35 @@
+// with: ../../std/std.pico
+// with: ../../std/str.pico
+// 文字列の操作と数の読み取り（std/str.pico）
+// expect: [Hello, World] 9 6 10 false 0
+// expect: true true false -1 1 true
+// expect: <a><b><><c> z 0 3
+// expect: -123 true 255 5 -2147483648 true
+// expect: 0 false 4294967295 true 0 false
+// expect: 0 false 0 false 7 0 false
+// expect: HELLO! helLO! 15 -1 7 true false
+// expect: -------- 2 81 113
+var rest: str
+
+export fn main() {
+    var s = "  Hello, World  "
+    println("[", trim(s), "] ", find(s, "World"), " ", find_byte(s, 'o'), " ", rfind_byte(s, 'o'), " ", contains(s, "xyz"), " ", find(s, ""))
+    println(starts_with("abc", "ab"), " ", ends_with("abc", "bc"), " ", starts_with("a", "ab"), " ", compare("abc", "abd"), " ", compare("ab", "a"), " ", eq_ignore_case("AbC", "aBc"))
+    rest = "a,b,,c"
+    while rest.len > 0 {
+        print("<", before(rest, ','), ">")
+        rest = after(rest, ',')
+    }
+    println(" ", field("x;y;z", ';', 2), " ", field("x;y", ';', 5).len, " ", count_byte("banana", 'a'))
+    println(parse_i32(" -123 "), " ", parse_ok(), " ", parse_u32("0xFF"), " ", parse_u32("0B101"), " ", parse_i32("-2147483648"), " ", parse_ok())
+    println(parse_i32("2147483648"), " ", parse_ok(), " ", parse_u32("4294967295"), " ", parse_ok(), " ", parse_u32("4294967296"), " ", parse_ok())
+    println(parse_u32("12a"), " ", parse_ok(), " ", parse_i32(""), " ", parse_ok(), " ", parse_i32("+7"), " ", parse_u32("0x"), " ", parse_ok())
+    var b: [u8; 8]
+    var n = copy_bytes(&mut b, "hello!")
+    ascii_upper(&mut b[0..n])
+    print(b[0..n], " ")
+    ascii_lower(&mut b[0..3])
+    println(b[0..n], " ", digit_value('f', 16), " ", digit_value('g', 16), " ", digit_value('7', 8), " ", is_space('\t'), " ", is_alnum('_'))
+    fill(&mut b, '-')
+    println(b[0..8], " ", copy_bytes(&mut b[0..2], "xyz"), " ", to_upper('q'), " ", to_lower('Q'))
+}

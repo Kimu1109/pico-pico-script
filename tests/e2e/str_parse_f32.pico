@@ -1,0 +1,23 @@
+// requires: f32
+// with: ../../std/std.pico
+// with: ../../std/str.pico
+// std/str.pico の parse_f32
+// expect: 3.250 -1500.0 0.50 10.0000 1.234568 true
+// expect: true true true true
+// expect: 0.0 false 0.0 false 0.0 false
+export fn main() {
+    var a = parse_f32("3.25")
+    var b = parse_f32(" -1.5e3 ")
+    var c = parse_f32(".5")
+    var d = parse_f32("1e30")
+    var e = parse_f32("123456789012")
+    println(f"{a:.3} {b:.1} {c:.2} {d / 1.0e29:.4} {e / 1.0e11:.6} ", parse_ok())
+    var z = parse_f32("-0")
+    println(1.0 / z < 0.0, " ", parse_f32("inf") > 3.0e38, " ", parse_f32("NaN") != parse_f32("nan"), " ", parse_f32("1e400") > 3.0e38)
+    var x = parse_f32("1.2.3")
+    print(f"{x:.1} ", parse_ok())
+    x = parse_f32("e5")
+    print(f" {x:.1} ", parse_ok())
+    x = parse_f32("2e")
+    println(f" {x:.1} ", parse_ok())
+}

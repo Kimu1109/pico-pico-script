@@ -1,0 +1,57 @@
+// 時間の補助：millis()（std/std.pico。約 49 日で 0 に戻る）の値を、戻っても正しく比べる。使うときだけ一緒に渡す：
+//   ppsc main.pico std/std.pico std/time.pico -o prog.ppb
+// pico-pico-script だけで書いてあり、ネイティブ関数も新しい命令も要らない。使わない関数はモジュールに入らない。
+// 時刻どうしの差は u32 の引き算（ラップする）で求めるので、間隔が約 24 日（2^31 ms）より短ければ正しい。
+// 待つ（スリープ）関数はない（ポートの delay_ms などを使う。ここで millis() を回して待つと CPU を使い続ける）。
+// 関数の引数・ローカルは _ で始める。
+
+// since（millis() の値）からの経過ミリ秒
+fn elapsed_ms(_since: u32) -> u32 {
+    return millis() - _since
+}
+
+// since から ms ミリ秒以上たったか
+fn timed_out(_since: u32, _ms: u32) -> bool {
+    return millis() - _since >= _ms
+}
+
+// 時刻 a が b より後か（a == b なら false）
+fn time_after(_a: u32, _b: u32) -> bool {
+    return (_a - _b) as i32 > 0
+}
+
+// ---- 周期の処理 ----
+// var blink: Ticker
+// ticker_start(&mut blink, 500)
+// loop { if tick(&mut blink) { ... 500 ms ごと ... } }
+
+struct Ticker {
+    next: u32,      // 次に tick が true になる時刻
+    period: u32,    // 周期（ミリ秒）
+}
+
+// 今から period ミリ秒ごとに始める
+fn ticker_start(_t: &mut Ticker, _period: u32) {
+    _t.period = _period
+    _t.next = millis() + _period
+}
+
+// 周期の時刻になっていれば true を返し、次の時刻に進める。処理が遅れても周期はずれない
+// （大きく遅れた分は追いかけず、今から次の周期にする）
+fn tick(_t: &mut Ticker) -> bool {
+    var _now = millis()
+    if time_after(_t.next, _now) {
+        return false
+    }
+    _t.next += _t.period
+    if !time_after(_t.next, _now) {
+        _t.next = _now + _t.period
+    }
+    return true
+}
+
+// 次に tick が true になるまでのミリ秒（もう過ぎていれば 0）
+fn ticker_remaining(_t: &Ticker) -> u32 {
+    var _now = millis()
+    return if time_after(_t.next, _now) { _t.next - _now } else { 0 }
+}

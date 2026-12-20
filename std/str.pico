@@ -1,0 +1,367 @@
+// 文字列（str = &[u8]）とバイト列の操作、数の読み取り（parse）。使うときだけスクリプトと一緒に渡す：
+//   ppsc main.pico std/std.pico std/str.pico -o prog.ppb
+// pico-pico-script だけで書いてあり、ネイティブ関数も新しい命令も要らない。使わない関数はモジュールに入らない。
+// 文字は ASCII（バイト）として扱う。結果の str は、引数の一部を指すスライス（コピーしない）。
+// 関数の引数・ローカルは _ で始める。pps_ で始まる名前は内部用。
+
+// ---- 文字の分類と変換（ASCII）----
+
+fn is_digit(_c: u8) -> bool {
+    return _c >= '0' && _c <= '9'
+}
+
+fn is_alpha(_c: u8) -> bool {
+    return (_c | 32) >= 'a' && (_c | 32) <= 'z'
+}
+
+fn is_alnum(_c: u8) -> bool {
+    return is_digit(_c) || is_alpha(_c)
+}
+
+// 空白・タブ・改行（\n \r）・\v・\f
+fn is_space(_c: u8) -> bool {
+    return _c == ' ' || (_c >= 9 && _c <= 13)
+}
+
+fn is_upper(_c: u8) -> bool {
+    return _c >= 'A' && _c <= 'Z'
+}
+
+fn is_lower(_c: u8) -> bool {
+    return _c >= 'a' && _c <= 'z'
+}
+
+fn to_upper(_c: u8) -> u8 {
+    return if is_lower(_c) { _c - 32 } else { _c }
+}
+
+fn to_lower(_c: u8) -> u8 {
+    return if is_upper(_c) { _c + 32 } else { _c }
+}
+
+// バッファの英字を大文字・小文字にする（その場で書き換える）
+fn ascii_upper(_b: &mut [u8]) {
+    for _i in 0.._b.len {
+        _b[_i] = to_upper(_b[_i])
+    }
+}
+
+fn ascii_lower(_b: &mut [u8]) {
+    for _i in 0.._b.len {
+        _b[_i] = to_lower(_b[_i])
+    }
+}
+
+// 文字 c の、base 進（2〜36）の数字としての値。数字でなければ -1
+fn digit_value(_c: u8, _base: i32) -> i32 {
+    var _v = 99
+    if is_digit(_c) {
+        _v = (_c - '0') as i32
+    } else if is_alpha(_c) {
+        _v = ((_c | 32) - 'a') as i32 + 10
+    }
+    return if _v < _base { _v } else { -1 }
+}
+
+// ---- 比較と検索 ----
+
+// 辞書順で比べる（a < b なら負、等しければ 0、a > b なら正）。等しいかだけなら == が速い
+fn compare(_a: str, _b: str) -> i32 {
+    var _n = min(_a.len, _b.len)
+    for _i in 0.._n {
+        if _a[_i] != _b[_i] {
+            return _a[_i] as i32 - _b[_i] as i32
+        }
+    }
+    return _a.len - _b.len
+}
+
+// 英字の大文字・小文字を区別せずに等しいか
+fn eq_ignore_case(_a: str, _b: str) -> bool {
+    if _a.len != _b.len {
+        return false
+    }
+    for _i in 0.._a.len {
+        if to_lower(_a[_i]) != to_lower(_b[_i]) {
+            return false
+        }
+    }
+    return true
+}
+
+fn starts_with(_s: str, _p: str) -> bool {
+    return _p.len <= _s.len && _s[0.._p.len] == _p
+}
+
+fn ends_with(_s: str, _p: str) -> bool {
+    return _p.len <= _s.len && _s[_s.len - _p.len..] == _p
+}
+
+// 最初の c の位置。なければ -1
+fn find_byte(_s: str, _c: u8) -> i32 {
+    for _i in 0.._s.len {
+        if _s[_i] == _c {
+            return _i
+        }
+    }
+    return -1
+}
+
+// 最後の c の位置。なければ -1
+fn rfind_byte(_s: str, _c: u8) -> i32 {
+    var _i = _s.len - 1
+    while _i >= 0 {
+        if _s[_i] == _c {
+            return _i
+        }
+        _i -= 1
+    }
+    return -1
+}
+
+// 最初に p が現れる位置（p が空なら 0）。なければ -1
+fn find(_s: str, _p: str) -> i32 {
+    if _p.len == 0 {
+        return 0
+    }
+    var _first = _p[0]
+    var _last = _s.len - _p.len
+    var _i = 0
+    while _i <= _last {
+        if _s[_i] == _first && _s[_i.._i + _p.len] == _p {
+            return _i
+        }
+        _i += 1
+    }
+    return -1
+}
+
+fn contains(_s: str, _p: str) -> bool {
+    return find(_s, _p) >= 0
+}
+
+// c の個数
+fn count_byte(_s: str, _c: u8) -> i32 {
+    var _n = 0
+    for _i in 0.._s.len {
+        if _s[_i] == _c {
+            _n += 1
+        }
+    }
+    return _n
+}
+
+// ---- 切り出し ----
+
+// 前後の空白（is_space）を除いた部分
+fn trim(_s: str) -> str {
+    return trim_end(trim_start(_s))
+}
+
+fn trim_start(_s: str) -> str {
+    var _i = 0
+    while _i < _s.len && is_space(_s[_i]) {
+        _i += 1
+    }
+    return _s[_i..]
+}
+
+fn trim_end(_s: str) -> str {
+    var _n = _s.len
+    while _n > 0 && is_space(_s[_n - 1]) {
+        _n -= 1
+    }
+    return _s[0.._n]
+}
+
+// 最初の c より前（c がなければ s 全体）。after と組み合わせて区切りで分ける：
+//   var rest = line
+//   while rest.len > 0 { var f = before(rest, ','); rest = after(rest, ','); ... }
+fn before(_s: str, _c: u8) -> str {
+    var _i = find_byte(_s, _c)
+    return if _i < 0 { _s } else { _s[0.._i] }
+}
+
+// 最初の c より後（c がなければ空）
+fn after(_s: str, _c: u8) -> str {
+    var _i = find_byte(_s, _c)
+    return if _i < 0 { _s[_s.len..] } else { _s[_i + 1..] }
+}
+
+// c で区切った n 番目（0 から）の部分。なければ空
+fn field(_s: str, _c: u8, _n: i32) -> str {
+    var _rest = _s
+    var _k = 0
+    while _k < _n {
+        var _i = find_byte(_rest, _c)
+        if _i < 0 {
+            return _s[_s.len..]
+        }
+        _rest = _rest[_i + 1..]
+        _k += 1
+    }
+    return before(_rest, _c)
+}
+
+// ---- バイト列 ----
+
+// src を dst の先頭からコピーし、コピーしたバイト数（短い方の長さ）を返す
+fn copy_bytes(_dst: &mut [u8], _src: &[u8]) -> i32 {
+    var _n = min(_dst.len, _src.len)
+    for _i in 0.._n {
+        _dst[_i] = _src[_i]
+    }
+    return _n
+}
+
+// b をすべて v にする
+fn fill(_b: &mut [u8], _v: u8) {
+    for _i in 0.._b.len {
+        _b[_i] = _v
+    }
+}
+
+// ---- 数の読み取り ----
+// 前後の空白は無視する。"0x"・"0b" で始まれば 16 進・2 進（大文字も）。数字のほかの文字があるか、空か、型に
+// 収まらなければ失敗で、0 を返し、直後の parse_ok() が false になる。
+
+var pps_parse_ok: bool
+
+// 直前の parse_* が成功したか
+fn parse_ok() -> bool {
+    return pps_parse_ok
+}
+
+// 符号のない部分（s は空白と符号を除いたもの）。lim を超えたら失敗
+fn pps_parse_mag(_s: str, _lim: u32) -> u32 {
+    pps_parse_ok = false
+    var _base: u32 = 10
+    var _t = _s
+    if _t.len > 2 && _t[0] == '0' && (_t[1] | 32) == 'x' {
+        _base = 16
+        _t = _t[2..]
+    } else if _t.len > 2 && _t[0] == '0' && (_t[1] | 32) == 'b' {
+        _base = 2
+        _t = _t[2..]
+    }
+    if _t.len == 0 {
+        return 0
+    }
+    var _v: u32 = 0
+    for _i in 0.._t.len {
+        var _d = digit_value(_t[_i], _base as i32)
+        if _d < 0 || _v > (_lim - _d as u32) / _base {
+            return 0
+        }
+        _v = _v * _base + _d as u32
+    }
+    pps_parse_ok = true
+    return _v
+}
+
+fn parse_u32(_s: str) -> u32 {
+    var _t = trim(_s)
+    if _t.len > 0 && _t[0] == '+' {
+        _t = _t[1..]
+    }
+    return pps_parse_mag(_t, 4294967295)
+}
+
+fn parse_i32(_s: str) -> i32 {
+    var _t = trim(_s)
+    var _neg = _t.len > 0 && _t[0] == '-'
+    if _t.len > 0 && (_t[0] == '-' || _t[0] == '+') {
+        _t = _t[1..]
+    }
+    var _m = pps_parse_mag(_t, if _neg { 2147483648 } else { 2147483647 })
+    return if _neg { (0 - _m) as i32 } else { _m as i32 }
+}
+
+// 10 進の小数（"-1.5"・"3e-2"・".5"・"inf"・"nan"）。結果の誤差は 1 ulp ほど（正しく丸めるとは限らない）
+fn parse_f32(_s: str) -> f32 {
+    var _t = trim(_s)
+    pps_parse_ok = false
+    var _neg = _t.len > 0 && _t[0] == '-'
+    if _t.len > 0 && (_t[0] == '-' || _t[0] == '+') {
+        _t = _t[1..]
+    }
+    if eq_ignore_case(_t, "inf") || eq_ignore_case(_t, "infinity") {
+        pps_parse_ok = true
+        return if _neg { -3.0e38 * 10.0 } else { 3.0e38 * 10.0 }
+    }
+    if eq_ignore_case(_t, "nan") {
+        pps_parse_ok = true
+        return 3.0e38 * 10.0 - 3.0e38 * 10.0
+    }
+    // 仮数を 9 桁まで u32 に、それより下の桁は指数に数える
+    var _m: u32 = 0
+    var _e = 0
+    var _nd = 0
+    var _i = 0
+    var _dot = false
+    var _any = false
+    while _i < _t.len {
+        var _c = _t[_i]
+        if _c == '.' && !_dot {
+            _dot = true
+        } else if is_digit(_c) {
+            _any = true
+            if _m < 100000000 {
+                _m = _m * 10 + (_c - '0') as u32
+                if _dot {
+                    _e -= 1
+                }
+            } else if !_dot {
+                _e += 1
+            }
+        } else {
+            break
+        }
+        _i += 1
+    }
+    if !_any {
+        return 0.0
+    }
+    var _zero = _m == 0
+    if _i < _t.len {
+        if (_t[_i] | 32) != 'e' {
+            return 0.0
+        }
+        var _x = parse_i32(_t[_i + 1..])
+        if !pps_parse_ok {
+            return 0.0
+        }
+        _e += min(max(_x, -200), 200)
+    }
+    if _zero {
+        pps_parse_ok = true
+        return if _neg { -0.0 } else { 0.0 }
+    }
+    // m × 10^e。10^|e| が f32 に収まるよう、30 桁ずつ先に掛ける
+    var _r = _m as f32
+    while _e > 30 {
+        _r *= 1.0e30
+        _e -= 30
+    }
+    while _e < -30 {
+        _r *= 1.0e-30
+        _e += 30
+    }
+    var _p: f32 = 1.0
+    var _k = if _e < 0 { 0 - _e } else { _e }
+    var _b: f32 = 10.0
+    while _k != 0 {
+        if _k & 1 != 0 {
+            _p *= _b
+        }
+        _b *= _b
+        _k >>= 1
+    }
+    if _e < 0 {
+        _r /= _p
+    } else {
+        _r *= _p
+    }
+    pps_parse_ok = true
+    return if _neg { -_r } else { _r }
+}

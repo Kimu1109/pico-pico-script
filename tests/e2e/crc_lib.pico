@@ -1,0 +1,13 @@
+// with: ../../std/std.pico
+// with: ../../std/crc.pico
+// CRC とハッシュ（std/crc.pico）。"123456789" の検査値と、分けて計算した結果
+// expect: f4 f7 a1 29b1 31c3 4b37
+// expect: cbf43926 cbf43926 cbf43926 cbf43926
+// expect: 4b37 bb86b11c 811c9dc5 221 49 0
+export fn main() {
+    var d = "123456789"
+    var e = ""
+    println(f"{crc8(d, 0x07, 0):x} {crc8(d, 0x31, 0xFF):x} {crc8_maxim(d):x} {crc16_ccitt(d):x} {crc16(d, 0x1021, 0):x} {crc16_modbus(d):x}")
+    println(f"{crc32(d):x} {crc32_fast(d):x} {crc32_update(crc32(d[0..4]), d[4..]):x} {crc32_fast_update(crc32_fast(d[0..5]), d[5..]):x}")
+    println(f"{crc16_modbus_update(crc16_modbus(d[0..3]), d[3..]):x} {fnv1a(d):x} {fnv1a(e):x} {sum8(d)} {xor8(d)} {crc32(e):x}")
+}

@@ -1,0 +1,19 @@
+// with: ../../std/std.pico
+// with: ../../std/time.pico
+// 時間の補助（std/time.pico）：ラップしても正しく比べる、周期の処理
+// expect: true false false true false
+// expect: 3 true true
+var tk: Ticker
+
+export fn main() {
+    var t0 = millis()
+    println(time_after(5, 0xFFFF_FFF0), " ", time_after(0xFFFF_FFF0, 5), " ", time_after(3, 3), " ", timed_out(t0, 0), " ", timed_out(t0, 100000))
+    ticker_start(&mut tk, 2)
+    var n = 0
+    while n < 3 {
+        if tick(&mut tk) {
+            n += 1
+        }
+    }
+    println(n, " ", elapsed_ms(t0) >= 6, " ", ticker_remaining(&tk) <= 2)
+}

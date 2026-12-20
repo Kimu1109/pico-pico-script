@@ -1,0 +1,174 @@
+// ビット操作と、バイト列の中の 16・32 ビットの値の読み書き（リトルエンディアン・ビッグエンディアン）。
+// センサーのレジスタや通信のフレームを組み立てる・読むときに使う。使うときだけスクリプトと一緒に渡す：
+//   ppsc main.pico std/std.pico std/bits.pico -o prog.ppb
+// pico-pico-script だけで書いてあり、ネイティブ関数も新しい命令も要らない。使わない関数はモジュールに入らない。
+// ビットの番号 n は 0（最下位）〜31。範囲の外の n は 31 で切る（シフトと同じく n & 31）。
+// 関数の引数・ローカルは _ で始める。
+
+// ---- 1 ビット・ビットの範囲 ----
+
+// n ビット目が立っているか
+fn bit(_x: u32, _n: u32) -> bool {
+    return (_x >> (_n & 31)) & 1 != 0
+}
+
+fn set_bit(_x: u32, _n: u32) -> u32 {
+    return _x | 1 << (_n & 31)
+}
+
+fn clear_bit(_x: u32, _n: u32) -> u32 {
+    return _x & ~(1 << (_n & 31))
+}
+
+fn toggle_bit(_x: u32, _n: u32) -> u32 {
+    return _x ^ 1 << (_n & 31)
+}
+
+// lo ビット目から w ビット（1〜32）を取り出す
+fn get_bits(_x: u32, _lo: u32, _w: u32) -> u32 {
+    var _m: u32 = if _w >= 32 { 0xFFFF_FFFF } else { (1 << _w) - 1 }
+    return (_x >> (_lo & 31)) & _m
+}
+
+// lo ビット目から w ビットを v（の下位 w ビット）に置き換える
+fn set_bits(_x: u32, _lo: u32, _w: u32, _v: u32) -> u32 {
+    var _m: u32 = if _w >= 32 { 0xFFFF_FFFF } else { (1 << _w) - 1 }
+    var _s = _lo & 31
+    return _x & ~(_m << _s) | (_v & _m) << _s
+}
+
+// ---- 数える・回す・入れ替える ----
+
+// 立っているビットの数
+fn popcount(_x: u32) -> u32 {
+    var _v = _x - ((_x >> 1) & 0x5555_5555)
+    _v = (_v & 0x3333_3333) + ((_v >> 2) & 0x3333_3333)
+    _v = (_v + (_v >> 4)) & 0x0F0F_0F0F
+    return (_v * 0x0101_0101) >> 24
+}
+
+// 上位から続く 0 の数（x = 0 なら 32）
+fn clz(_x: u32) -> u32 {
+    if _x == 0 {
+        return 32
+    }
+    var _v = _x
+    var _n: u32 = 0
+    if _v & 0xFFFF_0000 == 0 { _n += 16; _v <<= 16 }
+    if _v & 0xFF00_0000 == 0 { _n += 8; _v <<= 8 }
+    if _v & 0xF000_0000 == 0 { _n += 4; _v <<= 4 }
+    if _v & 0xC000_0000 == 0 { _n += 2; _v <<= 2 }
+    if _v & 0x8000_0000 == 0 { _n += 1 }
+    return _n
+}
+
+// 下位から続く 0 の数（x = 0 なら 32）
+fn ctz(_x: u32) -> u32 {
+    if _x == 0 {
+        return 32
+    }
+    return 31 - clz(_x & (0 - _x))
+}
+
+// 左に n ビット回す
+fn rotl(_x: u32, _n: u32) -> u32 {
+    var _s = _n & 31
+    return if _s == 0 { _x } else { _x << _s | _x >> (32 - _s) }
+}
+
+fn rotr(_x: u32, _n: u32) -> u32 {
+    var _s = _n & 31
+    return if _s == 0 { _x } else { _x >> _s | _x << (32 - _s) }
+}
+
+// バイトの順を逆にする
+fn bswap16(_x: u16) -> u16 {
+    return _x << 8 | _x >> 8
+}
+
+fn bswap32(_x: u32) -> u32 {
+    return _x << 24 | (_x & 0xFF00) << 8 | (_x >> 8) & 0xFF00 | _x >> 24
+}
+
+// ビットの順を逆にする（0 ビット目と 31 ビット目を入れ替える）
+fn bit_reverse(_x: u32) -> u32 {
+    var _v = (_x >> 1) & 0x5555_5555 | (_x & 0x5555_5555) << 1
+    _v = (_v >> 2) & 0x3333_3333 | (_v & 0x3333_3333) << 2
+    _v = (_v >> 4) & 0x0F0F_0F0F | (_v & 0x0F0F_0F0F) << 4
+    return bswap32(_v)
+}
+
+// ---- バイト列の読み書き（off はバイトの位置。範囲の外は PPS_E_BOUNDS で止まる）----
+
+fn get_u16_le(_b: &[u8], _off: i32) -> u16 {
+    return _b[_off] as u16 | (_b[_off + 1] as u16) << 8
+}
+
+fn get_u16_be(_b: &[u8], _off: i32) -> u16 {
+    return (_b[_off] as u16) << 8 | _b[_off + 1] as u16
+}
+
+fn get_i16_le(_b: &[u8], _off: i32) -> i16 {
+    return get_u16_le(_b, _off) as i16
+}
+
+fn get_i16_be(_b: &[u8], _off: i32) -> i16 {
+    return get_u16_be(_b, _off) as i16
+}
+
+fn get_u32_le(_b: &[u8], _off: i32) -> u32 {
+    return _b[_off] as u32 | (_b[_off + 1] as u32) << 8 | (_b[_off + 2] as u32) << 16 | (_b[_off + 3] as u32) << 24
+}
+
+fn get_u32_be(_b: &[u8], _off: i32) -> u32 {
+    return (_b[_off] as u32) << 24 | (_b[_off + 1] as u32) << 16 | (_b[_off + 2] as u32) << 8 | _b[_off + 3] as u32
+}
+
+fn get_i32_le(_b: &[u8], _off: i32) -> i32 {
+    return get_u32_le(_b, _off) as i32
+}
+
+fn get_i32_be(_b: &[u8], _off: i32) -> i32 {
+    return get_u32_be(_b, _off) as i32
+}
+
+// IEEE 754 の単精度（f32 のポートだけ）
+fn get_f32_le(_b: &[u8], _off: i32) -> f32 {
+    return f32_from_bits(get_u32_le(_b, _off))
+}
+
+fn get_f32_be(_b: &[u8], _off: i32) -> f32 {
+    return f32_from_bits(get_u32_be(_b, _off))
+}
+
+fn put_u16_le(_b: &mut [u8], _off: i32, _v: u16) {
+    _b[_off] = _v as u8
+    _b[_off + 1] = (_v >> 8) as u8
+}
+
+fn put_u16_be(_b: &mut [u8], _off: i32, _v: u16) {
+    _b[_off] = (_v >> 8) as u8
+    _b[_off + 1] = _v as u8
+}
+
+fn put_u32_le(_b: &mut [u8], _off: i32, _v: u32) {
+    _b[_off] = _v as u8
+    _b[_off + 1] = (_v >> 8) as u8
+    _b[_off + 2] = (_v >> 16) as u8
+    _b[_off + 3] = (_v >> 24) as u8
+}
+
+fn put_u32_be(_b: &mut [u8], _off: i32, _v: u32) {
+    _b[_off] = (_v >> 24) as u8
+    _b[_off + 1] = (_v >> 16) as u8
+    _b[_off + 2] = (_v >> 8) as u8
+    _b[_off + 3] = _v as u8
+}
+
+fn put_f32_le(_b: &mut [u8], _off: i32, _v: f32) {
+    put_u32_le(_b, _off, f32_bits(_v))
+}
+
+fn put_f32_be(_b: &mut [u8], _off: i32, _v: f32) {
+    put_u32_be(_b, _off, f32_bits(_v))
+}

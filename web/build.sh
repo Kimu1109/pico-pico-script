@@ -43,5 +43,6 @@ done
 cp "$ROOT"/web/playground/* "$OUT/"
 cp "$ROOT/web/vm/board.pico" "$OUT/board.pico"
 cp "$ROOT/std/std.pico" "$OUT/std.pico"
-cp "$ROOT/std/math.pico" "$ROOT/std/math_f32.pico" "$ROOT/std/math_libm.pico" "$OUT/"
+cp "$ROOT/std/math.pico" "$ROOT/std/math_f32.pico" "$ROOT/std/math_libm.pico" "$ROOT/std/str.pico" "$ROOT/std/bits.pico" \
+    "$ROOT/std/crc.pico" "$ROOT/std/time.pico" "$OUT/"
 ls -l "$OUT"/*.wasm

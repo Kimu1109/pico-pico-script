@@ -1,0 +1,20 @@
+// with: ../../std/std.pico
+// with: ../../std/bits.pico
+// ビット操作とバイト列の読み書き（std/bits.pico）
+// expect: 9 32 31 32 7 32 0
+// expect: 18 18000000 7 78563412 cdab 80000000
+// expect: true false 2147483648 254 3 188 f12f ffffffff
+// expect: 44332211 bbaa -21829 -2 11223344
+// expect: de ef -272716322 -559038737
+export fn main() {
+    println(popcount(0xF0F0_0001), " ", popcount(0xFFFF_FFFF), " ", clz(1), " ", clz(0), " ", ctz(0x80), " ", ctz(0), " ", clz(0x8000_0000))
+    println(f"{rotl(0x8000_0001, 4):x} {rotr(0x8000_0001, 4):x} {rotl(7, 32):x} {bswap32(0x1234_5678):x} {bswap16(0xABCD):x} {bit_reverse(1):x}")
+    println(bit(5, 2), " ", bit(5, 1), " ", set_bit(0, 31), " ", clear_bit(0xFF, 0), " ", toggle_bit(1, 1), " ", get_bits(0xABCD, 4, 8), " ", f"{set_bits(0xFFFF, 4, 8, 0x12):x} {get_bits(0xFFFF_FFFF, 0, 32):x}")
+    var b: [u8; 8]
+    put_u32_le(&mut b, 0, 0x1122_3344)
+    put_u16_be(&mut b, 4, 0xAABB)
+    put_u16_le(&mut b, 6, 0xFFFE)
+    println(f"{get_u32_be(&b, 0):x} {get_u16_le(&b, 4):x} {get_i16_be(&b, 4)} {get_i16_le(&b, 6)} {get_u32_le(&b, 0):x}")
+    put_u32_be(&mut b, 0, 0xDEAD_BEEF)
+    println(f"{b[0]:x} {b[3]:x} {get_i32_le(&b, 0)} {get_i32_be(&b, 0)}")
+}

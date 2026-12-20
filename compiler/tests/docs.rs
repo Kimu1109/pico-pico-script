@@ -1,5 +1,5 @@
 //! 資料（README.md・docs/language.md）の ```pico の例が、std/std.pico（`// with: std/math.pico` などの行がある例は、その数学の
-//! ライブラリ std/math.pico・std/math_f32.pico・std/math_libm.pico も）と一緒にコンパイルできること
+//! ライブラリ（std/math.pico・math_f32・math_libm・str・bits・crc・time）も）と一緒にコンパイルできること
 
 use std::path::Path;
 
@@ -27,7 +27,7 @@ fn check(path: &str, min_blocks: usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let doc = std::fs::read_to_string(root.join(path)).unwrap();
     let std_decls = std::fs::read_to_string(root.join("std/std.pico")).unwrap();
-    let libs: Vec<(String, String)> = ["math.pico", "math_f32.pico", "math_libm.pico"]
+    let libs: Vec<(String, String)> = ["math.pico", "math_f32.pico", "math_libm.pico", "str.pico", "bits.pico", "crc.pico", "time.pico"]
         .iter()
         .map(|n| (n.to_string(), std::fs::read_to_string(root.join("std").join(n)).unwrap()))
         .collect();
@@ -36,7 +36,7 @@ fn check(path: &str, min_blocks: usize) {
     let fails: Vec<String> = blocks
         .iter()
         .filter_map(|(start, src)| {
-            // `// with: std/math.pico` などの行がある例は、その数学のライブラリも一緒にコンパイルする
+            // `// with: std/math.pico` などの行がある例は、その標準のライブラリも一緒にコンパイルする
             let withs: Vec<&str> = src.lines().filter_map(|l| l.trim().strip_prefix("// with:")).map(str::trim).collect();
             let mut srcs = vec![src.as_str(), std_decls.as_str()];
             let mut names = vec!["example".to_string(), "std/std.pico".to_string()];

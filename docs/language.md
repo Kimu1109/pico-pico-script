@@ -346,6 +346,52 @@ NaN・無限大・`-0.0` の扱いも C と同じです。正しい値との差�
 速さ（PC）は、`std/math_f32.pico` で 1 回 0.02〜0.45 µs（`sin` 0.16、`pow` 0.45 µs）、`std/math_libm.pico` で 0.01〜0.02 µs です
 （表は [bench/README.md](../bench/README.md)）。
 
+### 文字列・ビット・CRC・時間のライブラリ（`std/str.pico`・`std/bits.pico`・`std/crc.pico`・`std/time.pico`）
+
+どれも pico-pico-script で書いてあり、ポートの用意は要りません。使うファイルだけをコンパイラに渡します（`// with:` の行でも）。
+使わない関数・表はモジュールに入りません。結果の `str` は引数の一部を指すスライスで、コピーしません。
+
+```pico
+// with: std/str.pico
+// with: std/bits.pico
+// with: std/crc.pico
+// with: std/time.pico
+var frame: [u8; 8]
+var tk: Ticker
+
+export fn main() {
+    var line = " SET led=3 "
+    var cmd = trim(line)
+    if starts_with(cmd, "SET ") {
+        var v = parse_i32(after(cmd, '='))
+        if parse_ok() {
+            println(before(cmd[4..], '='), " -> ", v)    // led -> 3
+        }
+    }
+    put_u16_be(&mut frame, 0, 0x1234)                  // バイト列に 16 ビットを書く
+    put_u16_le(&mut frame, 2, crc16_modbus(frame[0..2]))
+    println(get_u16_le(&frame, 2), " ", popcount(0xFF), " ", crc32("123456789"))
+    ticker_start(&mut tk, 500)
+    if tick(&mut tk) { println("500 ms") }             // 500 ms ごとに true
+}
+```
+
+| ファイル | 関数 |
+| --- | --- |
+| str.pico（文字） | `is_digit`・`is_alpha`・`is_alnum`・`is_space`・`is_upper`・`is_lower`、`to_upper`・`to_lower`（1 文字）、`ascii_upper(buf)`・`ascii_lower(buf)`、`digit_value(c, base)` |
+| str.pico（比較・検索） | `compare(a, b)`・`eq_ignore_case`・`starts_with`・`ends_with`・`find(s, p)`・`find_byte(s, c)`・`rfind_byte`・`contains`・`count_byte` |
+| str.pico（切り出し） | `trim`・`trim_start`・`trim_end`、`before(s, c)`・`after(s, c)`（区切り c の前と後）、`field(s, c, n)`（n 番目の部分） |
+| str.pico（バイト列・数） | `copy_bytes(dst, src)`・`fill(buf, v)`、`parse_i32`・`parse_u32`（10 進・`0x`・`0b`）・`parse_f32`、`parse_ok()`（直前の parse が成功したか） |
+| bits.pico | `bit`・`set_bit`・`clear_bit`・`toggle_bit`・`get_bits(x, lo, w)`・`set_bits`、`popcount`・`clz`・`ctz`・`rotl`・`rotr`・`bswap16`・`bswap32`・`bit_reverse` |
+| bits.pico（バイト列） | `get_u16_le(buf, off)`・`get_u16_be`・`get_i16_*`・`get_u32_*`・`get_i32_*`・`get_f32_*`、`put_u16_le(buf, off, v)`・`put_u16_be`・`put_u32_*`・`put_f32_*` |
+| crc.pico | `crc8(d, poly, init)`・`crc8_maxim`、`crc16(d, poly, init)`・`crc16_ccitt`・`crc16_modbus`、`crc32`・`crc32_fast`（1 KB の表で約 7 倍速い）、`*_update`（分けて計算）、`fnv1a`・`sum8`・`xor8` |
+| time.pico | `elapsed_ms(since)`・`timed_out(since, ms)`・`time_after(a, b)`（`millis()` が 0 に戻っても正しい）、周期の `Ticker`・`ticker_start`・`tick`・`ticker_remaining` |
+
+- `parse_*` は前後の空白を無視し、数字でない文字があるか、空か、型に収まらなければ 0 を返して `parse_ok()` が `false` になります。
+  `parse_f32` の誤差は 1 ulp ほどです（正しく丸めるとは限りません）。
+- `crc32` は zlib・Ethernet と同じ、`crc16_modbus` は Modbus RTU、`crc8(d, 0x31, 0xFF)` は Sensirion のセンサー、`crc8_maxim` は 1-Wire です。
+- 待つ関数（スリープ）はまだありません（ポートの `delay_ms` などを使います）。
+
 ## 9. 参照とスライス
 
 配列・構造体を関数に渡したり返したりするには参照を使います。参照はグローバル変数・ROM の表・ローカルの配列と構造体を
