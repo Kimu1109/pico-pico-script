@@ -58,9 +58,13 @@ config PPS_HAL_GPIO
 	depends on DEV_GPIO
 
 config PPS_HAL_GPIO_MAX
-	int "Number of /dev/gpioN to use"
-	default 16
+	int "Largest /dev/gpioN number + 1"
+	default 48
 	depends on PPS_HAL_GPIO
+	---help---
+		gpio_mode などの pin は /dev/gpioN の N（ボードが決める。RP2350 のボードは GPIO の番号で
+		登録する：/dev/gpio25 など）。この値より大きい番号は開かない。開いた fd を覚える表に
+		4 バイト × この数の RAM を使う。
 
 config PPS_HAL_I2C
 	bool "I2C master (/dev/i2cN)"
@@ -90,6 +94,16 @@ config PPS_HAL_ADC
 	bool "ADC (/dev/adc0)"
 	default y
 	depends on ADC
+
+config PPS_HAL_ADC_SHIFT
+	int "Right shift for ADC values"
+	default 19 if ARCH_CHIP_RP23XX
+	default 0
+	range 0 31
+	depends on PPS_HAL_ADC
+	---help---
+		adc_read が返す前に、ドライバの値を右にずらすビット数。RP2350 のドライバ（rp23xx_adc.c）は
+		12 ビットの値を 19 ビット左に寄せて渡すので 19 にして、0〜4095 に戻す。
 
 config PPS_HAL_PWM
 	bool "PWM (/dev/pwmN)"

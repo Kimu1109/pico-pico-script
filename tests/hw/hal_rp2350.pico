@@ -18,13 +18,17 @@ fn check(name: str, ok: bool) {
 }
 
 export fn main() {
-    // GPIO：/dev/gpio0 は基板の LED（GPIO 25）。3 回点滅させる
-    gpio_mode(0, GPIO_OUTPUT)
+    // GPIO：番号は GPIO の番号（/dev/gpio25）。Pico 2 は基板の LED が 3 回点滅する（Pico 2 W の LED は無線チップに
+    // つながっているので、GPIO 25 に LED かテスターをつなぐ）。書いた値を読み返して確かめる
+    gpio_mode(25, GPIO_OUTPUT)
+    var back = true
     for i in 0..6 {
-        gpio_write(0, i % 2 == 0)
+        gpio_write(25, i % 2 == 0)
+        back = back && gpio_read(25) == (i % 2 == 0)
         delay_ms(150)
     }
-    println("gpio1 (GPIO 6) = ", gpio_read(1))
+    check("gpio25 write/read back", back)
+    println("gpio6 = ", gpio_read(6))
 
     // I2C：バス 0 のアドレス 0x08〜0x77 を探す（応答がなければ HAL_NACK）
     print("i2c0:")
@@ -49,9 +53,11 @@ export fn main() {
     var r = uart_read(1, &mut rx)
     check("uart1 loopback (GPIO 20 - 21)", r == 4 && rx[0..4] == "ping")
 
-    // ADC：チャンネル 0（GPIO 26）と温度センサー（チャンネル 4）。温度は 27 - (V - 0.706) / 0.001721
+    // ADC：チャンネル 0（GPIO 26）と温度センサー（チャンネル 4）。値は 12 ビット（0〜4095）。温度は 27 - (V - 0.706) / 0.001721
     var raw = adc_read(4)
-    println("adc0 (GPIO 26) = ", adc_read(0), "  temp raw = ", raw)
+    var a0 = adc_read(0)
+    println("adc0 (GPIO 26) = ", a0, "  temp raw = ", raw)
+    check("adc 12-bit range", a0 >= 0 && a0 <= 4095 && raw >= 0 && raw <= 4095)
     if raw >= 0 {
         var mv = raw * 3300 / 4095
         println("temp ~ ", 27 - (mv - 706) * 1000 / 1721, " C")

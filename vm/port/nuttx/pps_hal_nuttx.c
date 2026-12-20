@@ -3,11 +3,12 @@
  *                   （DESIGN.md §4.8。Kconfig の PPS_HAL のときだけビルドする）
  *
  * NuttX の /dev のドライバを使う。番号はデバイスの番号のまま（README.md の「ボードの入出力」）：
- *   GPIO  pin  → /dev/gpioN（GPIOC_SETPINTYPE・GPIOC_WRITE・GPIOC_READ）
+ *   GPIO  pin  → /dev/gpioN（GPIOC_SETPINTYPE・GPIOC_WRITE・GPIOC_READ。RP2350 のボードは N = GPIO の番号）
  *   I2C   bus  → /dev/i2cN（I2CIOC_TRANSFER。速さは CONFIG_PPS_HAL_I2C_FREQUENCY）
  *   SPI   bus  → /dev/spiN（SPIIOC_TRANSFER。cs は SPIDEV_USER(cs) としてボードの select に渡る）
  *   UART  port → /dev/ttySN（待たない読み出し。termios があれば速さを設定し、生のモードにする）
- *   ADC   ch   → /dev/adc0 のチャンネル（古い値を捨て、変換して届いたそのチャンネルの値を返す）
+ *   ADC   ch   → /dev/adc0 のチャンネル（古い値を捨て、変換して届いたそのチャンネルの値を CONFIG_PPS_HAL_ADC_SHIFT
+ *                だけ右にずらして返す。RP2350 のドライバは 19 ビット左に寄せて渡す）
  *   PWM   ch   → /dev/pwmN の出力（CONFIG_PWM_NCHANNELS が 2 なら ch = N * 2 + 出力）
  * 周辺機器ごとの Kconfig（PPS_HAL_GPIO など）が無いものは、何もせずに -1 を返す（GPIO の読み出しは false）。
  * デバイスは最初に使うときに開き、開いたままにする（pps コマンドが終わると OS が閉じる）。
@@ -371,7 +372,12 @@ int32_t pps_hal_adc_read(uint8_t ch)
         }
         for (i = 0; i < (size_t)r / sizeof(msgs[0]); i++) {
             if (msgs[i].am_channel == ch) {
+#  if CONFIG_PPS_HAL_ADC_SHIFT > 0
+                /* 左に寄せた値を戻す（符号のある値の右シフトは処理系定義なので、符号なしで） */
+                return (int32_t)((uint32_t)msgs[i].am_data >> CONFIG_PPS_HAL_ADC_SHIFT);
+#  else
                 return msgs[i].am_data;
+#  endif
             }
         }
     }

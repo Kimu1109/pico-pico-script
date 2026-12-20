@@ -92,9 +92,12 @@ configure() { # configure BOARD:CONFIG
             kconfig-tweak --enable LIBM_TOOLCHAIN
         fi
     fi
-    # PPS_HAL=1：ボードの入出力。ドライバの設定はボードごと（rp2350 は下で足す）。UART は termios で速さを変える
+    # PPS_HAL=1：ボードの入出力。ドライバの設定はボードごと（rp2350 は下で足す）。UART は termios で速さを変える。
+    # STANDARD_SERIAL：UART の上位のドライバ（/dev/ttySN）。usbnsh のようにコンソールがシリアルでない構成では、
+    # これが無いと UART1 などを有効にしても /dev/ttyS* ができない
     if [ "${PPS_HAL:-0}" = 1 ]; then
         kconfig-tweak --enable PPS_HAL
+        kconfig-tweak --enable STANDARD_SERIAL
         kconfig-tweak --set-val PPS_MAX_SLOTS 40
         kconfig-tweak --enable SERIAL_TERMIOS
         kconfig-tweak --enable DEV_GPIO

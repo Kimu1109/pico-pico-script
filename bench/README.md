@@ -240,6 +240,13 @@ SPI・UART のループバックと I2C は配線がないので想定どおり�
 
 ls /dev の出力：`adc0 console gpio14 gpio25 gpio6 i2c0 null pwm1 pwm4 spi0 ttyACM0 zero`。
 
+3 つは同じ日に直しました（実機ではまだ確かめていない）：ADC は Kconfig の `PPS_HAL_ADC_SHIFT`（RP2350 では既定 19）で右にずらす。
+GPIO は番号が GPIO の番号（`/dev/gpio25`）で了承どおりなので、README の表と `tests/hw/hal_rp2350.pico` を 25・6 に直し、
+`PPS_HAL_GPIO_MAX` の既定を 16 から 48 にした（16 では 25 が開けない）。UART1 は、最終の `.config` に `RP23XX_UART1=y` は
+残っていて、`STANDARD_SERIAL` が無効だったのが原因（usbnsh はコンソールがシリアルでないので、UART の上位のドライバが
+ビルドされない）。`build.sh` の `PPS_HAL=1` で有効にした。RP2350 のドライバは UART1 をいつも `/dev/ttyS1` として登録するので、
+README の表（1 = UART1）はそのまま。
+
 ## Lua 5.4 との比較（P5）
 
 docs/DESIGN.md §8 の P5 です。同じ処理を pico-pico-script と Lua 5.4.9 で書き、コードの大きさ・時間・RAM を比べます。

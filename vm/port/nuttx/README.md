@@ -144,7 +144,7 @@ Kconfig の `PPS_HAL` を有効にすると、ボードの入出力の共通の�
 ネイティブを入れます（表は `natives.pico` と 6 つの宣言から作った `pps_natives_hal.c`、数学も入れるなら `pps_natives_hal_math.c`。
 実装は `pps_hal_nuttx.c`）。周辺機器ごとの `PPS_HAL_GPIO`・`PPS_HAL_I2C`・`PPS_HAL_SPI`・`PPS_HAL_UART`・`PPS_HAL_ADC`・`PPS_HAL_PWM` は、
 NuttX のドライバ（`DEV_GPIO`・`I2C_DRIVER`・`SPI_DRIVER`・`ADC`・`PWM`）があれば既定で有効になり、無いものは何もせずに -1 を返します。
-`build.sh` では `PPS_HAL=1` を付けます（`PPS_MAX_SLOTS` を 40 にし、`SERIAL_TERMIOS` と `DEV_GPIO` を入れる。`rp2350` では下の
+`build.sh` では `PPS_HAL=1` を付けます（`PPS_MAX_SLOTS` を 40 にし、`SERIAL_TERMIOS`・`STANDARD_SERIAL`（UART の上位のドライバ。usbnsh ではこれが無いと `/dev/ttyS*` ができない）と `DEV_GPIO` を入れる。`rp2350` では下の
 ドライバも入れる）。CI は `PPS_HAL=1 … rp2350 usbnsh` もビルドし、成果物 `pps-rp2350-usbnsh-hal.uf2` に入れます。
 PC では `ctest` の `nuttx.host_selftest_hal` が、この表でビルドしたもの（周辺機器なし）を走らせます。
 
@@ -153,11 +153,11 @@ PC では `ctest` の `nuttx.host_selftest_hal` が、この表でビルドし�
 
 | 宣言 | 番号 | Pico 2 のピン |
 | --- | --- | --- |
-| gpio | `pin` = `/dev/gpioN` の N | 0 = GPIO 25（基板の LED、出力）、1 = GPIO 6（入力）、2 = GPIO 14（割り込みの入力）。ボードの `rp23xx_gpio.c` が決める |
+| gpio | `pin` = `/dev/gpioN` の N = GPIO の番号 | 25（出力）、6（入力）、14（割り込みの入力）の 3 本だけ。ボードの `rp23xx_gpio.c` が決める（`PPS_HAL_GPIO_MAX` 未満の番号だけ開く。既定 48）。Pico 2 の基板の LED は GPIO 25、Pico 2 W の LED は無線チップにつながっていて GPIO 25 では光らない |
 | i2c | `bus` = `/dev/i2cN` | 0 = I2C0（SDA GPIO 4、SCL GPIO 5）。速さは `PPS_HAL_I2C_FREQUENCY`（既定 100 kHz） |
 | spi | `bus` = `/dev/spiN`、`cs` は `SPIDEV_USER(cs)` | 0 = SPI0（RX 16、CS 17、SCK 18、TX 19）。1 回の転送は `PPS_HAL_SPI_BUFSIZE`（既定 256 B）まで |
 | uart | `port` = `/dev/ttySN` | 1 = UART1（TX 20、RX 21）。0 は `nsh` のコンソール（`usbnsh` では空いている） |
-| adc | `ch` = `/dev/adc0` のチャンネル | 0〜2 = GPIO 26〜28、4 = 温度センサー（12 ビット） |
+| adc | `ch` = `/dev/adc0` のチャンネル | 0〜2 = GPIO 26〜28、4 = 温度センサー。ドライバは 19 ビット左に寄せた値を渡すので、`PPS_HAL_ADC_SHIFT`（RP2350 では既定 19）で戻して 0〜4095 にする |
 | pwm | `ch` = `/dev/pwmN` の N × 2 + 出力（A = 0、B = 1） | 2・3 = PWM1（GPIO 2・3）、8・9 = PWM4（GPIO 8・9）。GPIO の番号と同じ |
 
 GPIO の種類（`gpio_mode`）を変えられるかはドライバしだいです（RP2350 のボードのドライバは、決まったピンの決まった種類だけ）。
@@ -168,7 +168,8 @@ GPIO の種類（`gpio_mode`）を変えられるかはドライバしだいで�
    `pps-rp2350-usbnsh-hal.uf2` でもよい）。`pps info` の `natives:` の数が増えていることを確かめます。
 2. 線を 2 本つなぎます：UART1 の TX と RX（GPIO 20 と 21）、SPI0 の TX と RX（GPIO 19 と 16）。I2C のセンサーがあれば GPIO 4・5 に
    （プルアップの抵抗も）。PWM はオシロスコープか、抵抗を通した LED を GPIO 2 に。
-3. `pps upload tests/hw/hal_rp2350.pico` を実行します。基板の LED が 3 回点滅し、`ok` の行が並び、I2C のセンサーのアドレスと
+3. `pps upload tests/hw/hal_rp2350.pico` を実行します。基板の LED（Pico 2 だけ。Pico 2 W は GPIO 25 に LED か
+   テスターをつなぐ）が 3 回点滅し、`ok` の行が並び、I2C のセンサーのアドレスと
    温度（室温くらい）が出ることを確かめます。PWM は 2 秒間 1 kHz・25% が出ます。
 4. 結果を `bench/README.md` の「実機での確認」に記録してください。`NG` の行があれば、`pps info` と `.config` の該当する
    ドライバの設定を添えて報告してください。
