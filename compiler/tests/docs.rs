@@ -1,4 +1,4 @@
-//! 資料（README.md・docs/language.md）の ```pico の例が、std/std.pico と一緒にコンパイルできること
+//! 資料（README.md・docs/language.md）の ```pico の例が、std/std.pico（`// with: std/math.pico` で始まる例は std/math.pico も）と一緒にコンパイルできること
 
 use std::path::Path;
 
@@ -26,14 +26,19 @@ fn check(path: &str, min_blocks: usize) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let doc = std::fs::read_to_string(root.join(path)).unwrap();
     let std_decls = std::fs::read_to_string(root.join("std/std.pico")).unwrap();
+    let math = std::fs::read_to_string(root.join("std/math.pico")).unwrap();
     let blocks = pico_blocks(&doc);
     assert!(blocks.len() >= min_blocks, "{path}: found only {} examples", blocks.len());
     let fails: Vec<String> = blocks
         .iter()
         .filter_map(|(start, src)| {
-            ppsc::compile_sources(&[src.as_str(), std_decls.as_str()])
-                .err()
-                .map(|d| format!("{path}: example at line {start}: {}", d.render(&["example", "std/std.pico"])))
+            // `// with: std/math.pico` で始まる例は、数学のライブラリも一緒にコンパイルする
+            let r = if src.starts_with("// with: std/math.pico") {
+                ppsc::compile_sources(&[src.as_str(), std_decls.as_str(), math.as_str()])
+            } else {
+                ppsc::compile_sources(&[src.as_str(), std_decls.as_str()])
+            };
+            r.err().map(|d| format!("{path}: example at line {start}: {}", d.render(&["example", "std/std.pico", "std/math.pico"])))
         })
         .collect();
     assert!(fails.is_empty(), "{}", fails.join("\n"));

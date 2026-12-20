@@ -293,6 +293,41 @@ export fn main() {
 
 出力の `print`・`println` と、バッファに書く `format` も組み込みです（§10）。これらの名前は関数や変数の名前に使えません。
 
+### 数学のライブラリ（`std/math.pico`）
+
+C の `<math.h>` に当たる関数と、整数の関数・乱数は `std/math.pico` にあります。使うときだけコンパイラに渡します
+（`ppsc main.pico std/std.pico std/math.pico -o prog.ppb`）。すべて pico-pico-script で書いてあるので、ポートの用意は要りません。
+使わない関数はモジュールに入りません（整数の関数だけなら f32 なしの VM でも動きます）。
+
+```pico
+// with: std/math.pico
+export fn main() {
+    var r = hypot(3.0, 4.0)                     // 5.0
+    var a = atan2(1.0, 1.0) * 180.0 / PI        // 45.0
+    println(f"{r:.1} {a:.1} {sqrt(2.0):.6} {pow(2.0, 0.5):.6}")
+    srand(millis())
+    println(rand_range(1, 7), " ", isqrt(1000), " ", clamp(150, 0, 100))
+}
+```
+
+| 種類 | 関数 |
+| --- | --- |
+| 整数 | `clamp(x, lo, hi)`・`sign(x)`（i32）、`ipow(b: i32, e: u32)`、`isqrt(x: u32)`、`gcd(a: u32, b: u32)` |
+| 乱数（xorshift32） | `srand(seed: u32)`、`rand() -> u32`、`rand_range(lo, hi) -> i32`（lo 以上 hi 未満）、`randf() -> f32`（0 以上 1 未満） |
+| 丸め・余り | `floor`・`ceil`・`round`（半分は 0 から遠い方）・`trunc`、`fmod(x, y)`、`ldexp(x, n: i32)` |
+| べき・根 | `sqrt`・`cbrt`・`hypot(x, y)`・`pow(x, y)` |
+| 指数・対数 | `exp`・`exp2`・`expm1`・`log`・`log2`・`log10`・`log1p` |
+| 三角関数 | `sin`・`cos`・`tan`・`asin`・`acos`・`atan`・`atan2(y, x)` |
+| 双曲線関数 | `sinh`・`cosh`・`tanh` |
+| 分類など | `isnan`・`isinf`・`isfinite`・`signbit`・`copysign(x, y)`・`clampf(x, lo, hi)`、定数 `PI`・`TAU`・`INFINITY`・`NAN` |
+
+`abs`・`min`・`max` は組み込みです（f32 にも使えます）。f32 の関数は C の float 版（`sqrtf` など）と同じ値を目指していて、
+NaN・無限大・`-0.0` の扱いも C と同じです。正しい値との差は、`sqrt`・丸め・`fmod`・`ldexp` は 0（正しく丸める）、ほかは 0.5〜2.4 ulp
+以内です（`tan` だけ約 3.4 ulp。`tests/math/` で C の libm と比べています）。三角関数は大きな x（10^38 まで）でも精度が落ちません。
+
+1 回の呼び出しは VM の命令で数十〜数百になります（PC で 0.03〜0.9 µs、C の関数の数十〜数百倍）。速さが要るときは、ポートが C の関数を
+ネイティブ関数として用意する方法もあります（§12）。
+
 ## 9. 参照とスライス
 
 配列・構造体を関数に渡したり返したりするには参照を使います。参照はグローバル変数・ROM の表・ローカルの配列と構造体を

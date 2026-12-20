@@ -517,3 +517,47 @@ PC（posix の `pps_run`、`-DCMAKE_BUILD_TYPE=Release`）で、疑似乱数の 
 表は `const` なので、数を `print` しないスクリプトには入りません。実機ではまだ測っていません（`write_str` の 1 回が
 シリアルへの出力になるので、呼び出しが半分になる分、PC より差が開く見込み）。
 
+
+## 数学のライブラリ（std/math.pico、2026-12-20）
+
+`std/math.pico` の f32 の関数を、C の libm（double で計算して float に丸めた値）と比べた結果です（`tests/math/math_cmp.c`、
+関数ごとに特別な値 42 個と、20 万個の入力（半分は範囲内の一様、半分は float のビット列の一様））。`sin`・`cos`・`tan` の 2 行目は、
+|x| が 10^38 までの全体です。速さは PC（x86_64、`-DCMAKE_BUILD_TYPE=Release` の VM）で 1 回の呼び出しの時間、右は C の float 版（`sinf` など）。
+大きさは、その関数だけを使ったときのバイトコードと ROM（使わない関数は入らない）。
+
+作り直し：`ppsc tests/math/math_test.pico std/math.pico -o mt.ppb` のあと `math_cmp mt.ppb --report --bench`。
+
+| 関数 | 最大の誤差（ulp） | VM（pico） | C の float 版 | 大きさ（コード＋ROM） |
+| --- | ---: | ---: | ---: | ---: |
+| `sqrt` | 0.00 | 398 ns | 3 ns | 368 B＋56 B |
+| `cbrt` | 0.50 | 610 ns | 11 ns | 573 B＋56 B |
+| `floor` | 0.00 | 38 ns | 1 ns | 57 B |
+| `ceil` | 0.00 | 38 ns | 1 ns |  |
+| `round` | 0.00 | 44 ns | 2 ns | 83 B |
+| `trunc` | 0.00 | 25 ns | 1 ns |  |
+| `exp` | 0.85 | 269 ns | 3 ns | 412 B |
+| `expm1` | 1.69 | 269 ns | 9 ns |  |
+| `exp2` | 0.93 | 376 ns | 3 ns |  |
+| `log` | 0.73 | 283 ns | 3 ns | 310 B＋56 B |
+| `log1p` | 1.05 | 313 ns | 7 ns |  |
+| `log2` | 1.39 | 294 ns | 3 ns |  |
+| `log10` | 1.30 | 307 ns | 6 ns |  |
+| `sin` | 1.88 | 171 ns | 4 ns | 1188 B＋88 B |
+| `cos` | 1.88 | 168 ns | 4 ns |  |
+| `tan` | 3.37 | 223 ns | 12 ns | 1186 B＋88 B |
+| `sin`（全体） | 1.48 | 171 ns | 4 ns |  |
+| `cos`（全体） | 1.58 | 167 ns | 4 ns |  |
+| `tan`（全体） | 2.97 | 217 ns | 13 ns |  |
+| `asin` | 1.48 | 279 ns | 4 ns | 1018 B＋88 B |
+| `acos` | 1.71 | 274 ns | 5 ns |  |
+| `atan` | 0.72 | 99 ns | 6 ns |  |
+| `sinh` | 2.39 | 294 ns | 7 ns |  |
+| `cosh` | 2.05 | 292 ns | 5 ns |  |
+| `tanh` | 2.15 | 248 ns | 11 ns | 685 B |
+| `fmod` | 0.00 | 81 ns | 4 ns | 132 B |
+| `atan2` | 1.33 | 205 ns | 11 ns | 532 B＋32 B |
+| `pow` | 2.02 | 733 ns | 7 ns | 1239 B＋56 B |
+| `hypot` | 1.87 | 319 ns | 3 ns | 473 B＋56 B |
+
+f32 の関数を全部使うと 4820 B＋ROM 120 B。`ldexp` は C の `ldexpf` とビットまで一致、整数の関数と乱数の列も `math_cmp` が確かめています。
+C の libm をネイティブで結ぶ案と、その Flash（Cortex-M33 の newlib-nano で 27 個 14080 B）は DESIGN.md §10.8 にあります。

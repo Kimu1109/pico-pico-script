@@ -95,10 +95,10 @@ vm/          VM（C99）。include/ が公開ヘッダ、src/ が本体、port/ 
 compiler/    コンパイラ ppsc とバインド生成 ppsbind（Rust）
 tools/       アセンブラ ppsasm、逆アセンブラ ppsdis、テスト用ツール（Rust）
 bind/        ネイティブ関数のバインド（C++ ヘッダ、Rust の pps-native）とサイズ計測
-std/         標準のライブラリ std.pico（write_str・millis と print の書き出し）、std_f32.pico
+std/         標準のライブラリ std.pico（write_str・millis と print の書き出し）、std_f32.pico、数学の math.pico
 spec/        バイトコード・デバッグ情報・文法の仕様
 docs/        設計書と開発者向けの資料
-tests/       VM・コンパイラ・e2e・バインド・ファジングのテスト
+tests/       VM・コンパイラ・e2e・バインド・ファジング・数学（C の libm との比較）のテスト
 editors/     VS Code の拡張（editors/vscode）
 web/         プレイグラウンド（wasm のコンパイラと VM、ページ）
 bench/       Flash・RAM・速さの計測と Lua との比較

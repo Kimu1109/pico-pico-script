@@ -1,0 +1,41 @@
+// std/math.pico の f32 の関数を、C の libm と比べるためのエクスポート（tests/math/math_cmp.c が呼ぶ）
+// ppsc tests/math/math_test.pico std/math.pico -o math_test.ppb
+
+export fn t_sqrt(x: f32) -> f32 { return sqrt(x) }
+export fn t_cbrt(x: f32) -> f32 { return cbrt(x) }
+export fn t_floor(x: f32) -> f32 { return floor(x) }
+export fn t_ceil(x: f32) -> f32 { return ceil(x) }
+export fn t_round(x: f32) -> f32 { return round(x) }
+export fn t_trunc(x: f32) -> f32 { return trunc(x) }
+export fn t_exp(x: f32) -> f32 { return exp(x) }
+export fn t_expm1(x: f32) -> f32 { return expm1(x) }
+export fn t_exp2(x: f32) -> f32 { return exp2(x) }
+export fn t_log(x: f32) -> f32 { return log(x) }
+export fn t_log1p(x: f32) -> f32 { return log1p(x) }
+export fn t_log2(x: f32) -> f32 { return log2(x) }
+export fn t_log10(x: f32) -> f32 { return log10(x) }
+export fn t_sin(x: f32) -> f32 { return sin(x) }
+export fn t_cos(x: f32) -> f32 { return cos(x) }
+export fn t_tan(x: f32) -> f32 { return tan(x) }
+export fn t_asin(x: f32) -> f32 { return asin(x) }
+export fn t_acos(x: f32) -> f32 { return acos(x) }
+export fn t_atan(x: f32) -> f32 { return atan(x) }
+export fn t_sinh(x: f32) -> f32 { return sinh(x) }
+export fn t_cosh(x: f32) -> f32 { return cosh(x) }
+export fn t_tanh(x: f32) -> f32 { return tanh(x) }
+export fn t_fmod(x: f32, y: f32) -> f32 { return fmod(x, y) }
+export fn t_atan2(x: f32, y: f32) -> f32 { return atan2(x, y) }
+export fn t_pow(x: f32, y: f32) -> f32 { return pow(x, y) }
+export fn t_hypot(x: f32, y: f32) -> f32 { return hypot(x, y) }
+export fn t_ldexp(x: f32, n: i32) -> f32 { return ldexp(x, n) }
+
+// 整数の関数と乱数
+export fn t_isqrt(x: u32) -> u32 { return isqrt(x) }
+export fn t_ipow(b: i32, e: u32) -> i32 { return ipow(b, e) }
+export fn t_gcd(a: u32, b: u32) -> u32 { return gcd(a, b) }
+export fn t_clamp(x: i32, lo: i32, hi: i32) -> i32 { return clamp(x, lo, hi) }
+export fn t_sign(x: i32) -> i32 { return sign(x) }
+export fn t_srand(s: u32) { srand(s) }
+export fn t_rand() -> u32 { return rand() }
+export fn t_rand_range(lo: i32, hi: i32) -> i32 { return rand_range(lo, hi) }
+export fn t_randf() -> f32 { return randf() }

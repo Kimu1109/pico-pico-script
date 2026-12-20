@@ -118,6 +118,18 @@ if(PPS_BUILD_TOOLS)
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/debug/cli.sh ${PPS_CARGO_DIR}/debug/ppsc ${PPS_CARGO_DIR}/debug/ppsdis
                      $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/debug ${CMAKE_CURRENT_SOURCE_DIR}/e2e)
 
+    # 数学のライブラリ（std/math.pico）：C の libm と誤差を比べる（tests/math/math_cmp.c）
+    if(PPS_ENABLE_F32)
+        add_executable(math_cmp math/math_cmp.c)
+        target_compile_definitions(math_cmp PRIVATE _POSIX_C_SOURCE=199309L)
+        target_link_libraries(math_cmp PRIVATE ppsvm m)
+        add_dependencies(math_cmp ppstools)
+        add_test(NAME math.libm
+                 COMMAND sh -c "mkdir -p '${CMAKE_BINARY_DIR}/math' && \
+                     '${PPS_CARGO_DIR}/debug/ppsc' '${CMAKE_CURRENT_SOURCE_DIR}/math/math_test.pico' '${PROJECT_SOURCE_DIR}/std/math.pico' -o '${CMAKE_BINARY_DIR}/math/math_test.ppb' && \
+                     '$<TARGET_FILE:math_cmp>' '${CMAKE_BINARY_DIR}/math/math_test.ppb'")
+    endif()
+
     # まとめたコマンド pps（DESIGN.md §5.1、P10）
     add_test(NAME tools.pps_cli
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/pps_cli.sh ${PPS_CARGO_DIR}/debug/pps ${PPS_CARGO_DIR}/debug/ppsc

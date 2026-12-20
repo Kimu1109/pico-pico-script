@@ -112,7 +112,11 @@ function picoBlocks(md) {
 const guide = picoBlocks(fs.readFileSync(path.join(root, 'docs', 'language.md'), 'utf8'));
 let guideRun = 0;
 for (const [i, src] of guide.entries()) {
-    const r = compiler.compile([{ name: 'example.pico', src }, ...LIBS]);
+    // `// with: std/math.pico` で始まる例は数学のライブラリも渡す
+    const extra = src.startsWith('// with: std/math.pico')
+        ? [{ name: 'math.pico', src: fs.readFileSync(path.join(root, 'std', 'math.pico'), 'utf8') }]
+        : [];
+    const r = compiler.compile([{ name: 'example.pico', src }, ...LIBS, ...extra]);
     assert.ok(r.ok, `docs/language.md example ${i + 1}: ${JSON.stringify(r.error)}`);
     const externs = [...src.matchAll(/^\s*extern fn (\w+)/gm)].map((m) => m[1]);
     if (externs.some((e) => !BOARD_NATIVES.has(e))) continue; // ボードにないネイティブの例（gpio_write など）
