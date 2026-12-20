@@ -1,0 +1,13 @@
+// with: ../std/std.pico
+// print の数の書き出し（std.pico の write_u32）の速さを PC で測る（bench/README.md「数の書き出し」）：
+//   cmake -S . -B build-rel -DCMAKE_BUILD_TYPE=Release && cmake --build build-rel --target pps_run
+//   cargo run -q -p ppsc --bin pps -- build bench/print_u32.pico -o /tmp/print_u32.ppb
+//   time build-rel/vm/pps_run /tmp/print_u32.ppb > /dev/null
+// 疑似乱数の u32 を 20 万個、1 行ずつ書く（桁数はほとんど 9〜10 桁）
+export fn main() {
+    var x: u32 = 1
+    for i in 0..200000 {
+        println(x)
+        x = x * 1664525 + 1013904223
+    }
+}

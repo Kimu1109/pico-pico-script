@@ -1023,7 +1023,7 @@ P12 は次の順で進めます。
    （済み。3 のうち ROM の文字列の形（本体だけ）と `str` の引数の形（2 セル、`pps_rom_str` をなくす）、3言語のバインドもここで済ませた。VM の Flash は §1 の条件で 4,705 B（−62 B）。標準のネイティブ関数はまだ `print_*` のまま（`print_str` は 2 セルの引数）。テストは `tests/compiler/str_values.pico`・`dce.pico` のゴールデン、範囲と `match` の型エラー 18 件、e2e の `strings.pico`・`trap_range*.pico`、バインドの e2e の `str` の引数）
 3. 出力：ROM の文字列の形と `str` の引数の形（`pps_rom_str` をなくす）、`print`・`println`・`f"..."`、`std/std.pico`（`write_str`・`millis`・`write_i32`・`write_u32`）、各ポート（posix・NuttX・template・ブラウザ）と3言語のバインド。e2e・ベンチ・埋め込みのテストを `println` に移す。
    （済み。VM は変えていない。`print`・`println` は値ごとの呼び出しの並びで、隣り合う文字列の定数（定数の整数・bool と
-   println の改行を含む）は 1 回の `write_str` にまとめる。`write_u32` は上の桁から 1 桁ずつ `write_str` を呼ぶ（バッファも
+   println の改行を含む）は 1 回の `write_str` にまとめる。`write_u32` は上の桁から 1 桁ずつ `write_str` を呼ぶ（2026-12-20 に 2 桁ずつに変えた。`bench/README.md`「数の書き出し」。バッファも
    グローバル変数も使わない）。ポートの標準は `write_str`・`millis` になり、posix は VM テスト用に `print_*` を残した（§8 の下）。
    プレイグラウンドはいつも `std.pico` と `board.pico` を一緒にコンパイルし、ボードに `write_f32`（`%g` と同じ形）を置いた。
    NuttX には `write_f32` がないので、`std/std_f32.pico` を使う e2e テストは埋め込まない。テストは e2e の `print.pico`・
