@@ -492,6 +492,12 @@ pub struct Compiler<'a> {
     func_uses: Vec<Vec<usize>>,
     /// 1 回目：いつも残す関数（__init・定数の式から使う関数）
     root_uses: Vec<usize>,
+    /// 1 回目：今の関数が名前を引いたグローバル変数・const（`Item`）。関数ごとの分と、いつも残す分（__init・定数の式・型）
+    item_uses: RefCell<Vec<Item>>,
+    func_items: Vec<Vec<Item>>,
+    root_items: RefCell<Vec<Item>>,
+    /// 2 回目：入れるグローバル変数・const（None ならすべて。DESIGN.md §4.6）
+    live_items: Option<(Vec<bool>, Vec<bool>)>,
     /// コードを作っている関数（__init と定数の式では None）
     cur_fn: Option<usize>,
     /// 集めたエラー（見つけた順）と、その上限（DESIGN.md §5）
@@ -519,6 +525,29 @@ pub fn compile(decls: &[Decl]) -> Res<Output> {
     compile_analyze(decls, 1).0.map_err(|mut e| e.swap_remove(0))
 }
 
+/// 名前を引いたトップレベルの宣言のうち、使われなければ外せるもの（DESIGN.md §4.6）
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Item {
+    Global(usize),
+    Const(usize),
+}
+
+/// グローバル変数の初期化式に副作用がない（トラップもしない）か。使われないグローバル変数を外せるのはこのときだけ
+fn pure_init(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Ident(_) => true,
+        ExprKind::Unary(_, a) | ExprKind::Cast(a, _) | ExprKind::Paren(a) | ExprKind::Ref(a, _) | ExprKind::Field(a, _) => {
+            pure_init(a)
+        }
+        ExprKind::Binary(o, a, b) => !matches!(o, BinOp::Div | BinOp::Rem) && pure_init(a) && pure_init(b),
+        ExprKind::If(c, a, b) => pure_init(c) && pure_init(a) && pure_init(b),
+        ExprKind::ArrayLit(es) => es.iter().all(pure_init),
+        ExprKind::ArrayRep(a, n) => pure_init(a) && pure_init(n),
+        ExprKind::StructLit(_, fs) => fs.iter().all(|(_, _, e)| pure_init(e)),
+        _ => false,
+    }
+}
+
 fn new_compiler(decls: &[Decl], fmap: Option<Vec<Option<u16>>>) -> Compiler<'_> {
     Compiler {
         decls,
@@ -541,6 +570,10 @@ fn new_compiler(decls: &[Decl], fmap: Option<Vec<Option<u16>>>) -> Compiler<'_> 
         uses: Vec::new(),
         func_uses: Vec::new(),
         root_uses: Vec::new(),
+        item_uses: RefCell::new(Vec::new()),
+        func_items: Vec::new(),
+        root_items: RefCell::new(Vec::new()),
+        live_items: None,
         cur_fn: None,
         errors: Vec::new(),
         max_errors: 1,
@@ -587,11 +620,12 @@ pub fn compile_analyze(decls: &[Decl], max_errors: usize) -> (Result<Output, Vec
     let a = c.analysis();
     let r = match r {
         Ok(out) => match c.dce_map() {
-            // 使われない関数があれば、番号を詰めてもう一度コンパイルする（解析結果は 1 回目のもの：
+            // 使われない関数・グローバル変数・const があれば、番号を詰めてもう一度コンパイルする（解析結果は 1 回目のもの：
             // 使われない関数の中のホバーなども出せる）
-            Some((fmap, str_eq)) => {
+            Some((fmap, str_eq, live)) => {
                 let mut c2 = new_compiler(decls, Some(fmap));
                 c2.str_eq = str_eq;
+                c2.live_items = Some(live);
                 c2.max_errors = c.max_errors;
                 c2.run_collect()
             }
@@ -701,6 +735,7 @@ impl<'a> Compiler<'a> {
         if self.fmap.is_none() {
             self.str_eq = Some(self.funcs.len() as u16 + 1);
             self.func_uses = vec![Vec::new(); self.funcs.len()];
+            self.func_items = vec![Vec::new(); self.funcs.len()];
         }
 
         // 2. 構造体レイアウトと定数
@@ -716,6 +751,9 @@ impl<'a> Compiler<'a> {
             }
         }
         for i in 0..self.consts.len() {
+            if matches!(&self.live_items, Some((_, c)) if !c[i]) {
+                continue;
+            }
             if let Err(e) = self.const_val(i) {
                 self.report(e)?;
             }
@@ -740,6 +778,9 @@ impl<'a> Compiler<'a> {
         let mut cells = 0u32;
         let mut aggs = Vec::new();
         for i in 0..self.globals.len() {
+            if matches!(&self.live_items, Some((g, _)) if !g[i]) {
+                continue;
+            }
             let d = &decls[self.globals[i].decl];
             let DeclKind::Var { ty, init, .. } = &d.kind else { unreachable!() };
             if let Some(te) = ty {
@@ -793,7 +834,11 @@ impl<'a> Compiler<'a> {
         let mut codes = Vec::new();
         let mut n_locals = Vec::new();
         self.fx = Some(FnCtx::new("__init", None));
+        self.em().begin_body(0);
         for i in 0..self.globals.len() {
+            if matches!(&self.live_items, Some((g, _)) if !g[i]) {
+                continue;
+            }
             let d = &decls[self.globals[i].decl];
             let DeclKind::Var { ty, init: Some(e), .. } = &d.kind else { continue };
             if self.bad_names.contains(&d.name) {
@@ -853,6 +898,10 @@ impl<'a> Compiler<'a> {
                 u.sort_unstable();
                 u.dedup();
                 self.func_uses[i] = u;
+                let mut it = std::mem::take(self.item_uses.get_mut());
+                it.sort_unstable();
+                it.dedup();
+                self.func_items[i] = it;
             }
             codes.push(code);
             n_locals.push(nl);
@@ -1042,8 +1091,10 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    /// 1 回目の結果から、使われない関数を除いた番号の対応を作る。除くものがなければ None（1 回目のままでよい）
-    fn dce_map(&self) -> Option<(Vec<Option<u16>>, Option<u16>)> {
+    /// 1 回目の結果から、使われない関数を除いた番号の対応と、入れるグローバル変数・const を作る。
+    /// 除くものがなければ None（1 回目のままでよい）
+    #[allow(clippy::type_complexity)]
+    fn dce_map(&self) -> Option<(Vec<Option<u16>>, Option<u16>, (Vec<bool>, Vec<bool>))> {
         let n = self.funcs.len();
         let mut live = vec![false; n + 1];
         let mut work: Vec<usize> = self.root_uses.clone();
@@ -1061,7 +1112,25 @@ impl<'a> Compiler<'a> {
                 work.extend(self.func_uses[i].iter().copied());
             }
         }
-        if live[..n].iter().all(|&l| l) {
+        // グローバル変数：export var、初期化式に副作用のあるもの、使う関数・__init・定数の式から名前を引いたものを残す
+        let mut glive: Vec<bool> = self
+            .globals
+            .iter()
+            .map(|g| match &self.decls[g.decl].kind {
+                DeclKind::Var { export: true, .. } => true,
+                DeclKind::Var { init: Some(e), .. } => !pure_init(e),
+                _ => false,
+            })
+            .collect();
+        let mut clive = vec![false; self.consts.len()];
+        let used = self.func_items.iter().enumerate().filter(|&(i, _)| live[i]).flat_map(|(_, u)| u);
+        for it in used.chain(self.root_items.borrow().iter()) {
+            match *it {
+                Item::Global(g) => glive[g] = true,
+                Item::Const(c) => clive[c] = true,
+            }
+        }
+        if live[..n].iter().all(|&l| l) && glive.iter().all(|&l| l) && clive.iter().all(|&l| l) {
             return None;
         }
         let mut next = 1u16;
@@ -1074,7 +1143,7 @@ impl<'a> Compiler<'a> {
                 })
             })
             .collect();
-        Some((fmap, live[n].then_some(next)))
+        Some((fmap, live[n].then_some(next), (glive, clive)))
     }
 
     /// 関数 i（0 から）のモジュールでの番号
@@ -1937,7 +2006,23 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        self.syms.get(n).map(|s| Found::Sym(*s))
+        let s = self.syms.get(n).copied();
+        // 1 回目：使ったグローバル変数・const を記録する（使われないものを 2 回目に外すため）
+        if self.fmap.is_none() {
+            let item = match s {
+                Some(Sym::Global(i)) => Some(Item::Global(i)),
+                Some(Sym::Const(i)) => Some(Item::Const(i)),
+                _ => None,
+            };
+            if let Some(it) = item {
+                if self.const_ctx || self.cur_fn.is_none() {
+                    self.root_items.borrow_mut().push(it);
+                } else {
+                    self.item_uses.borrow_mut().push(it);
+                }
+            }
+        }
+        s.map(Found::Sym)
     }
 
     // ---- 言語サーバー用の記録（DESIGN.md §5.1）----
@@ -3378,6 +3463,8 @@ impl<'a> Compiler<'a> {
             }
             self.declare(&p.name, t, p.pos)?;
         }
+        let n_args = self.fx.as_ref().unwrap().next as usize;
+        self.em().begin_body(n_args);
         self.block(body)?;
         if self.fx.as_ref().unwrap().had_err {
             // 文のエラーは block が記録した
@@ -5045,6 +5132,13 @@ impl<'a> Compiler<'a> {
                 self.em().op(x);
             }
             return;
+        }
+        // c + x などの入れ替えられる演算は、定数を右にする（定数の評価は見えないので、評価順は変わらない）
+        if matches!(a, TE::Const(_))
+            && !matches!(b, TE::Const(_))
+            && matches!(o, BinOp::Add | BinOp::Mul | BinOp::And | BinOp::Or | BinOp::Xor | BinOp::Eq | BinOp::Ne)
+        {
+            return self.gen_bin(o, b, a, t);
         }
         // x + c / x - c（c が i8 に収まる）は ADDI8、x == 0 は EQZ
         if let TE::Const(c) = b {

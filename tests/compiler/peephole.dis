@@ -1,0 +1,86 @@
+; ppb version=3 flags=0x0000 globals=12 rom=4 code=119
+.export ident -> func 2
+.export entry -> func 3
+.gexport shown 8 4
+; rom 0000: 01 02 03 04                                      ....
+
+.func 0 args=0 locals=0 max_stack=1 ret=0    ; __init
+  0000  CALL 1    ; bump
+  0003  STG 1
+  0006  RET
+
+.func 1 args=0 locals=0 max_stack=1 ret=1    ; bump
+  0007  LDG 0
+  000a  ADDI8 1
+  000c  STG 0
+  000f  LDG 0
+  0012  RET1
+
+.func 2 args=2 locals=7 max_stack=3 ret=1    ; ident (export)
+  0013  LDL0
+  0014  STL 2
+  0016  LDL0
+  0017  ADDI8 5
+  0019  STL 3
+  001b  LDL0
+  001c  ADDI8 2
+  001e  STL 4
+  0020  LDL1
+  0021  PUSH_I8 3
+  0023  SHR_U
+  0024  LDL1
+  0025  PUSH_I8 15
+  0027  AND
+  0028  ADD
+  0029  STL 5
+  002b  LDL0
+  002c  PUSH_I8 8
+  002e  DIV_S
+  002f  STL 6
+  0031  LDL2
+  0032  LDL3
+  0033  ADD
+  0034  LDL 4
+  0036  ADD
+  0037  LDL 5
+  0039  ADD
+  003a  LDL 6
+  003c  ADD
+  003d  PUSH_ROM 0
+  0040  LDL0
+  0041  BCHK 4
+  0044  IDX 1
+  0047  LD8_U 0
+  0049  ADD
+  004a  RET1
+
+.func 3 args=1 locals=6 max_stack=2 ret=1    ; entry (export)
+  004b  LDL0
+  004c  STL 2
+  004e  LDL1
+  004f  LDL2
+  0050  MUL
+  0051  STL 3
+  0053  INCL 3, 1
+  0056  PUSH_I8 3
+  0058  TEEL 4
+  005a  STL 1
+  005c  PUSH_0
+  005d  STL 4
+  005f  JMP_S 006c
+  0061  PUSH_0
+  0062  STL 5
+  0064  LDL1
+  0065  LDL 5
+  0067  ADDI8 1
+  0069  ADD
+  006a  STL 1
+  006c  LDL1
+  006d  LDL0
+  006e  BR_LT_S 0061
+  0070  LDL1
+  0071  LDL3
+  0072  ADD
+  0073  LDL 4
+  0075  ADD
+  0076  RET1

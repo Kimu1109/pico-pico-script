@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=0 rom=0 code=70
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=63
 .export f -> func 1
 .export loopvar -> func 2
 
@@ -7,48 +7,43 @@
 
 .func 1 args=3 locals=6 max_stack=2 ret=1    ; f (export)
   0001  LDL0
-  0002  STL 4
-  0004  LDL 4
-  0006  LDL1
+  0002  TEEL 4
+  0004  LDL1
+  0005  ADD
+  0006  LDL2
   0007  ADD
-  0008  LDL2
+  0008  LDL3
   0009  ADD
-  000a  LDL3
-  000b  ADD
-  000c  STL 3
-  000e  PUSH_I8 7
-  0010  STL 5
-  0012  LDL3
-  0013  LDL 5
-  0015  ADD
-  0016  STL 3
-  0018  PUSH_0
-  0019  STL 5
-  001b  LDL3
-  001c  LDL 5
-  001e  SUB
-  001f  STL 3
-  0021  INCL 3, 1
-  0024  INCL 3, -128
-  0027  LDL3
-  0028  PUSH_I16 128
-  002b  ADD
-  002c  STL 3
-  002e  LDL3
-  002f  RET1
+  000a  STL 3
+  000c  PUSH_I8 7
+  000e  STL 5
+  0010  LDL3
+  0011  LDL 5
+  0013  ADD
+  0014  STL 3
+  0016  PUSH_0
+  0017  STL 5
+  0019  LDL3
+  001a  LDL 5
+  001c  SUB
+  001d  STL 3
+  001f  INCL 3, 1
+  0022  INCL 3, -128
+  0025  LDL3
+  0026  PUSH_I16 128
+  0029  ADD
+  002a  TEEL 3
+  002c  RET1
 
 .func 2 args=0 locals=2 max_stack=2 ret=0    ; loopvar (export)
-  0030  PUSH_0
-  0031  STL 0
-  0033  JMP_S 0040
-  0035  PUSH_0
-  0036  STL 1
-  0038  LDL1
+  002d  JMP_S 0039
+  002f  PUSH_0
+  0030  TEEL 1
+  0032  LDL0
+  0033  ADD
+  0034  STL 1
+  0036  INCL 0, 1
   0039  LDL0
-  003a  ADD
-  003b  STL 1
-  003d  INCL 0, 1
-  0040  LDL0
-  0041  PUSH_I8 3
-  0043  BR_LT_S 0035
-  0045  RET
+  003a  PUSH_I8 3
+  003c  BR_LT_S 002f
+  003e  RET

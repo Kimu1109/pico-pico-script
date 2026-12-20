@@ -1,481 +1,468 @@
-; ppb version=3 flags=0x0000 globals=16 rom=96 code=801
+; ppb version=3 flags=0x0000 globals=16 rom=88 code=779
 .native write_str 2 0 0xb9a2    ; #0
 .export show -> func 1
-; rom 0000: 30 31 32 33 34 35 36 37 38 39 74 72 75 65 66 61  0123456789truefa
-; rom 0010: 6c 73 65 78 3d 20 68 3d 7c 66 66 5b 5d 20 0a 30  lsex= h=|ff[] .0
-; rom 0020: 31 32 33 34 35 36 37 38 39 61 62 63 64 65 66 30  123456789abcdef0
-; rom 0030: 31 32 33 34 35 36 37 38 39 41 42 43 44 45 46 2d  123456789ABCDEF-
-; rom 0040: 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30 30  0000000000000000
-; rom 0050: 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20 20                  
+; rom 0000: 74 72 75 65 66 61 6c 73 65 78 3d 20 68 3d 7c 66  truefalsex= h=|f
+; rom 0010: 66 5b 5d 20 0a 30 31 32 33 34 35 36 37 38 39 61  f[] .0123456789a
+; rom 0020: 62 63 64 65 66 30 31 32 33 34 35 36 37 38 39 41  bcdef0123456789A
+; rom 0030: 42 43 44 45 46 2d 30 30 30 30 30 30 30 30 30 30  BCDEF-0000000000
+; rom 0040: 30 30 30 30 30 30 20 20 20 20 20 20 20 20 20 20  000000          
+; rom 0050: 20 20 20 20 20 20 00 00                                ..
 
 .func 0 args=0 locals=0 max_stack=0 ret=0    ; __init
   0000  RET
 
 .func 1 args=3 locals=6 max_stack=6 ret=1    ; show (export)
-  0001  PUSH_0
-  0002  STL 5
-  0004  GADDR 0
-  0007  PUSH_I8 16
-  0009  LDL 5
-  000b  PUSH_ROM 19    ; "x="
-  000e  PUSH_I8 2
-  0010  PUSH_0
-  0011  CALL 6    ; fmt_str
-  0014  STL 5
-  0016  GADDR 0
-  0019  PUSH_I8 16
-  001b  LDL 5
-  001d  LDL0
-  001e  PUSH_0
-  001f  CALL 8    ; fmt_i32
-  0022  STL 5
-  0024  GADDR 0
-  0027  PUSH_I8 16
-  0029  LDL 5
-  002b  PUSH_ROM 21    ; " h="
-  002e  PUSH_I8 3
-  0030  PUSH_0
-  0031  CALL 6    ; fmt_str
-  0034  STL 5
-  0036  GADDR 0
-  0039  PUSH_I8 16
-  003b  LDL 5
-  003d  LDL1
-  003e  PUSH_I32 1048836
-  0043  CALL 7    ; fmt_u32
-  0046  STL 5
-  0048  GADDR 0
-  004b  PUSH_I8 16
-  004d  LDL 5
-  004f  PUSH_ROM 21    ; " "
-  0052  PUSH_1
-  0053  PUSH_0
-  0054  CALL 6    ; fmt_str
-  0057  STL 5
-  0059  GADDR 0
-  005c  PUSH_I8 16
-  005e  LDL 5
-  0060  LDL2
-  0061  JNZ_S 006a
-  0063  PUSH_ROM 14    ; "false"
-  0066  PUSH_I8 5
-  0068  JMP_S 006f
-  006a  PUSH_ROM 10    ; "true"
-  006d  PUSH_I8 4
-  006f  PUSH_I8 5
-  0071  CALL 6    ; fmt_str
-  0074  STL 5
-  0076  GADDR 0
-  0079  PUSH_I8 16
-  007b  LDL 5
-  007d  PUSH_ROM 24    ; "|ff"
-  0080  PUSH_I8 3
-  0082  PUSH_0
-  0083  CALL 6    ; fmt_str
-  0086  STL 5
-  0088  GADDR 0
-  008b  LDL 5
-  008d  STL 4
-  008f  STL 3
-  0091  PUSH_ROM 27    ; "["
-  0094  PUSH_1
-  0095  CALLN 0    ; write_str
-  0097  LDL0
-  0098  PUSH_I8 3
-  009a  CALL 12    ; pps_write_i32
-  009d  PUSH_ROM 28    ; "] "
-  00a0  PUSH_I8 2
-  00a2  CALLN 0    ; write_str
-  00a4  LDL1
-  00a5  PUSH_I32 17825792
-  00aa  CALL 11    ; pps_write_u32
-  00ad  PUSH_ROM 30    ; "\n"
-  00b0  PUSH_1
-  00b1  CALLN 0    ; write_str
-  00b3  LDL 4
-  00b5  RET1
+  0001  GADDR 0
+  0004  PUSH_I8 16
+  0006  LDL 5
+  0008  PUSH_ROM 9    ; "x="
+  000b  PUSH_I8 2
+  000d  PUSH_0
+  000e  CALL 6    ; fmt_str
+  0011  STL 5
+  0013  GADDR 0
+  0016  PUSH_I8 16
+  0018  LDL 5
+  001a  LDL0
+  001b  PUSH_0
+  001c  CALL 8    ; fmt_i32
+  001f  STL 5
+  0021  GADDR 0
+  0024  PUSH_I8 16
+  0026  LDL 5
+  0028  PUSH_ROM 11    ; " h="
+  002b  PUSH_I8 3
+  002d  PUSH_0
+  002e  CALL 6    ; fmt_str
+  0031  STL 5
+  0033  GADDR 0
+  0036  PUSH_I8 16
+  0038  LDL 5
+  003a  LDL1
+  003b  PUSH_I32 1048836
+  0040  CALL 7    ; fmt_u32
+  0043  STL 5
+  0045  GADDR 0
+  0048  PUSH_I8 16
+  004a  LDL 5
+  004c  PUSH_ROM 11    ; " "
+  004f  PUSH_1
+  0050  PUSH_0
+  0051  CALL 6    ; fmt_str
+  0054  STL 5
+  0056  GADDR 0
+  0059  PUSH_I8 16
+  005b  LDL 5
+  005d  LDL2
+  005e  JNZ_S 0067
+  0060  PUSH_ROM 4    ; "false"
+  0063  PUSH_I8 5
+  0065  JMP_S 006c
+  0067  PUSH_ROM 0    ; "true"
+  006a  PUSH_I8 4
+  006c  PUSH_I8 5
+  006e  CALL 6    ; fmt_str
+  0071  STL 5
+  0073  GADDR 0
+  0076  PUSH_I8 16
+  0078  LDL 5
+  007a  PUSH_ROM 14    ; "|ff"
+  007d  PUSH_I8 3
+  007f  PUSH_0
+  0080  CALL 6    ; fmt_str
+  0083  STL 5
+  0085  GADDR 0
+  0088  LDL 5
+  008a  STL 4
+  008c  STL 3
+  008e  PUSH_ROM 17    ; "["
+  0091  PUSH_1
+  0092  CALLN 0    ; write_str
+  0094  LDL0
+  0095  PUSH_I8 3
+  0097  CALL 12    ; pps_write_i32
+  009a  PUSH_ROM 18    ; "] "
+  009d  PUSH_I8 2
+  009f  CALLN 0    ; write_str
+  00a1  LDL1
+  00a2  PUSH_I32 17825792
+  00a7  CALL 11    ; pps_write_u32
+  00aa  PUSH_ROM 20    ; "\n"
+  00ad  PUSH_1
+  00ae  CALLN 0    ; write_str
+  00b0  LDL 4
+  00b2  RET1
 
 .func 2 args=5 locals=8 max_stack=4 ret=1    ; pps_fmt_put
-  00b6  LDL2
-  00b7  STL 5
-  00b9  PUSH_0
-  00ba  STL 6
-  00bc  LDL 4
-  00be  STL 7
-  00c0  JMP_S 00e5
-  00c2  LDL 5
-  00c4  LDL1
-  00c5  BR_LT_S 00ca
-  00c7  LDL 5
-  00c9  RET1
-  00ca  LDL0
-  00cb  LDL 5
-  00cd  LDL1
-  00ce  BCHKV
-  00cf  IDX 1
-  00d2  LDL3
-  00d3  LDL 6
-  00d5  LDL 4
-  00d7  BCHKV
-  00d8  IDX 1
-  00db  LD8_U 0
-  00dd  ST8 0
-  00df  INCL 5, 1
-  00e2  INCL 6, 1
-  00e5  LDL 6
-  00e7  LDL 7
-  00e9  BR_LT_S 00c2
-  00eb  LDL 5
-  00ed  RET1
+  00b3  LDL2
+  00b4  STL 5
+  00b6  LDL 4
+  00b8  STL 7
+  00ba  JMP_S 00df
+  00bc  LDL 5
+  00be  LDL1
+  00bf  BR_LT_S 00c4
+  00c1  LDL 5
+  00c3  RET1
+  00c4  LDL0
+  00c5  LDL 5
+  00c7  LDL1
+  00c8  BCHKV
+  00c9  IDX 1
+  00cc  LDL3
+  00cd  LDL 6
+  00cf  LDL 4
+  00d1  BCHKV
+  00d2  IDX 1
+  00d5  LD8_U 0
+  00d7  ST8 0
+  00d9  INCL 5, 1
+  00dc  INCL 6, 1
+  00df  LDL 6
+  00e1  LDL 7
+  00e3  BR_LT_S 00bc
+  00e5  LDL 5
+  00e7  RET1
 
 .func 3 args=5 locals=8 max_stack=3 ret=1    ; pps_fmt_pad
-  00ee  LDL2
-  00ef  STL 5
-  00f1  PUSH_0
-  00f2  STL 6
-  00f4  LDL3
-  00f5  STL 7
-  00f7  JMP_S 0113
+  00e8  LDL2
+  00e9  STL 5
+  00eb  LDL3
+  00ec  STL 7
+  00ee  JMP_S 010a
+  00f0  LDL 5
+  00f2  LDL1
+  00f3  BR_LT_S 00f8
+  00f5  LDL 5
+  00f7  RET1
+  00f8  LDL0
   00f9  LDL 5
   00fb  LDL1
-  00fc  BR_LT_S 0101
-  00fe  LDL 5
-  0100  RET1
-  0101  LDL0
-  0102  LDL 5
-  0104  LDL1
-  0105  BCHKV
-  0106  IDX 1
-  0109  LDL 4
-  010b  ST8 0
-  010d  INCL 5, 1
-  0110  INCL 6, 1
-  0113  LDL 6
-  0115  LDL 7
-  0117  BR_LT_S 00f9
-  0119  LDL 5
-  011b  RET1
+  00fc  BCHKV
+  00fd  IDX 1
+  0100  LDL 4
+  0102  ST8 0
+  0104  INCL 5, 1
+  0107  INCL 6, 1
+  010a  LDL 6
+  010c  LDL 7
+  010e  BR_LT_S 00f0
+  0110  LDL 5
+  0112  RET1
 
 .func 4 args=4 locals=8 max_stack=5 ret=1    ; pps_fmt_digits
-  011c  LDL3
-  011d  PUSH_I8 16
-  011f  SHR_U
-  0120  PUSH_I16 255
-  0123  AND
-  0124  STL 4
-  0126  LDL 4
-  0128  JNZ_S 012e
-  012a  PUSH_I8 10
-  012c  STL 4
-  012e  PUSH_0
-  012f  STL 5
-  0131  LDL3
-  0132  PUSH_I8 24
-  0134  SHR_U
-  0135  PUSH_1
-  0136  AND
-  0137  JZ_S 013d
-  0139  PUSH_I8 16
-  013b  STL 5
-  013d  PUSH_0
-  013e  STL 6
-  0140  LDL2
-  0141  STL 7
-  0143  LDL0
-  0144  PUSH_I8 32
-  0146  LDL 6
-  0148  SUB
-  0149  LDL1
-  014a  BCHKV
-  014b  IDX 1
-  014e  PUSH_ROM 31
-  0151  LDL 5
-  0153  LDL 7
-  0155  LDL 4
-  0157  REM_U
-  0158  ADD
-  0159  PUSH_I8 32
-  015b  BCHKV
-  015c  IDX 1
-  015f  LD8_U 0
-  0161  ST8 0
-  0163  INCL 6, 1
-  0166  LDL 7
-  0168  LDL 4
-  016a  DIV_U
-  016b  STL 7
-  016d  LDL 7
-  016f  JNZ_S 0173
-  0171  JMP_S 0175
-  0173  JMP_S 0143
-  0175  LDL 6
-  0177  RET1
+  0113  LDL3
+  0114  PUSH_I8 16
+  0116  SHR_U
+  0117  PUSH_I16 255
+  011a  AND
+  011b  TEEL 4
+  011d  JNZ_S 0123
+  011f  PUSH_I8 10
+  0121  STL 4
+  0123  PUSH_0
+  0124  STL 5
+  0126  LDL3
+  0127  PUSH_I8 24
+  0129  SHR_U
+  012a  PUSH_1
+  012b  AND
+  012c  JZ_S 0132
+  012e  PUSH_I8 16
+  0130  STL 5
+  0132  PUSH_0
+  0133  STL 6
+  0135  LDL2
+  0136  STL 7
+  0138  LDL0
+  0139  PUSH_I8 32
+  013b  LDL 6
+  013d  SUB
+  013e  LDL1
+  013f  BCHKV
+  0140  IDX 1
+  0143  PUSH_ROM 21
+  0146  LDL 5
+  0148  LDL 7
+  014a  LDL 4
+  014c  REM_U
+  014d  ADD
+  014e  PUSH_I8 32
+  0150  BCHKV
+  0151  IDX 1
+  0154  LD8_U 0
+  0156  ST8 0
+  0158  INCL 6, 1
+  015b  LDL 7
+  015d  LDL 4
+  015f  DIV_U
+  0160  TEEL 7
+  0162  JNZ_S 0166
+  0164  JMP_S 0168
+  0166  JMP_S 0138
+  0168  LDL 6
+  016a  RET1
 
 .func 5 args=6 locals=12 max_stack=6 ret=1 frame=36    ; pps_fmt_num
-  0178  LADDR 0
-  017b  PUSH_I8 33
-  017d  LDL3
-  017e  LDL 5
-  0180  CALL 4    ; pps_fmt_digits
-  0183  STL 6
-  0185  LDL 6
-  0187  STL 7
-  0189  LDL 4
-  018b  JZ_S 0190
-  018d  INCL 7, 1
-  0190  LDL 5
-  0192  PUSH_I16 255
-  0195  AND
-  0196  STL 8
-  0198  LDL 5
-  019a  PUSH_I8 8
-  019c  SHR_U
-  019d  PUSH_1
-  019e  AND
-  019f  PUSH_0
-  01a0  NE
-  01a1  STL 9
-  01a3  LDL2
-  01a4  STL 10
-  01a6  LDL 9
-  01a8  JNZ_S 01c0
-  01aa  LDL 8
-  01ac  LDL 7
-  01ae  BR_LE_S 01c0
-  01b0  LDL0
-  01b1  LDL1
-  01b2  LDL 10
-  01b4  LDL 8
-  01b6  LDL 7
-  01b8  SUB
-  01b9  PUSH_I8 32
-  01bb  CALL 3    ; pps_fmt_pad
-  01be  STL 10
-  01c0  LDL 4
-  01c2  JZ_S 01d1
-  01c4  LDL0
-  01c5  LDL1
-  01c6  LDL 10
-  01c8  PUSH_ROM 63    ; "-"
-  01cb  PUSH_1
-  01cc  CALL 2    ; pps_fmt_put
-  01cf  STL 10
-  01d1  LDL 9
-  01d3  JZ_S 01eb
-  01d5  LDL 8
-  01d7  LDL 7
-  01d9  BR_LE_S 01eb
-  01db  LDL0
-  01dc  LDL1
-  01dd  LDL 10
-  01df  LDL 8
-  01e1  LDL 7
-  01e3  SUB
-  01e4  PUSH_I8 48
-  01e6  CALL 3    ; pps_fmt_pad
-  01e9  STL 10
-  01eb  LDL0
-  01ec  LDL1
-  01ed  LDL 10
-  01ef  PUSH_I8 33
-  01f1  LDL 6
-  01f3  SUB
-  01f4  STL 11
-  01f6  LDL 11
-  01f8  PUSH_I8 34
-  01fa  BCHKV
-  01fb  DROP
-  01fc  LADDR 0
-  01ff  LDL 11
-  0201  IDX 1
-  0204  PUSH_I8 33
-  0206  LDL 11
-  0208  SUB
-  0209  CALL 2    ; pps_fmt_put
-  020c  RET1
+  016b  LADDR 0
+  016e  PUSH_I8 33
+  0170  LDL3
+  0171  LDL 5
+  0173  CALL 4    ; pps_fmt_digits
+  0176  TEEL 6
+  0178  STL 7
+  017a  LDL 4
+  017c  JZ_S 0181
+  017e  INCL 7, 1
+  0181  LDL 5
+  0183  PUSH_I16 255
+  0186  AND
+  0187  STL 8
+  0189  LDL 5
+  018b  PUSH_I8 8
+  018d  SHR_U
+  018e  PUSH_1
+  018f  AND
+  0190  PUSH_0
+  0191  NE
+  0192  STL 9
+  0194  LDL2
+  0195  STL 10
+  0197  LDL 9
+  0199  JNZ_S 01b1
+  019b  LDL 8
+  019d  LDL 7
+  019f  BR_LE_S 01b1
+  01a1  LDL0
+  01a2  LDL1
+  01a3  LDL 10
+  01a5  LDL 8
+  01a7  LDL 7
+  01a9  SUB
+  01aa  PUSH_I8 32
+  01ac  CALL 3    ; pps_fmt_pad
+  01af  STL 10
+  01b1  LDL 4
+  01b3  JZ_S 01c2
+  01b5  LDL0
+  01b6  LDL1
+  01b7  LDL 10
+  01b9  PUSH_ROM 53    ; "-"
+  01bc  PUSH_1
+  01bd  CALL 2    ; pps_fmt_put
+  01c0  STL 10
+  01c2  LDL 9
+  01c4  JZ_S 01dc
+  01c6  LDL 8
+  01c8  LDL 7
+  01ca  BR_LE_S 01dc
+  01cc  LDL0
+  01cd  LDL1
+  01ce  LDL 10
+  01d0  LDL 8
+  01d2  LDL 7
+  01d4  SUB
+  01d5  PUSH_I8 48
+  01d7  CALL 3    ; pps_fmt_pad
+  01da  STL 10
+  01dc  LDL0
+  01dd  LDL1
+  01de  LDL 10
+  01e0  PUSH_I8 33
+  01e2  LDL 6
+  01e4  SUB
+  01e5  TEEL 11
+  01e7  PUSH_I8 34
+  01e9  BCHKV
+  01ea  DROP
+  01eb  LADDR 0
+  01ee  LDL 11
+  01f0  IDX 1
+  01f3  PUSH_I8 33
+  01f5  LDL 11
+  01f7  SUB
+  01f8  CALL 2    ; pps_fmt_put
+  01fb  RET1
 
 .func 6 args=6 locals=8 max_stack=5 ret=1    ; fmt_str
-  020d  LDL 5
-  020f  PUSH_I16 255
-  0212  AND
-  0213  STL 6
-  0215  LDL2
-  0216  STL 7
-  0218  LDL 6
-  021a  LDL 4
-  021c  BR_LE_S 022e
-  021e  LDL0
-  021f  LDL1
-  0220  LDL 7
-  0222  LDL 6
-  0224  LDL 4
-  0226  SUB
-  0227  PUSH_I8 32
-  0229  CALL 3    ; pps_fmt_pad
-  022c  STL 7
-  022e  LDL0
-  022f  LDL1
-  0230  LDL 7
-  0232  LDL3
-  0233  LDL 4
-  0235  CALL 2    ; pps_fmt_put
-  0238  RET1
+  01fc  LDL 5
+  01fe  PUSH_I16 255
+  0201  AND
+  0202  STL 6
+  0204  LDL2
+  0205  STL 7
+  0207  LDL 6
+  0209  LDL 4
+  020b  BR_LE_S 021d
+  020d  LDL0
+  020e  LDL1
+  020f  LDL 7
+  0211  LDL 6
+  0213  LDL 4
+  0215  SUB
+  0216  PUSH_I8 32
+  0218  CALL 3    ; pps_fmt_pad
+  021b  STL 7
+  021d  LDL0
+  021e  LDL1
+  021f  LDL 7
+  0221  LDL3
+  0222  LDL 4
+  0224  CALL 2    ; pps_fmt_put
+  0227  RET1
 
 .func 7 args=5 locals=5 max_stack=6 ret=1    ; fmt_u32
-  0239  LDL0
-  023a  LDL1
-  023b  LDL2
-  023c  LDL3
-  023d  PUSH_0
+  0228  LDL0
+  0229  LDL1
+  022a  LDL2
+  022b  LDL3
+  022c  PUSH_0
+  022d  LDL 4
+  022f  CALL 5    ; pps_fmt_num
+  0232  RET1
+
+.func 8 args=5 locals=5 max_stack=6 ret=1    ; fmt_i32
+  0233  LDL3
+  0234  PUSH_0
+  0235  BR_GE_S 0244
+  0237  LDL0
+  0238  LDL1
+  0239  LDL2
+  023a  PUSH_0
+  023b  LDL3
+  023c  SUB
+  023d  PUSH_1
   023e  LDL 4
   0240  CALL 5    ; pps_fmt_num
   0243  RET1
-
-.func 8 args=5 locals=5 max_stack=6 ret=1    ; fmt_i32
-  0244  LDL3
-  0245  PUSH_0
-  0246  BR_GE_S 0255
-  0248  LDL0
-  0249  LDL1
-  024a  LDL2
-  024b  PUSH_0
-  024c  LDL3
-  024d  SUB
-  024e  PUSH_1
-  024f  LDL 4
-  0251  CALL 5    ; pps_fmt_num
-  0254  RET1
-  0255  LDL0
-  0256  LDL1
-  0257  LDL2
-  0258  LDL3
-  0259  PUSH_0
-  025a  LDL 4
-  025c  CALL 5    ; pps_fmt_num
-  025f  RET1
+  0244  LDL0
+  0245  LDL1
+  0246  LDL2
+  0247  LDL3
+  0248  PUSH_0
+  0249  LDL 4
+  024b  CALL 5    ; pps_fmt_num
+  024e  RET1
 
 .func 9 args=2 locals=4 max_stack=2 ret=0    ; pps_write_pad
-  0260  LDL0
-  0261  STL 2
-  0263  JMP_S 028f
-  0265  LDL2
-  0266  PUSH_I8 16
-  0268  BR_GT_S 026d
-  026a  LDL2
-  026b  JMP_S 026f
-  026d  PUSH_I8 16
-  026f  STL 3
-  0271  LDL1
-  0272  JNZ_S 027f
-  0274  LDL3
-  0275  PUSH_I8 17
-  0277  BCHKV
-  0278  DROP
-  0279  PUSH_ROM 80
-  027c  LDL3
-  027d  JMP_S 0288
-  027f  LDL3
-  0280  PUSH_I8 17
-  0282  BCHKV
-  0283  DROP
-  0284  PUSH_ROM 64
-  0287  LDL3
-  0288  CALLN 0    ; write_str
-  028a  LDL2
-  028b  LDL3
-  028c  SUB
-  028d  STL 2
-  028f  LDL2
-  0290  PUSH_0
-  0291  BR_GT_S 0265
-  0293  RET
+  024f  LDL0
+  0250  STL 2
+  0252  JMP_S 027e
+  0254  LDL2
+  0255  PUSH_I8 16
+  0257  BR_GT_S 025c
+  0259  LDL2
+  025a  JMP_S 025e
+  025c  PUSH_I8 16
+  025e  STL 3
+  0260  LDL1
+  0261  JNZ_S 026e
+  0263  LDL3
+  0264  PUSH_I8 17
+  0266  BCHKV
+  0267  DROP
+  0268  PUSH_ROM 70
+  026b  LDL3
+  026c  JMP_S 0277
+  026e  LDL3
+  026f  PUSH_I8 17
+  0271  BCHKV
+  0272  DROP
+  0273  PUSH_ROM 54
+  0276  LDL3
+  0277  CALLN 0    ; write_str
+  0279  LDL2
+  027a  LDL3
+  027b  SUB
+  027c  STL 2
+  027e  LDL2
+  027f  PUSH_0
+  0280  BR_GT_S 0254
+  0282  RET
 
 .func 10 args=3 locals=8 max_stack=4 ret=0 frame=36    ; pps_write_num
-  0294  LADDR 0
-  0297  PUSH_I8 33
-  0299  LDL0
-  029a  LDL2
-  029b  CALL 4    ; pps_fmt_digits
-  029e  STL 3
-  02a0  LDL3
-  02a1  STL 4
-  02a3  LDL1
-  02a4  JZ_S 02a9
-  02a6  INCL 4, 1
-  02a9  LDL2
-  02aa  PUSH_I16 255
-  02ad  AND
-  02ae  STL 5
-  02b0  LDL2
-  02b1  PUSH_I8 8
-  02b3  SHR_U
-  02b4  PUSH_1
-  02b5  AND
-  02b6  PUSH_0
-  02b7  NE
-  02b8  STL 6
-  02ba  LDL 6
-  02bc  JNZ_S 02cd
-  02be  LDL 5
-  02c0  LDL 4
-  02c2  BR_LE_S 02cd
-  02c4  LDL 5
-  02c6  LDL 4
-  02c8  SUB
-  02c9  PUSH_0
-  02ca  CALL 9    ; pps_write_pad
-  02cd  LDL1
-  02ce  JZ_S 02d6
-  02d0  PUSH_ROM 63    ; "-"
-  02d3  PUSH_1
-  02d4  CALLN 0    ; write_str
-  02d6  LDL 6
-  02d8  JZ_S 02e9
-  02da  LDL 5
-  02dc  LDL 4
-  02de  BR_LE_S 02e9
-  02e0  LDL 5
-  02e2  LDL 4
-  02e4  SUB
-  02e5  PUSH_1
-  02e6  CALL 9    ; pps_write_pad
-  02e9  PUSH_I8 33
-  02eb  LDL3
-  02ec  SUB
-  02ed  STL 7
-  02ef  LDL 7
-  02f1  PUSH_I8 34
-  02f3  BCHKV
-  02f4  DROP
-  02f5  LADDR 0
-  02f8  LDL 7
-  02fa  IDX 1
-  02fd  PUSH_I8 33
-  02ff  LDL 7
-  0301  SUB
-  0302  CALLN 0    ; write_str
-  0304  RET
+  0283  LADDR 0
+  0286  PUSH_I8 33
+  0288  LDL0
+  0289  LDL2
+  028a  CALL 4    ; pps_fmt_digits
+  028d  TEEL 3
+  028f  STL 4
+  0291  LDL1
+  0292  JZ_S 0297
+  0294  INCL 4, 1
+  0297  LDL2
+  0298  PUSH_I16 255
+  029b  AND
+  029c  STL 5
+  029e  LDL2
+  029f  PUSH_I8 8
+  02a1  SHR_U
+  02a2  PUSH_1
+  02a3  AND
+  02a4  PUSH_0
+  02a5  NE
+  02a6  TEEL 6
+  02a8  JNZ_S 02b9
+  02aa  LDL 5
+  02ac  LDL 4
+  02ae  BR_LE_S 02b9
+  02b0  LDL 5
+  02b2  LDL 4
+  02b4  SUB
+  02b5  PUSH_0
+  02b6  CALL 9    ; pps_write_pad
+  02b9  LDL1
+  02ba  JZ_S 02c2
+  02bc  PUSH_ROM 53    ; "-"
+  02bf  PUSH_1
+  02c0  CALLN 0    ; write_str
+  02c2  LDL 6
+  02c4  JZ_S 02d5
+  02c6  LDL 5
+  02c8  LDL 4
+  02ca  BR_LE_S 02d5
+  02cc  LDL 5
+  02ce  LDL 4
+  02d0  SUB
+  02d1  PUSH_1
+  02d2  CALL 9    ; pps_write_pad
+  02d5  PUSH_I8 33
+  02d7  LDL3
+  02d8  SUB
+  02d9  TEEL 7
+  02db  PUSH_I8 34
+  02dd  BCHKV
+  02de  DROP
+  02df  LADDR 0
+  02e2  LDL 7
+  02e4  IDX 1
+  02e7  PUSH_I8 33
+  02e9  LDL 7
+  02eb  SUB
+  02ec  CALLN 0    ; write_str
+  02ee  RET
 
 .func 11 args=2 locals=2 max_stack=3 ret=0    ; pps_write_u32
-  0305  LDL0
-  0306  PUSH_0
-  0307  LDL1
-  0308  CALL 10    ; pps_write_num
-  030b  RET
+  02ef  LDL0
+  02f0  PUSH_0
+  02f1  LDL1
+  02f2  CALL 10    ; pps_write_num
+  02f5  RET
 
 .func 12 args=2 locals=2 max_stack=3 ret=0    ; pps_write_i32
-  030c  LDL0
-  030d  PUSH_0
-  030e  BR_GE_S 031a
-  0310  PUSH_0
-  0311  LDL0
-  0312  SUB
-  0313  PUSH_1
-  0314  LDL1
-  0315  CALL 10    ; pps_write_num
-  0318  JMP_S 0320
-  031a  LDL0
-  031b  PUSH_0
-  031c  LDL1
-  031d  CALL 10    ; pps_write_num
-  0320  RET
+  02f6  LDL0
+  02f7  PUSH_0
+  02f8  BR_GE_S 0304
+  02fa  PUSH_0
+  02fb  LDL0
+  02fc  SUB
+  02fd  PUSH_1
+  02fe  LDL1
+  02ff  CALL 10    ; pps_write_num
+  0302  JMP_S 030a
+  0304  LDL0
+  0305  PUSH_0
+  0306  LDL1
+  0307  CALL 10    ; pps_write_num
+  030a  RET

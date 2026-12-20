@@ -25,3 +25,7 @@ export fn wr(i: i32, v: i16) {
 export fn cp() {
     large = [6, 5, 4, 3, 2, 1]                     // 定数だけで 5 個以上：ROM の像から MCOPY
 }
+
+export fn rz(i: i32) -> i16 {
+    return zero[i].x                               // 使われないグローバル変数は配置しない（DESIGN.md §4.6）ので、zero を使う
+}

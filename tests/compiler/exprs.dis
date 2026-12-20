@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=0 rom=0 code=121
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=119
 .export prec -> func 1
 .export unary -> func 2
 .export cmp_s -> func 3
@@ -125,6 +125,5 @@
 
 .func 7 args=1 locals=1 max_stack=1 ret=1    ; add_imm (export)
   0073  LDL0
-  0074  ADDI8 5
-  0076  ADDI8 -3
-  0078  RET1
+  0074  ADDI8 2
+  0076  RET1

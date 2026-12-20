@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=0 rom=0 code=29
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=28
 .export f -> func 1
 .export const_if -> func 2
 
@@ -13,16 +13,15 @@
   0009  LDL1
   000a  PUSH_I32 1048576
   000f  ADD
-  0010  STL 1
-  0012  LDL1
-  0013  LDL2
-  0014  ADD
-  0015  LDL0
-  0016  PUSH_I8 5
-  0018  MUL
-  0019  ADD
-  001a  RET1
+  0010  TEEL 1
+  0012  LDL2
+  0013  ADD
+  0014  LDL0
+  0015  PUSH_I8 5
+  0017  MUL
+  0018  ADD
+  0019  RET1
 
 .func 2 args=1 locals=1 max_stack=1 ret=1    ; const_if (export)
-  001b  LDL0
-  001c  RET1
+  001a  LDL0
+  001b  RET1

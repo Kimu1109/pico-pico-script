@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=44 rom=0 code=127
+; ppb version=3 flags=0x0000 globals=44 rom=0 code=112
 .export f -> func 1
 .export unsigned -> func 2
 
@@ -7,87 +7,72 @@
 
 .func 1 args=2 locals=4 max_stack=2 ret=0    ; f (export)
   0001  LDL0
-  0002  STL 2
-  0004  LDL2
-  0005  LDL0
-  0006  ADD
-  0007  STL 2
-  0009  LDL2
-  000a  LDL0
-  000b  SUB
-  000c  STL 2
-  000e  LDL2
-  000f  LDL0
-  0010  MUL
-  0011  STL 2
-  0013  LDL2
+  0002  TEEL 2
+  0004  LDL0
+  0005  ADD
+  0006  TEEL 2
+  0008  LDL0
+  0009  SUB
+  000a  TEEL 2
+  000c  LDL0
+  000d  MUL
+  000e  TEEL 2
+  0010  LDL0
+  0011  DIV_S
+  0012  TEEL 2
   0014  LDL0
-  0015  DIV_S
-  0016  STL 2
-  0018  LDL2
-  0019  LDL0
-  001a  REM_S
-  001b  STL 2
-  001d  LDL2
-  001e  LDL0
-  001f  AND
-  0020  STL 2
-  0022  LDL2
-  0023  LDL0
-  0024  OR
-  0025  STL 2
-  0027  LDL2
+  0015  REM_S
+  0016  TEEL 2
+  0018  LDL0
+  0019  AND
+  001a  TEEL 2
+  001c  LDL0
+  001d  OR
+  001e  TEEL 2
+  0020  LDL0
+  0021  XOR
+  0022  TEEL 2
+  0024  LDL0
+  0025  SHL
+  0026  TEEL 2
   0028  LDL0
-  0029  XOR
-  002a  STL 2
-  002c  LDL2
-  002d  LDL0
-  002e  SHL
-  002f  STL 2
-  0031  LDL2
-  0032  LDL0
-  0033  SHR_S
-  0034  STL 2
-  0036  LDL2
-  0037  STG 0
-  003a  LDG 0
-  003d  ADDI8 2
-  003f  STG 0
-  0042  GADDR 4
-  0045  LDL1
-  0046  BCHK 4
-  0049  IDX 8
-  004c  TEEL 3
-  004e  LDL0
-  004f  ST32 0
-  0051  LDL3
-  0052  DUP
-  0053  LD16_U 4
-  0055  ADDI8 1
-  0057  ZEXT16
-  0058  ST16 4
-  005a  GADDR 20
-  005d  PUSH_I8 3
-  005f  ST32 0
-  0061  GADDR 36
-  0064  LDL3
-  0065  MCOPY 8
-  0068  RET
+  0029  SHR_S
+  002a  TEEL 2
+  002c  STG 0
+  002f  LDG 0
+  0032  ADDI8 2
+  0034  STG 0
+  0037  GADDR 4
+  003a  LDL1
+  003b  BCHK 4
+  003e  IDX 8
+  0041  TEEL 3
+  0043  LDL0
+  0044  ST32 0
+  0046  LDL3
+  0047  DUP
+  0048  LD16_U 4
+  004a  ADDI8 1
+  004c  ZEXT16
+  004d  ST16 4
+  004f  GADDR 20
+  0052  PUSH_I8 3
+  0054  ST32 0
+  0056  GADDR 36
+  0059  LDL3
+  005a  MCOPY 8
+  005d  RET
 
 .func 2 args=1 locals=2 max_stack=2 ret=1    ; unsigned (export)
-  0069  LDL0
-  006a  STL 1
-  006c  LDL1
-  006d  PUSH_I8 3
-  006f  DIV_U
-  0070  STL 1
-  0072  LDL1
-  0073  PUSH_I8 3
-  0075  REM_U
-  0076  STL 1
-  0078  LDL1
-  0079  PUSH_1
-  007a  SHR_U
-  007b  STL 1
-  007d  LDL1
-  007e  RET1
+  005e  LDL0
+  005f  TEEL 1
+  0061  PUSH_I8 3
+  0063  DIV_U
+  0064  TEEL 1
+  0066  PUSH_I8 3
+  0068  REM_U
+  0069  TEEL 1
+  006b  PUSH_1
+  006c  SHR_U
+  006d  TEEL 1
+  006f  RET1

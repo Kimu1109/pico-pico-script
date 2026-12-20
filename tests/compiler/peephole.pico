@@ -1,0 +1,38 @@
+// のぞき穴の最適化（compiler/README.md「最適化」）と、使われない宣言を入れないこと（DESIGN.md §4.6）
+
+const USED: [u8; 4] = [1, 2, 3, 4]
+const UNUSED: [u8; 4] = [9, 9, 9, 9]             // 使われない const の表は ROM に入れない
+const MSG = "never printed"                       // 使われない str の const の文字列も入れない
+var dead: i32 = 5                                 // 使われず、初期化式に副作用がない：入れない
+var dead_buf: [u8; 100]
+var counter: i32
+var side: i32 = bump()                            // 初期化式に副作用がある：使われなくても残す
+export var shown: i32                             // export var は残す
+
+fn bump() -> i32 {
+    counter += 1
+    return counter
+}
+
+export fn ident(x: i32, y: u32) -> i32 {
+    var a = x * 1 + 0                             // 何もしない演算を消す
+    var b = (x + 2) + 3                           // ADDI8 をまとめる
+    var c = 2 + x                                 // 定数を右に回して ADDI8
+    var d = (y / 8) as i32 + (y % 16) as i32      // 符号なしの 2 のべき乗：SHR_U・AND
+    var e = x / 8                                 // 符号付きはそのまま
+    return a + b + c + d + e + USED[x] as i32
+}
+
+export fn entry(n: i32) -> i32 {
+    var s = 0                                     // 入口の PUSH_0; STL は出さない
+    var t = n                                     // 引数を入れる
+    var u = s * t                                 // STL u; LDL u → TEEL（次の文の先頭でも）
+    u += 1
+    { var w = 3; s = w }
+    var v = 0                                     // w と同じ番号を使い回すなら書く（0 でないかもしれない）
+    while s < n {
+        var i = 0                                 // ループの中は毎回書く
+        s += i + 1
+    }
+    return s + u + v
+}

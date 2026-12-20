@@ -1,7 +1,8 @@
-; ppb version=3 flags=0x0000 globals=56 rom=80 code=180
+; ppb version=3 flags=0x0000 globals=56 rom=80 code=192
 .export rd -> func 1
 .export wr -> func 2
 .export cp -> func 3
+.export rz -> func 4
 ; rom 0000: 01 02 04 08 ff ff 02 00 03 00 fc ff 00 00 00 00  ................
 ; rom 0010: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  ................
 ; rom 0020: 00 00 00 00 00 00 00 00 00 00 00 00 05 00 00 00  ................
@@ -40,61 +41,68 @@
   0038  LDL0
   0039  BCHK 4
   003c  IDX 4
-  003f  STL 2
-  0041  LDL2
-  0042  LDL1
-  0043  ST16 0
-  0045  LDL2
-  0046  LDL1
-  0047  ADDI8 1
-  0049  SEXT16
-  004a  ST16 2
-  004c  GADDR 42
-  004f  PUSH_I8 9
-  0051  ST16 0
-  0053  GADDR 40
-  0056  PUSH_0
-  0057  ST16 0
-  0059  GADDR 40
-  005c  LDL1
-  005d  ST16 0
-  005f  GADDR 42
-  0062  PUSH_0
-  0063  ST16 0
-  0065  GADDR 44
-  0068  GADDR 40
-  006b  LD16_S 0
-  006d  ST16 0
-  006f  GADDR 46
-  0072  PUSH_0
-  0073  ST16 0
-  0075  GADDR 48
-  0078  GADDR 40
-  007b  LD16_S 0
-  007d  ST16 0
-  007f  GADDR 50
-  0082  PUSH_0
-  0083  ST16 0
-  0085  GADDR 52
-  0088  GADDR 40
-  008b  LD16_S 0
-  008d  ST16 0
-  008f  GADDR 54
-  0092  PUSH_0
-  0093  ST16 0
-  0095  GADDR 0
-  0098  PUSH_1
-  0099  ST32 0
-  009b  GADDR 4
-  009e  PUSH_I8 2
-  00a0  ST32 0
-  00a2  GADDR 8
-  00a5  PUSH_I8 3
-  00a7  ST32 0
-  00a9  RET
+  003f  TEEL 2
+  0041  LDL1
+  0042  ST16 0
+  0044  LDL2
+  0045  LDL1
+  0046  ADDI8 1
+  0048  SEXT16
+  0049  ST16 2
+  004b  GADDR 42
+  004e  PUSH_I8 9
+  0050  ST16 0
+  0052  GADDR 40
+  0055  PUSH_0
+  0056  ST16 0
+  0058  GADDR 40
+  005b  LDL1
+  005c  ST16 0
+  005e  GADDR 42
+  0061  PUSH_0
+  0062  ST16 0
+  0064  GADDR 44
+  0067  GADDR 40
+  006a  LD16_S 0
+  006c  ST16 0
+  006e  GADDR 46
+  0071  PUSH_0
+  0072  ST16 0
+  0074  GADDR 48
+  0077  GADDR 40
+  007a  LD16_S 0
+  007c  ST16 0
+  007e  GADDR 50
+  0081  PUSH_0
+  0082  ST16 0
+  0084  GADDR 52
+  0087  GADDR 40
+  008a  LD16_S 0
+  008c  ST16 0
+  008e  GADDR 54
+  0091  PUSH_0
+  0092  ST16 0
+  0094  GADDR 0
+  0097  PUSH_1
+  0098  ST32 0
+  009a  GADDR 4
+  009d  PUSH_I8 2
+  009f  ST32 0
+  00a1  GADDR 8
+  00a4  PUSH_I8 3
+  00a6  ST32 0
+  00a8  RET
 
 .func 3 args=0 locals=0 max_stack=2 ret=0    ; cp (export)
-  00aa  GADDR 12
-  00ad  PUSH_ROM 68
-  00b0  MCOPY 12
-  00b3  RET
+  00a9  GADDR 12
+  00ac  PUSH_ROM 68
+  00af  MCOPY 12
+  00b2  RET
+
+.func 4 args=1 locals=1 max_stack=2 ret=1    ; rz (export)
+  00b3  GADDR 24
+  00b6  LDL0
+  00b7  BCHK 4
+  00ba  IDX 4
+  00bd  LD16_S 0
+  00bf  RET1

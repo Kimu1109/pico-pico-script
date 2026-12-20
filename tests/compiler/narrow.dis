@@ -21,7 +21,7 @@
   000a  ZEXT8
   000b  RET1
 
-.func 2 args=2 locals=5 max_stack=4 ret=1    ; wrap_s (export)
+.func 2 args=2 locals=5 max_stack=3 ret=1    ; wrap_s (export)
   000c  LDL0
   000d  LDL0
   000e  DIV_S
@@ -40,15 +40,14 @@
   001d  OR
   001e  STL 4
   0020  LDL1
-  0021  PUSH_1
-  0022  LDL2
-  0023  LDL3
-  0024  ADD
-  0025  SEXT8
-  0026  LDL 4
-  0028  ADD
-  0029  SEXT8
-  002a  ADD
+  0021  LDL2
+  0022  LDL3
+  0023  ADD
+  0024  SEXT8
+  0025  LDL 4
+  0027  ADD
+  0028  SEXT8
+  0029  ADDI8 1
   002b  SEXT16
   002c  SHL
   002d  SEXT16

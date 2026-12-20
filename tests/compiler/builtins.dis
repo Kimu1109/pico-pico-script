@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0001 globals=16 rom=0 code=187
+; ppb version=3 flags=0x0001 globals=16 rom=0 code=176
 .export sum -> func 1
 .export upto -> func 2
 .export mm -> func 3
@@ -9,128 +9,120 @@
   0000  RET
 
 .func 1 args=0 locals=2 max_stack=3 ret=1    ; sum (export)
-  0001  PUSH_0
-  0002  STL 0
-  0004  PUSH_0
-  0005  STL 1
-  0007  JMP_S 001c
-  0009  LDL0
-  000a  GADDR 0
-  000d  LDL1
-  000e  BCHK 8
-  0011  IDX 2
-  0014  LD16_S 0
-  0016  ADD
-  0017  STL 0
-  0019  INCL 1, 1
-  001c  LDL1
-  001d  PUSH_I8 8
-  001f  BR_LT_S 0009
-  0021  LDL0
-  0022  RET1
+  0001  JMP_S 0016
+  0003  LDL0
+  0004  GADDR 0
+  0007  LDL1
+  0008  BCHK 8
+  000b  IDX 2
+  000e  LD16_S 0
+  0010  ADD
+  0011  STL 0
+  0013  INCL 1, 1
+  0016  LDL1
+  0017  PUSH_I8 8
+  0019  BR_LT_S 0003
+  001b  LDL0
+  001c  RET1
 
 .func 2 args=1 locals=4 max_stack=2 ret=1    ; upto (export)
-  0023  PUSH_0
-  0024  STL 1
-  0026  PUSH_1
-  0027  STL 2
-  0029  LDL0
-  002a  STL 3
-  002c  JMP_S 003a
-  002e  LDL1
-  002f  LDL2
-  0030  ADD
-  0031  STL 1
-  0033  LDL2
-  0034  LDL3
-  0035  BR_EQ 003e
-  0037  INCL 2, 1
-  003a  LDL2
-  003b  LDL3
-  003c  BR_LE_U 002e
-  003e  PUSH_0
-  003f  STL 2
-  0041  JMP_S 004f
-  0043  INCL 1, 1
+  001d  PUSH_1
+  001e  STL 2
+  0020  LDL0
+  0021  STL 3
+  0023  JMP_S 0031
+  0025  LDL1
+  0026  LDL2
+  0027  ADD
+  0028  STL 1
+  002a  LDL2
+  002b  LDL3
+  002c  BR_EQ 0035
+  002e  INCL 2, 1
+  0031  LDL2
+  0032  LDL3
+  0033  BR_LE_U 0025
+  0035  PUSH_0
+  0036  STL 2
+  0038  JMP_S 0046
+  003a  INCL 1, 1
+  003d  LDL2
+  003e  PUSH_I16 255
+  0041  BR_EQ 004c
+  0043  INCL 2, 1
   0046  LDL2
   0047  PUSH_I16 255
-  004a  BR_EQ 0055
-  004c  INCL 2, 1
-  004f  LDL2
-  0050  PUSH_I16 255
-  0053  BR_LE_U 0043
-  0055  PUSH_0
-  0056  STL 2
-  0058  JMP_S 0060
-  005a  INCL 1, 1
-  005d  INCL 2, 1
-  0060  LDL2
-  0061  PUSH_I8 10
-  0063  BR_LT_S 005a
-  0065  LDL1
-  0066  RET1
+  004a  BR_LE_U 003a
+  004c  PUSH_0
+  004d  STL 2
+  004f  JMP_S 0057
+  0051  INCL 1, 1
+  0054  INCL 2, 1
+  0057  LDL2
+  0058  PUSH_I8 10
+  005a  BR_LT_S 0051
+  005c  LDL1
+  005d  RET1
 
 .func 3 args=2 locals=3 max_stack=3 ret=1    ; mm (export)
-  0067  LDL0
-  0068  LDL1
-  0069  BR_GT_S 006e
-  006b  LDL0
-  006c  JMP_S 006f
-  006e  LDL1
-  006f  LDL0
-  0070  PUSH_I8 2
-  0072  MUL
-  0073  STL 2
-  0075  LDL2
-  0076  PUSH_I8 5
-  0078  BR_LT_S 007d
-  007a  LDL2
-  007b  JMP_S 007f
-  007d  PUSH_I8 5
-  007f  ADD
-  0080  LDL0
-  0081  LDL1
-  0082  SUB
-  0083  STL 2
-  0085  LDL2
-  0086  PUSH_0
-  0087  BR_GE_S 008d
-  0089  LDL2
-  008a  NEG
-  008b  JMP_S 008e
-  008d  LDL2
-  008e  ADD
-  008f  ADDI8 3
-  0091  RET1
+  005e  LDL0
+  005f  LDL1
+  0060  BR_GT_S 0065
+  0062  LDL0
+  0063  JMP_S 0066
+  0065  LDL1
+  0066  LDL0
+  0067  PUSH_I8 2
+  0069  MUL
+  006a  TEEL 2
+  006c  PUSH_I8 5
+  006e  BR_LT_S 0073
+  0070  LDL2
+  0071  JMP_S 0075
+  0073  PUSH_I8 5
+  0075  ADD
+  0076  LDL0
+  0077  LDL1
+  0078  SUB
+  0079  TEEL 2
+  007b  PUSH_0
+  007c  BR_GE_S 0082
+  007e  LDL2
+  007f  NEG
+  0080  JMP_S 0083
+  0082  LDL2
+  0083  ADD
+  0084  ADDI8 3
+  0086  RET1
 
 .func 4 args=2 locals=2 max_stack=3 ret=1    ; fm (export)
-  0092  LDL1
+  0087  LDL1
+  0088  LDL0
+  0089  SWAP
+  008a  FLT
+  008b  JNZ_S 0096
+  008d  LDL0
+  008e  LDL0
+  008f  FEQ
+  0090  EQZ
+  0091  JNZ_S 0096
   0093  LDL0
-  0094  SWAP
-  0095  FLT
-  0096  JNZ_S 00a1
-  0098  LDL0
-  0099  LDL0
-  009a  FEQ
-  009b  EQZ
-  009c  JNZ_S 00a1
-  009e  LDL0
-  009f  JMP_S 00a2
-  00a1  LDL1
-  00a2  LDL0
-  00a3  PUSH_I32 2147483647
-  00a8  AND
-  00a9  FADD
-  00aa  RET1
+  0094  JMP_S 0097
+  0096  LDL1
+  0097  LDL0
+  0098  PUSH_I32 2147483647
+  009d  AND
+  009e  FADD
+  009f  RET1
 
 .func 5 args=1 locals=1 max_stack=2 ret=1    ; chk (export)
-  00ab  LDL0
-  00ac  PUSH_0
-  00ad  BR_GE_S 00b1
-  00af  TRAP 0
-  00b1  LDL0
-  00b2  PUSH_I8 10
-  00b4  BR_LE_S 00b9
-  00b6  PUSH_I8 120
-  00b8  RET1
-  00b9  TRAP 3
+  00a0  LDL0
+  00a1  PUSH_0
+  00a2  BR_GE_S 00a6
+  00a4  TRAP 0
+  00a6  LDL0
+  00a7  PUSH_I8 10
+  00a9  BR_LE_S 00ae
+  00ab  PUSH_I8 120
+  00ad  RET1
+  00ae  TRAP 3

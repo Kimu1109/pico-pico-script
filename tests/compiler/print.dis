@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=0 rom=36 code=144
+; ppb version=3 flags=0x0000 globals=0 rom=36 code=142
 .native write_str 2 0 0xb9a2    ; #0
 .export show -> func 1
 ; rom 0000: 30 31 32 33 34 35 36 37 38 39 78 3d 20 6e 3d 34  0123456789x= n=4
@@ -49,53 +49,51 @@
   0043  DIV_U
   0044  PUSH_I8 10
   0046  BR_GE_U 003b
-  0048  JMP_S 0074
+  0048  JMP_S 0072
   004a  LDL0
   004b  LDL1
   004c  DIV_U
   004d  PUSH_I8 10
   004f  REM_U
-  0050  STL 2
-  0052  LDL2
-  0053  ADDI8 1
-  0055  STL 3
-  0057  LDL3
-  0058  PUSH_I8 11
-  005a  BCHKV
-  005b  DROP
-  005c  LDL2
-  005d  LDL3
-  005e  ADDI8 1
-  0060  BCHKV
-  0061  DROP
-  0062  PUSH_ROM 0
-  0065  LDL2
-  0066  IDX 1
-  0069  LDL3
-  006a  LDL2
-  006b  SUB
-  006c  CALLN 0    ; write_str
-  006e  LDL1
-  006f  PUSH_I8 10
-  0071  DIV_U
-  0072  STL 1
-  0074  LDL1
-  0075  PUSH_0
-  0076  BR_GT_U 004a
-  0078  RET
+  0050  TEEL 2
+  0052  ADDI8 1
+  0054  TEEL 3
+  0056  PUSH_I8 11
+  0058  BCHKV
+  0059  DROP
+  005a  LDL2
+  005b  LDL3
+  005c  ADDI8 1
+  005e  BCHKV
+  005f  DROP
+  0060  PUSH_ROM 0
+  0063  LDL2
+  0064  IDX 1
+  0067  LDL3
+  0068  LDL2
+  0069  SUB
+  006a  CALLN 0    ; write_str
+  006c  LDL1
+  006d  PUSH_I8 10
+  006f  DIV_U
+  0070  STL 1
+  0072  LDL1
+  0073  PUSH_0
+  0074  BR_GT_U 004a
+  0076  RET
 
 .func 3 args=1 locals=1 max_stack=2 ret=0    ; write_i32
-  0079  LDL0
-  007a  PUSH_0
-  007b  BR_GE_S 008b
-  007d  PUSH_ROM 35    ; "-"
-  0080  PUSH_1
-  0081  CALLN 0    ; write_str
-  0083  PUSH_0
-  0084  LDL0
-  0085  SUB
-  0086  CALL 2    ; write_u32
-  0089  JMP_S 008f
-  008b  LDL0
-  008c  CALL 2    ; write_u32
-  008f  RET
+  0077  LDL0
+  0078  PUSH_0
+  0079  BR_GE_S 0089
+  007b  PUSH_ROM 35    ; "-"
+  007e  PUSH_1
+  007f  CALLN 0    ; write_str
+  0081  PUSH_0
+  0082  LDL0
+  0083  SUB
+  0084  CALL 2    ; write_u32
+  0087  JMP_S 008d
+  0089  LDL0
+  008a  CALL 2    ; write_u32
+  008d  RET

@@ -3,6 +3,14 @@
 //! 比較＋分岐（BR_*）は rel8 しかないので、届かなければ「比較命令＋JNZ」に戻す。
 //! `LDL idx` の直後の `LD32 off` は `LDF32 idx, off` にまとめる（間にラベルがなければ同じ意味）。
 //!
+//! のぞき穴の最適化（どれも間にラベルがない、隣り合う 2 つの命令だけを見る。意味・トラップの起きる命令は変わらない）：
+//! - `STL n` の直後の `LDL n` は `TEEL n` にする
+//! - `ADDI8 a; ADDI8 b` は `ADDI8 a+b`（i8 に収まるとき。0 なら両方消す）。`ADDI8 0` は出さない
+//! - 何もしない演算を消す：`PUSH_0` ＋ `ADD`・`SUB`・`OR`・`XOR`・`SHL`・`SHR_*`、`PUSH_1` ＋ `MUL`・`DIV_*`、`PUSH_I8 -1` ＋ `AND`
+//! - 符号なしの 2 のべき乗での割り算・余り：`PUSH 2^k; DIV_U` は `PUSH k; SHR_U`、`PUSH 2^k; REM_U` は `PUSH 2^k-1; AND`
+//! - 関数の入口（最初のラベル・ジャンプより前）の `PUSH_0; STL n` は、n が引数でなく、それまでに書いていなければ出さない
+//!   （ローカルは 0 で始まる。spec/bytecode.md §1）
+//!
 //! 到達できない位置（return・break などの後）に出そうとした命令は捨てる。
 //! 関数末尾の「素通り禁止」（spec/bytecode.md §6 手順6）と「値を返す関数の return 漏れ」
 //! （DESIGN.md §4.4）は、この到達可能性で判定する。
@@ -37,6 +45,8 @@ pub struct Emitter {
     pub reachable: bool,
     /// デバッグ情報：items の添字（その位置から出る命令）とソースの位置（spec/debug.md §1.1）
     marks: Vec<(usize, Pos)>,
+    /// 関数の入口の直線部分にいる間の、まだ書いていない（0 のままの）ローカル。None なら入口を過ぎた
+    entry_zero: Option<[bool; 256]>,
 }
 
 /// 比較＋分岐か
@@ -68,7 +78,14 @@ fn short_of(op: u8) -> u8 {
 
 impl Default for Emitter {
     fn default() -> Self {
-        Emitter { items: Vec::new(), label_used: Vec::new(), label_placed: Vec::new(), reachable: true, marks: Vec::new() }
+        Emitter {
+            items: Vec::new(),
+            label_used: Vec::new(),
+            label_placed: Vec::new(),
+            reachable: true,
+            marks: Vec::new(),
+            entry_zero: None,
+        }
     }
 }
 
@@ -86,6 +103,7 @@ impl Emitter {
 
     /// ラベルを置く。前方からのジャンプで使われていれば、ここは到達可能になる。
     pub fn place(&mut self, l: usize) {
+        self.entry_zero = None;
         self.label_placed[l] = true;
         self.items.push(Item::Label(l));
         if self.label_used[l] {
@@ -100,8 +118,117 @@ impl Emitter {
         }
     }
 
+    /// 関数の入口：ローカル n_args 以降は 0 のまま（引数を宣言した後、本体の前に呼ぶ）
+    pub fn begin_body(&mut self, n_args: usize) {
+        if self.items.is_empty() {
+            let mut z = [true; 256];
+            z[..n_args.min(256)].fill(false);
+            self.entry_zero = Some(z);
+        }
+    }
+
+    /// 直前の命令（ラベルでないもの）
+    fn last_ins(&self) -> Option<(u8, Opnd)> {
+        match self.items.last() {
+            Some(Item::Ins(o, a)) => Some((*o, *a)),
+            _ => None,
+        }
+    }
+
+    /// 直前の命令を取り除く（その位置を指すデバッグ情報の記録は、次に出す命令を指すことになる）
+    fn pop_ins(&mut self) {
+        self.items.pop();
+        let n = self.items.len();
+        for m in &mut self.marks {
+            m.0 = m.0.min(n);
+        }
+    }
+
+    /// のぞき穴の最適化。命令を出し終えた（または出さなくてよい）なら true
+    fn peephole(&mut self, o: u8, opnd: Opnd) -> bool {
+        let Some((lo, la)) = self.last_ins() else {
+            return false;
+        };
+        let local_of = |o: u8, a: Opnd| match (o, a) {
+            (op::LDL0..=op::LDL3, _) => Some((o - op::LDL0) as i64),
+            (op::LDL, Opnd::Imm(i)) => Some(i),
+            _ => None,
+        };
+        let const_of = |o: u8, a: Opnd| match (o, a) {
+            (op::PUSH_0, _) => Some(0u32),
+            (op::PUSH_1, _) => Some(1),
+            (op::PUSH_I8 | op::PUSH_I16 | op::PUSH_I32, Opnd::Imm(v)) => Some(v as i32 as u32),
+            _ => None,
+        };
+        // STL n; LDL n → TEEL n
+        if let (op::STL, Opnd::Imm(n)) = (lo, la) {
+            if local_of(o, opnd) == Some(n) {
+                *self.items.last_mut().unwrap() = Item::Ins(op::TEEL, Opnd::Imm(n));
+                return true;
+            }
+        }
+        // ADDI8 a; ADDI8 b → ADDI8 a+b
+        if let ((op::ADDI8, Opnd::Imm(a)), (op::ADDI8, Opnd::Imm(b))) = ((lo, la), (o, opnd)) {
+            match a + b {
+                0 => self.pop_ins(),
+                s @ -128..=127 => *self.items.last_mut().unwrap() = Item::Ins(op::ADDI8, Opnd::Imm(s)),
+                _ => return false,
+            }
+            return true;
+        }
+        let Some(c) = const_of(lo, la) else {
+            return false;
+        };
+        let identity = match o {
+            op::ADD | op::SUB | op::OR | op::XOR | op::SHL | op::SHR_S | op::SHR_U => c == 0,
+            op::MUL | op::DIV_S | op::DIV_U => c == 1,
+            op::AND => c == u32::MAX,
+            _ => false,
+        };
+        if identity {
+            self.pop_ins();
+            return true;
+        }
+        if matches!(o, op::DIV_U | op::REM_U) && c.is_power_of_two() && c > 1 {
+            self.pop_ins();
+            if o == op::DIV_U {
+                self.push_const(c.trailing_zeros());
+                self.push(op::SHR_U, Opnd::None);
+            } else {
+                self.push_const(c - 1);
+                self.push(op::AND, Opnd::None);
+            }
+            return true;
+        }
+        false
+    }
+
     fn push(&mut self, o: u8, opnd: Opnd) {
         if !self.reachable {
+            return;
+        }
+        if let (op::ADDI8, Opnd::Imm(0)) = (o, opnd) {
+            return;
+        }
+        if let Some(z) = &mut self.entry_zero {
+            match (o, opnd) {
+                (op::STL, Opnd::Imm(n)) => {
+                    let n = n as usize;
+                    if z[n] && matches!(self.items.last(), Some(Item::Ins(op::PUSH_0, _))) {
+                        self.pop_ins();
+                        return;
+                    }
+                    z[n] = false;
+                }
+                (op::TEEL, Opnd::Imm(n)) => z[n as usize] = false,
+                (op::INCL, Opnd::IncL(n, _)) => z[n as usize] = false,
+                _ => {}
+            }
+            if matches!(o, op::JMP | op::JZ | op::JNZ | op::TSWITCH) || is_br(o) {
+                self.entry_zero = None;
+            }
+        }
+        if self.peephole(o, opnd) {
             return;
         }
         if let (op::LD32, Opnd::Imm(off)) = (o, opnd) {
@@ -153,6 +280,7 @@ impl Emitter {
             self.label_used[t] = true;
         }
         self.items.push(Item::Switch(default, targets));
+        self.entry_zero = None;
         self.reachable = false;
     }
 

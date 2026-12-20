@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=0 rom=0 code=61
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=58
 .native tick 0 1 0x5f80    ; #0
 .export branch -> func 1
 .export loops -> func 2
@@ -21,29 +21,27 @@
   000e  RET1
 
 .func 2 args=0 locals=1 max_stack=2 ret=0    ; loops (export)
-  000f  PUSH_0
-  0010  STL 0
-  0012  JMP_S 0027
-  0014  LDL0
-  0015  PUSH_I8 5
-  0017  BR_NE 001b
-  0019  JMP_S 002c
-  001b  INCL 0, 1
-  001e  CALLN 0    ; tick
-  0020  JZ_S 0024
-  0022  JMP_S 0027
-  0024  INCL 0, 1
-  0027  LDL0
-  0028  PUSH_I8 10
-  002a  BR_LT_S 0014
-  002c  CALLN 0    ; tick
-  002e  JZ_S 0032
-  0030  JMP_S 0034
-  0032  JMP_S 002c
-  0034  CALLN 0    ; tick
-  0036  JNZ_S 0039
-  0038  RET
-  0039  JMP_S 0034
+  000f  JMP_S 0024
+  0011  LDL0
+  0012  PUSH_I8 5
+  0014  BR_NE 0018
+  0016  JMP_S 0029
+  0018  INCL 0, 1
+  001b  CALLN 0    ; tick
+  001d  JZ_S 0021
+  001f  JMP_S 0024
+  0021  INCL 0, 1
+  0024  LDL0
+  0025  PUSH_I8 10
+  0027  BR_LT_S 0011
+  0029  CALLN 0    ; tick
+  002b  JZ_S 002f
+  002d  JMP_S 0031
+  002f  JMP_S 0029
+  0031  CALLN 0    ; tick
+  0033  JNZ_S 0036
+  0035  RET
+  0036  JMP_S 0031
 
 .func 3 args=0 locals=0 max_stack=0 ret=1    ; forever (export)
-  003b  JMP_S 003b
+  0038  JMP_S 0038

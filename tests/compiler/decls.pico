@@ -25,3 +25,9 @@ export fn on_tick() {
 export fn helper(a: i32, b: i32) -> i32 {
     return a + b
 }
+
+// 使われないグローバル変数は配置しない（DESIGN.md §4.6）ので、初期化式と配置を確かめるグローバルをここで使う
+export fn use_globals() -> i32 {
+    sensors[1].last = level as i16
+    return limit + half as i32
+}

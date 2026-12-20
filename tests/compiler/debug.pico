@@ -18,3 +18,7 @@ export fn loops(n: i32) -> i32 {
     { s += 1 }                                 // ブロックと中の文が同じ pc：内側の文
     return s
 }
+
+export fn get_k() -> i32 {
+    return k + z                               // 使われないグローバル変数は配置しないので、k・z を使う
+}

@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=4 rom=0 code=129
+; ppb version=3 flags=0x0000 globals=4 rom=0 code=126
 .native set_mode 2 1 0xb3b2    ; #0
 .export sparse -> func 1
 .export dense -> func 2
@@ -28,59 +28,57 @@
   0019  RET1
 
 .func 2 args=1 locals=2 max_stack=1 ret=1    ; dense (export)
-  001a  PUSH_0
-  001b  STL 1
-  001d  LDL0
-  001e  ADDI8 -10
-  0020  TSWITCH 0047, 0030, 0035, 0035, 003b, 0047, 0041
-  0030  PUSH_1
-  0031  STL 1
-  0033  JMP_S 004b
-  0035  PUSH_I8 2
-  0037  STL 1
-  0039  JMP_S 004b
-  003b  PUSH_I8 3
-  003d  STL 1
-  003f  JMP_S 004b
-  0041  PUSH_I8 5
-  0043  STL 1
-  0045  JMP_S 004b
-  0047  PUSH_I8 9
-  0049  STL 1
-  004b  LDL1
-  004c  RET1
+  001a  LDL0
+  001b  ADDI8 -10
+  001d  TSWITCH 0044, 002d, 0032, 0032, 0038, 0044, 003e
+  002d  PUSH_1
+  002e  STL 1
+  0030  JMP_S 0048
+  0032  PUSH_I8 2
+  0034  STL 1
+  0036  JMP_S 0048
+  0038  PUSH_I8 3
+  003a  STL 1
+  003c  JMP_S 0048
+  003e  PUSH_I8 5
+  0040  STL 1
+  0042  JMP_S 0048
+  0044  PUSH_I8 9
+  0046  STL 1
+  0048  LDL1
+  0049  RET1
 
 .func 3 args=1 locals=1 max_stack=2 ret=1    ; range (export)
-  004d  LDL0
-  004e  ADDI8 10
-  0050  PUSH_I8 9
-  0052  BR_LE_U 005d
-  0054  LDL0
-  0055  ADDI8 -100
-  0057  PUSH_I8 27
-  0059  BR_LE_U 005f
-  005b  JMP_S 0061
-  005d  PUSH_1
-  005e  RET1
-  005f  PUSH_1
-  0060  RET1
-  0061  PUSH_0
-  0062  RET1
+  004a  LDL0
+  004b  ADDI8 10
+  004d  PUSH_I8 9
+  004f  BR_LE_U 005a
+  0051  LDL0
+  0052  ADDI8 -100
+  0054  PUSH_I8 27
+  0056  BR_LE_U 005c
+  0058  JMP_S 005e
+  005a  PUSH_1
+  005b  RET1
+  005c  PUSH_1
+  005d  RET1
+  005e  PUSH_0
+  005f  RET1
 
 .func 4 args=1 locals=1 max_stack=3 ret=0    ; conv (export)
-  0063  GADDR 0
-  0066  LDL0
-  0067  BCHK 4
-  006a  IDX 1
-  006d  LDL0
-  006e  SEXT16
-  006f  GADDR 0
-  0072  LD8_U 0
-  0074  CALLN 0    ; set_mode
-  0076  ZEXT8
-  0077  ST8 0
-  0079  GADDR 1
-  007c  LDL0
-  007d  ZEXT8
-  007e  ST8 0
-  0080  RET
+  0060  GADDR 0
+  0063  LDL0
+  0064  BCHK 4
+  0067  IDX 1
+  006a  LDL0
+  006b  SEXT16
+  006c  GADDR 0
+  006f  LD8_U 0
+  0071  CALLN 0    ; set_mode
+  0073  ZEXT8
+  0074  ST8 0
+  0076  GADDR 1
+  0079  LDL0
+  007a  ZEXT8
+  007b  ST8 0
+  007d  RET

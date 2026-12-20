@@ -1,5 +1,6 @@
-; ppb version=3 flags=0x0000 globals=8 rom=0 code=54
+; ppb version=3 flags=0x0000 globals=8 rom=0 code=56
 .export loops -> func 1
+.export get_k -> func 2
 
 .func 0 args=0 locals=0 max_stack=1 ret=0    ; __init
   0000  PUSH_I8 7
@@ -7,36 +8,38 @@
   0005  RET
 
 .func 1 args=1 locals=4 max_stack=2 ret=1    ; loops (export)
-  0006  PUSH_0
-  0007  STL 1
-  0009  PUSH_0
-  000a  STL 2
-  000c  LDL0
-  000d  STL 3
-  000f  JMP_S 0019
-  0011  LDL1
-  0012  LDL2
-  0013  ADD
-  0014  STL 1
-  0016  INCL 2, 1
-  0019  LDL2
-  001a  LDL3
-  001b  BR_LT_S 0011
-  001d  JMP_S 0027
-  001f  LDL1
-  0020  LDL1
-  0021  CALL 2    ; lib_half
-  0024  SUB
-  0025  STL 1
-  0027  LDL1
-  0028  PUSH_I8 100
-  002a  BR_GT_S 001f
-  002c  INCL 1, 1
-  002f  LDL1
-  0030  RET1
+  0006  LDL0
+  0007  STL 3
+  0009  JMP_S 0013
+  000b  LDL1
+  000c  LDL2
+  000d  ADD
+  000e  STL 1
+  0010  INCL 2, 1
+  0013  LDL2
+  0014  LDL3
+  0015  BR_LT_S 000b
+  0017  JMP_S 0021
+  0019  LDL1
+  001a  LDL1
+  001b  CALL 3    ; lib_half
+  001e  SUB
+  001f  STL 1
+  0021  LDL1
+  0022  PUSH_I8 100
+  0024  BR_GT_S 0019
+  0026  INCL 1, 1
+  0029  LDL1
+  002a  RET1
 
-.func 2 args=1 locals=1 max_stack=2 ret=1    ; lib_half
-  0031  LDL0
-  0032  PUSH_I8 2
-  0034  DIV_S
-  0035  RET1
+.func 2 args=0 locals=0 max_stack=2 ret=1    ; get_k (export)
+  002b  LDG 0
+  002e  LDG 1
+  0031  ADD
+  0032  RET1
+
+.func 3 args=1 locals=1 max_stack=2 ret=1    ; lib_half
+  0033  LDL0
+  0034  PUSH_I8 2
+  0036  DIV_S
+  0037  RET1

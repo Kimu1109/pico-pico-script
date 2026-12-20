@@ -1,4 +1,4 @@
-; ppb version=3 flags=0x0000 globals=0 rom=0 code=85
+; ppb version=3 flags=0x0000 globals=0 rom=0 code=79
 .export pick -> func 1
 .export konst -> func 2
 .export slice -> func 3
@@ -42,31 +42,27 @@
   0027  RET2
 
 .func 4 args=1 locals=4 max_stack=2 ret=1    ; labels (export)
-  0028  PUSH_0
-  0029  STL 1
-  002b  PUSH_0
-  002c  STL 2
-  002e  LDL0
-  002f  STL 3
-  0031  JMP_S 004f
-  0033  LDL1
-  0034  PUSH_I8 10
-  0036  BR_LE_S 003a
-  0038  JMP_S 0053
-  003a  LDL1
-  003b  PUSH_I8 2
-  003d  REM_S
-  003e  JNZ_S 0045
-  0040  INCL 1, 1
-  0043  JMP_S 004c
-  0045  LDL1
-  0046  LDL2
-  0047  ADD
-  0048  STL 1
-  004a  JMP_S 004c
-  004c  INCL 2, 1
-  004f  LDL2
-  0050  LDL3
-  0051  BR_LT_S 0033
-  0053  LDL1
-  0054  RET1
+  0028  LDL0
+  0029  STL 3
+  002b  JMP_S 0049
+  002d  LDL1
+  002e  PUSH_I8 10
+  0030  BR_LE_S 0034
+  0032  JMP_S 004d
+  0034  LDL1
+  0035  PUSH_I8 2
+  0037  REM_S
+  0038  JNZ_S 003f
+  003a  INCL 1, 1
+  003d  JMP_S 0046
+  003f  LDL1
+  0040  LDL2
+  0041  ADD
+  0042  STL 1
+  0044  JMP_S 0046
+  0046  INCL 2, 1
+  0049  LDL2
+  004a  LDL3
+  004b  BR_LT_S 002d
+  004d  LDL1
+  004e  RET1
