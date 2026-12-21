@@ -984,6 +984,17 @@ int  pps_stop_requested(const pps_vm *vm);
 - ネイティブ関数の中では止まりません。待つネイティブ（`delay_ms` など）は `pps_stop_requested` を見て早めに戻します（posix・NuttX はそうしています）。
 - 実行時の費用：地点ごとに 1 バイトの読み込みと比較が増えます（`bench/README.md` に Flash と速さを記録）。
 
+### 6.5 割り込み・イベント（P22）
+
+VM の C API は増やしません（`vm/src` は変えない）。ポート共通の部品 `vm/port/event/pps_event.h` が、割り込みから積むキューと、
+`main` が戻った後のループを持ちます（使い方は `docs/porting.md`、スクリプトの側は `std/event.pico`・`docs/language.md` §12）。
+
+- 割り込み・ポートのスレッドは `pps_event_gpio_edge(pin, level, micros)` だけを呼ぶ（キューに積むだけ。満杯なら捨てて数える）。
+  タイマーは `pps_event_loop`（`pps_event_step`）が `now_ms` を見て期限が来たものを積む（周期は 1 件しか積まず、溜まった回数を引数に入れる）。
+- ハンドラは `fn(u32)`（戻り値なし）。`pps_call(vm, 関数の番号, &arg, 1, …)` で呼ぶ。関数の値は u16 の関数番号で、ネイティブ関数は
+  `fn(...)` の引数を受けられる（`spec/bytecode.md` §6 の sig では `u16` と同じコード。0 は「何も指さない」で、関数 0 は `__init` なので登録を断る）。
+- ループは、登録がなくなってキューが空（`PPS_OK`）、`pps_request_stop`（`PPS_E_STOPPED`）、ハンドラのトラップで戻る。
+
 ## 7. 実装上の制約（VM）
 
 - C99。`-std=c99 -Wall -Wextra -Wpedantic -Werror` で警告なしにビルドできること。
@@ -1020,6 +1031,7 @@ int  pps_stop_requested(const pps_vm *vm);
 | P19 | 待つ・細かい時間・入力（§4.8、§10.9 の案 1・2） | `delay_ms`・`micros` が `std/std.pico` の標準で、`read_byte` が `std/io.pico` にあり、posix・NuttX（sim）・プレイグラウンド・雛形で用意する。`read_line`・`read_until` を pico で書く。e2e（`// stdin:` で posix の標準入力と NuttX のセルフテストに流し込む）がある。プレイグラウンドに入力欄がある |
 | P20 | ボードの入出力の共通の宣言（§10.9 の案 3） | `std/gpio.pico`・`i2c`・`spi`・`uart`・`adc`・`pwm` とポートの実装（NuttX は Kconfig で周辺機器ごと）、posix の偽の機器での e2e、NuttX の RP2350 向けのビルド、プレイグラウンドの GPIO の例があり、実機で確かめる手順を `vm/port/nuttx/README.md` に書く |
 | P21 | 走り続けるスクリプトを止める（§6.4、§10.10） | `pps_request_stop`・`pps_stop_requested`・`PPS_E_STOPPED` に `tests/vm/stop.ppsa`（後ろへの `JMP_S`・`JNZ`・`BR_*`・`TSWITCH` と `CALL` で止まる）と `tests/unit/test_api.c`（`pps_call` の外の要求・止めたあとに続けて呼べる・`pps_load` で消える）のテストがある。`pps_run` の SIGINT・`pps upload` の Ctrl-C（端末つきの偽の NSH）に ctest がある。NuttX の `pps` に Ctrl-C（`CONFIG_TTY_SIGINT`）をつなぎ、実機の確認の手順を `vm/port/nuttx/README.md` に書く。VM の Flash の増分と、3 つの処理の速さを `bench/README.md` に記録（§1 の目標の内） |
+| P22 | 割り込み・イベントからスクリプトの関数を呼ぶ（§6.5、§10.11） | 部品 `vm/port/event` に e2e（`event_timer`・`event_gpio`・`event_queue`：タイマー・周期の遅れの畳み込み・`cancel`・ピンの変化・満杯の数）、`tools.event_sigint`（ループの Ctrl-C）、`nuttx.host_event`（NuttX ポートのホスト版でタイマー）、プレイグラウンドのテスト（ボタンとタイマー）がある。`std/event.pico` のグルーと NuttX の表の作り直しを `event.bind_up_to_date`・`nuttx.natives_event_up_to_date` が検査する。VM 本体は変えない（`pps_vm` の Flash・RAM は P21 のまま）。部品の大きさを `bench/README.md` に記録し、実機（GPIO 14 の割り込み）の確認の手順を `vm/port/nuttx/README.md` に書く |
 
 P6 は2段階で進め、段階ごとに実機で測ります（測り方と結果は `bench/README.md`）。P5 で、遅い理由が命令の数（レジスタ型の Lua の約2倍）と、`-Os` で振り分けが1か所にまとめられることだと分かったためです。
 
@@ -1119,6 +1131,14 @@ P21 は完了条件を満たしました（2026-12-21）。`pps_request_stop`・
 NuttX の `pps` の Ctrl-C（`CONFIG_TTY_SIGINT`）は PC のホスト版（`pps_nuttx_host`）でビルドを確かめただけで、**実機（RP2350）では未確認**です
 （手順は `vm/port/nuttx/README.md`）。VM の Flash は x86-64 の `-Os` で +399 B（見込みより大きい。ARM は未測定）、速さは PC では変わりません（`bench/README.md`）。
 止まったときの表示は `trap: STOPPED at pc=N`（トラップと同じ形）です。
+
+P22 は完了条件を満たしました（2026-12-21）。VM 本体（`vm/src`）は変えていません。コンパイラは、ネイティブ関数の引数に関数の値 `fn(...)` を
+許すようにしました（案では「コンパイラは変えない」としていたが、`on_gpio`・`every_ms` が関数の値を受けるのに要る小さな変更。`spec/bytecode.md` §6 に
+sig のコードを 1 行足した）。あわせて、P21 で入れた `compiler/src/interrupt.rs` が wasm でビルドできなくなっていたので直した（プレイグラウンドのビルドが
+直る）。posix の `pps_run` はスレッドなしのタイマーと、偽の GPIO の変化の通知（`hal_fake.c` のフック）で、NuttX は `PPS_EVENT`（タイマーは
+`usleep`、GPIO は `GPIOC_REGISTER` のシグナル）、プレイグラウンドは `setTimeout` のループとボタンの変化です。
+NuttX の GPIO の割り込み（`GPIOC_REGISTER`・シグナル）は **PC のホスト版でも sim でも動かしていません**（タイマーだけをホスト版で確かめた）。実機の手順は
+`vm/port/nuttx/README.md`。
 
 **実機での確認（2026-12-20）**：Pico 2 W で、CI の `pps-rp2350-usbnsh-hal.uf2` の `pps selftest`（P12〜P15・P19 の機能を使う e2e を含む
 43 件）と `pps upload`（P14：受けて実行・`--save`・バックトレース）が通りました。ボードの入出力は GPIO の読み返し・UART1 を開く・ADC が

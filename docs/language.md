@@ -655,7 +655,7 @@ export fn main() {
 }
 ```
 
-- 引数は `bool`・整数・`f32`・`enum`・`str`・スカラーの要素のスライスで、最大 8 セル（`str` とスライスは 2 セル）です。
+- 引数は `bool`・整数・`f32`・`enum`・`str`・スカラーの要素のスライス・関数の値（`fn(...)`。ホストへは `u16` の関数番号で渡る。`std/event.pico` のハンドラ）で、最大 8 セル（`str` とスライスは 2 セル）です。
   戻り値は 0 か 1 個（`str`・スライスと参照を除く）です。
 - `str` の引数は、C では `const char *s, uint32_t len`（**NUL 終端なし**）、C++ では `std::string_view`、Rust では `&[u8]` で受け取ります。
 - ホスト側の実装は、C・C++・Rust の関数からサンクを自動で作れます（[`bind/README.md`](../bind/README.md)）。
@@ -698,6 +698,53 @@ export fn main() {
 - 失敗はトラップにせず、負の値を返します（センサーが外れてもスクリプトは止まりません）。成功なら `i2c_*`・`spi_transfer`・`uart_*` は
   バイト数、`spi_config`・`uart_open`・`pwm_set` は 0 です。GPIO の関数は戻り値がなく、ない番号のピンは書いても何もせず、読むと `false` です。
 - ピン・バス・チャンネルの番号はポートの番号のままです（NuttX は `/dev/gpioN` などの N。[`vm/port/nuttx/README.md`](../vm/port/nuttx/README.md)）。
+
+### 割り込み・イベント（`std/event.pico`）
+
+ボタンの割り込みやタイマーが起きたときに呼ばれる関数（ハンドラ）を登録します。`main` で登録して**戻ると**、あとはホストの
+イベントのループが、出来事が起きるたびにハンドラを 1 つずつ最後まで呼びます（先取りはしません）。グローバル変数は呼び出しの間も残ります。
+
+```pico
+// with: std/gpio.pico
+// with: std/event.pico
+var presses: u32
+var blinks: u32
+
+fn on_button(t: u32) {               // t は出来事の時刻（micros()）
+    presses += 1
+}
+
+fn blink(n: u32) {                   // n は溜まった回数（ふつうは 1）
+    blinks += n
+    gpio_write(25, blinks % 2 == 0)
+}
+
+export fn main() {
+    gpio_mode(25, GPIO_OUTPUT)
+    gpio_mode(14, GPIO_INPUT_PULLUP)
+    on_gpio(14, EDGE_FALLING, on_button)
+    every_ms(500, blink)
+    // ここで戻る。あとは Ctrl-C で止めるまで、ハンドラが呼ばれ続ける
+}
+```
+
+| 関数 | 内容 |
+| --- | --- |
+| `on_gpio(pin, edge, handler) -> i32` | ピンの変化（`EDGE_RISING`・`EDGE_FALLING`・`EDGE_BOTH`）で `handler(時刻)` を呼ぶ |
+| `every_ms(ms, handler) -> i32` | `ms` ごとに `handler(溜まった回数)` を呼ぶ |
+| `after_ms(ms, handler) -> i32` | `ms` 後に 1 回だけ `handler(1)` を呼ぶ（呼んだあとで登録は外れる） |
+| `cancel(id)` | 登録を外す（積まれた出来事も呼ばれない） |
+| `events_dropped() -> u32` | あふれて捨てた出来事の数 |
+
+- ハンドラは引数 1 つ（`u32`）で戻り値のない関数です（`export fn` でなくてよい）。戻り値は登録の番号（0 以上）か負のエラー
+  （`HAL_ERROR`＝同時に 8 個まで・ポートが用意していない・そのピンが割り込みに使えない、`HAL_RANGE`＝`ms` が 0・ピンの番号・`edge`）です。
+- 割り込みの中では出来事をキュー（16 件）に積むだけで、ハンドラは通常の文脈で呼ばれます。ハンドラが遅れてキューが満杯になると、
+  新しい出来事を捨てて `events_dropped()` に数えます。周期のタイマーはキューに 1 件しか積まず、遅れた回数を引数にまとめます。
+- ループは、登録がすべてなくなる（`cancel`・`after_ms` の後）と終わります。Ctrl-C でも止まります（`pps_run` は終了コード 130）。
+  ハンドラがトラップしたら、トラップの表示をして終わります。
+- **`main` が戻らずに `loop` を回すスクリプトには、出来事は届きません**（溜まるだけで、ハンドラは呼ばれません）。待ちは `loop` ではなくタイマーのハンドラで書きます。
+- 用意しているポート：NuttX（Kconfig の `PPS_EVENT`。GPIO の割り込みは `GPIO_INTERRUPT_PIN` のピン。RP2350 の Pico 2 では GPIO 14）、
+  posix の `pps_run`（偽の機器。ピンの変化が出来事になる）、プレイグラウンド（ボタンのピン 8・9 とタイマー）。
 
 ## 13. ホストとのやりとり
 

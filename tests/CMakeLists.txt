@@ -185,6 +185,22 @@ target_compile_definitions(pps_nuttx_host_hal PRIVATE CONFIG_PPS_HAL=1)
 target_link_libraries(pps_nuttx_host_hal PRIVATE ppsvm)
 set_target_properties(pps_nuttx_host_hal PROPERTIES C_EXTENSIONS ON)
 add_test(NAME nuttx.host_selftest_hal COMMAND pps_nuttx_host_hal selftest)
+# 割り込み・イベント（Kconfig の PPS_EVENT）を入れた形：表は pps_natives_hal_event.c。PC では GPIO のドライバがないので、
+# タイマーだけ（on_gpio は -1）。イベントのループがタイマーのハンドラを呼ぶことを tests/tools/event_nuttx.sh で確かめる
+add_executable(pps_nuttx_host_event
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_main.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_natives_hal_event.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_hal_nuttx.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_events_nuttx.c
+    ${PROJECT_SOURCE_DIR}/vm/port/event/pps_event.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_tests.c
+    ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_recv.c)
+target_include_directories(pps_nuttx_host_event PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nuttx ${PROJECT_SOURCE_DIR}/vm/port/nuttx
+                           ${PROJECT_SOURCE_DIR}/vm/port/hal ${PROJECT_SOURCE_DIR}/vm/port/event)
+target_compile_definitions(pps_nuttx_host_event PRIVATE CONFIG_PPS_HAL=1 CONFIG_PPS_EVENT=1)
+target_link_libraries(pps_nuttx_host_event PRIVATE ppsvm)
+set_target_properties(pps_nuttx_host_event PROPERTIES C_EXTENSIONS ON)
+add_test(NAME nuttx.host_selftest_event COMMAND pps_nuttx_host_event selftest)
 if(PPS_ENABLE_F32)
     # 数学のネイティブ（Kconfig の PPS_MATH_LIBM）を入れた形：表は pps_natives_math.c
     add_executable(pps_nuttx_host_libm
@@ -207,6 +223,10 @@ if(PPS_BUILD_TOOLS)
     add_test(NAME tools.pps_run_sigint
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/pps_run_sigint.sh ${PPS_CARGO_DIR}/debug/pps
                      $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/pps_run_sigint ${PROJECT_SOURCE_DIR})
+    # イベントのループの Ctrl-C：main が戻った後にタイマーを待つスクリプトを止める（DESIGN.md §10.11）
+    add_test(NAME tools.event_sigint
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/event_sigint.sh ${PPS_CARGO_DIR}/debug/pps
+                     $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/event_sigint ${PROJECT_SOURCE_DIR})
 endif()
 
 if(PPS_BUILD_TOOLS)
@@ -231,9 +251,26 @@ if(PPS_BUILD_TOOLS)
                  '${PPSBIND}' '${PPS_NX}/natives.pico' '${PROJECT_SOURCE_DIR}/std/math_libm.pico' ${PPS_HAL_DECLS} -o '${PPS_NX_GEN}/pps_natives_hal_math.c' \
                      --header '${PPS_NX_GEN}/pps_natives_hal_math.h' --table pps_nuttx_natives && \
                  cmp '${PPS_NX_GEN}/pps_natives_hal_math.c' '${PPS_NX}/pps_natives_hal_math.c' && cmp '${PPS_NX_GEN}/pps_natives_hal_math.h' '${PPS_NX}/pps_natives_hal_math.h'")
+    add_test(NAME nuttx.natives_event_up_to_date
+             COMMAND sh -c "mkdir -p '${PPS_NX_GEN}' && \
+                 '${PPSBIND}' '${PPS_NX}/natives.pico' ${PPS_HAL_DECLS} '${PPS_STD}/event.pico' -o '${PPS_NX_GEN}/pps_natives_hal_event.c' \
+                     --header '${PPS_NX_GEN}/pps_natives_hal_event.h' --table pps_nuttx_natives && \
+                 cmp '${PPS_NX_GEN}/pps_natives_hal_event.c' '${PPS_NX}/pps_natives_hal_event.c' && cmp '${PPS_NX_GEN}/pps_natives_hal_event.h' '${PPS_NX}/pps_natives_hal_event.h' && \
+                 '${PPSBIND}' '${PPS_NX}/natives.pico' '${PPS_STD}/math_libm.pico' ${PPS_HAL_DECLS} '${PPS_STD}/event.pico' -o '${PPS_NX_GEN}/pps_natives_hal_event_math.c' \
+                     --header '${PPS_NX_GEN}/pps_natives_hal_event_math.h' --table pps_nuttx_natives && \
+                 cmp '${PPS_NX_GEN}/pps_natives_hal_event_math.c' '${PPS_NX}/pps_natives_hal_event_math.c' && cmp '${PPS_NX_GEN}/pps_natives_hal_event_math.h' '${PPS_NX}/pps_natives_hal_event_math.h'")
+    add_test(NAME nuttx.host_event
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/event_nuttx.sh ${PPS_CARGO_DIR}/debug/pps
+                     $<TARGET_FILE:pps_nuttx_host_event> ${CMAKE_BINARY_DIR}/event_nuttx ${PROJECT_SOURCE_DIR})
     # 実機でボードの入出力を確かめるスクリプト（vm/port/nuttx/README.md）がコンパイルできること
     add_test(NAME hal.hw_script_compiles
              COMMAND ${PPS_CARGO_DIR}/debug/pps build ${CMAKE_CURRENT_SOURCE_DIR}/hw/hal_rp2350.pico -o ${CMAKE_BINARY_DIR}/hal_rp2350.ppb)
+    # 割り込み・イベントのグルー vm/port/event/pps_event_bind.c が、std/event.pico と合っていること
+    add_test(NAME event.bind_up_to_date
+             COMMAND sh -c "mkdir -p '${CMAKE_BINARY_DIR}/event' && '${PPSBIND}' '${PPS_STD}/event.pico' -o '${CMAKE_BINARY_DIR}/event/pps_event_bind.c' \
+                     --header '${CMAKE_BINARY_DIR}/event/pps_event_bind.h' --table pps_event_natives && \
+                 cmp '${CMAKE_BINARY_DIR}/event/pps_event_bind.c' '${PROJECT_SOURCE_DIR}/vm/port/event/pps_event_bind.c' && \
+                 cmp '${CMAKE_BINARY_DIR}/event/pps_event_bind.h' '${PROJECT_SOURCE_DIR}/vm/port/event/pps_event_bind.h'")
     # ボードの入出力の共通のグルー vm/port/hal/pps_hal_bind.c（posix の pps_run が使う）が、std/ の宣言と合っていること
     add_test(NAME hal.bind_up_to_date
              COMMAND sh -c "mkdir -p '${CMAKE_BINARY_DIR}/hal' && '${PPSBIND}' ${PPS_HAL_DECLS} -o '${CMAKE_BINARY_DIR}/hal/pps_hal_bind.c' \

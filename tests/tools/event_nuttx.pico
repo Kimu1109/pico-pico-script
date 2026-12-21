@@ -1,0 +1,20 @@
+// with: ../../std/std.pico
+// with: ../../std/gpio.pico
+// with: ../../std/event.pico
+// tools.nuttx_event（NuttX ポートのホスト版）が使う：タイマーのハンドラが main の後に呼ばれ、登録がなくなったら終わる。
+// GPIO のドライバがない PC では on_gpio は -1 を返す
+var n: i32
+var id: i32
+
+fn on_tick(c: u32) {
+    n += 1
+    println("tick ", n)
+    if n == 3 { cancel(id) }
+}
+
+fn nop(c: u32) { }
+
+export fn main() {
+    id = every_ms(10, on_tick)
+    println("gpio ", on_gpio(14, EDGE_RISING, nop))
+}

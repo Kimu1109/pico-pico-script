@@ -1,0 +1,26 @@
+// 割り込み・イベント（DESIGN.md §10.11）。出来事（GPIO の割り込み・タイマー）が起きたら、登録したスクリプトの関数（ハンドラ）が呼ばれる。
+// 用意するポートだけのファイル。使うときだけ一緒に渡す：
+//   ppsc main.pico std/std.pico std/gpio.pico std/event.pico -o prog.ppb
+// 使い方：main の中でハンドラを登録して、main を戻す。戻った後はホストのイベントのループが、出来事が起きるたびに
+// ハンドラを 1 つずつ最後まで呼ぶ（先取りしない。ハンドラの間は次の出来事は待つ）。グローバルの値は呼び出しの間も残る。
+// main が戻らずに loop を回し続けるスクリプトは、出来事を受けない（出来事は溜まるだけで、ハンドラは呼ばれない）。
+// 戻り値は登録の番号（0 以上。cancel に渡す）か負のエラー（std/hal.pico の HAL_*）：HAL_ERROR（同時に 8 個まで・
+// ポートが用意していない・pin が割り込みに使えない）、HAL_RANGE（ms が 0、handler が空）。
+// ハンドラは引数 1 つ（u32）で戻り値なしの関数（export fn でなくてよい）。
+// Ctrl-C（DESIGN.md §10.10）でループは止まる。ハンドラがトラップしたらトラップの表示をしてループを終える。
+// ppsbind-include: "pps_event.h"
+
+const EDGE_RISING: u8 = 1            // 立ち上がり
+const EDGE_FALLING: u8 = 2           // 立ち下がり
+const EDGE_BOTH: u8 = 3              // 両方
+
+extern fn on_gpio(pin: u8, edge: u8, handler: fn(u32)) -> i32   // ppsbind: pps_event_on_gpio
+    // pin は std/gpio.pico と同じ番号。handler の引数は出来事の時刻（micros()）。短い間に何度も変わると間引かれる（数は events_dropped）
+extern fn every_ms(ms: u32, handler: fn(u32)) -> i32            // ppsbind: pps_event_every_ms
+    // 周期のタイマー。handler の引数は溜まった回数（ハンドラが遅れても 1 に畳まず、キューにも 1 件しか積まない）
+extern fn after_ms(ms: u32, handler: fn(u32)) -> i32            // ppsbind: pps_event_after_ms
+    // 1 回きりのタイマー（handler の引数は 1）。呼ばれた後に登録は自動で外れる
+extern fn cancel(id: i32)                                       // ppsbind: pps_event_cancel
+    // 登録を外す。すでにキューに積まれた出来事は呼ばれない。ない番号は何もしない
+extern fn events_dropped() -> u32                               // ppsbind: pps_event_dropped
+    // キューが満杯で捨てた出来事の数（ハンドラが遅れていることが分かる）

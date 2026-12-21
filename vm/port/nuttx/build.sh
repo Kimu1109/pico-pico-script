@@ -10,7 +10,8 @@
 # 環境変数：WORK（作業ディレクトリ、既定 build-nuttx）、NUTTX_DIR・APPS_DIR（既にあるソースを使うとき）、
 #           PPS_BENCH=1（Lua 5.4 との比較 pps bench も入れる。Lua のソースを lua.org から取る）、
 #           PPS_MATH_LIBM=1（C の libm を呼ぶ数学のネイティブ std/math_libm.pico も入れる。Kconfig の PPS_MATH_LIBM）、
-#           PPS_HAL=1（ボードの入出力 std/gpio.pico などのネイティブと、そのドライバを入れる。Kconfig の PPS_HAL）。
+#           PPS_HAL=1（ボードの入出力 std/gpio.pico などのネイティブと、そのドライバを入れる。Kconfig の PPS_HAL）、
+#           PPS_EVENT=1（割り込み・イベント std/event.pico も入れる。PPS_HAL=1 が前提。Kconfig の PPS_EVENT）。
 # 既定では下の NUTTX_REV・APPS_REV を取ってくる（動作を確かめた版）。
 # 必要なもの：git、make、python3、kconfig-frontends（kconfig-tweak）、genromfs、xxd、
 #   rp2350 では arm-none-eabi-gcc。
@@ -52,8 +53,9 @@ rm -rf "$ext"
 mkdir -p "$ext/vm"
 cp "$port"/Kconfig "$port"/Make.defs "$port"/Makefile "$port"/CMakeLists.txt "$port"/*.c "$port"/*.h "$ext/"
 cp -R "$root/vm/src" "$root/vm/include" "$ext/vm/"
-mkdir -p "$ext/vm/port/hal"
+mkdir -p "$ext/vm/port/hal" "$ext/vm/port/event"
 cp "$root/vm/port/hal/pps_hal.h" "$ext/vm/port/hal/"
+cp "$root/vm/port/event/pps_event.h" "$root/vm/port/event/pps_event.c" "$ext/vm/port/event/"
 
 # PPS_BENCH=1：Lua 5.4 との比較（pps bench、bench/README.md）も入れる。Lua は 32 ビット整数・float の構成にする
 LUA_VERSION=5.4.9
@@ -103,6 +105,13 @@ configure() { # configure BOARD:CONFIG
         kconfig-tweak --set-val PPS_MAX_SLOTS 40
         kconfig-tweak --enable SERIAL_TERMIOS
         kconfig-tweak --enable DEV_GPIO
+    fi
+    # PPS_EVENT=1：割り込み・イベント（std/event.pico）。PPS_HAL=1 が前提。GPIO の割り込みはシグナルで受ける
+    if [ "${PPS_EVENT:-0}" = 1 ]; then
+        [ "${PPS_HAL:-0}" = 1 ] || { echo "PPS_EVENT=1 needs PPS_HAL=1" >&2; exit 2; }
+        kconfig-tweak --enable PPS_EVENT
+        kconfig-tweak --set-val PPS_MAX_SLOTS 48
+        kconfig-tweak --set-val DEV_GPIO_NSIGNALS 4
     fi
 }
 

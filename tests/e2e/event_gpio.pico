@@ -1,0 +1,43 @@
+// requires: event
+// requires: hal
+// with: ../../std/std.pico
+// with: ../../std/gpio.pico
+// with: ../../std/event.pico
+// 割り込み（std/event.pico の on_gpio）を偽のピンで：0 と 1 がつながっている。main の gpio_write が出来事になり、
+// main が戻った後に、積まれた順にハンドラが呼ばれる。立ち上がりだけ・立ち下がりだけ・両方の登録を分ける
+// expect: dropped 0
+// expect: bad -4 -4
+// expect: rise
+// expect: rise
+// expect: both
+// expect: fall
+// expect: both
+// expect: rise
+// expect: rise
+// expect: both
+
+var ids: [i32; 4]
+
+// 登録が残るとループは終わらないので、最後にすべて外す
+fn finish(n: u32) {
+    for i in 0..4 { cancel(ids[i]) }
+}
+
+fn on_rise(t: u32) { println("rise") }
+fn on_fall(t: u32) { println("fall") }
+fn on_both(t: u32) { println("both") }
+
+export fn main() {
+    gpio_mode(0, GPIO_OUTPUT)
+    gpio_mode(1, GPIO_INPUT)
+    ids[0] = on_gpio(1, EDGE_RISING, on_rise)
+    ids[1] = on_gpio(1, EDGE_RISING, on_rise)
+    ids[2] = on_gpio(1, EDGE_FALLING, on_fall)
+    ids[3] = on_gpio(1, EDGE_BOTH, on_both)
+    after_ms(30, finish)
+    gpio_write(0, true)
+    gpio_write(0, false)
+    gpio_write(0, true)
+    println("dropped ", events_dropped())
+    println("bad ", on_gpio(1, 0, on_rise), " ", on_gpio(40, EDGE_BOTH, on_rise))
+}

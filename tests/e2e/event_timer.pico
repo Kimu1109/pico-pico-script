@@ -1,0 +1,26 @@
+// requires: event
+// with: ../../std/std.pico
+// with: ../../std/event.pico
+// イベントのタイマー（std/event.pico）：every_ms は周期で呼ばれ、after_ms は 1 回きり、cancel で止まる
+// expect: tick 1
+// expect: tick 2
+// expect: tick 3
+// expect: once 1
+var ticks: i32
+var id: i32
+
+fn on_tick(n: u32) {
+    ticks += 1
+    println("tick ", ticks)
+    if ticks == 3 { cancel(id) }
+}
+
+fn on_once(n: u32) {
+    println("once ", n)
+}
+
+export fn main() {
+    id = every_ms(20, on_tick)
+    after_ms(70, on_once)
+    after_ms(0, on_once)               // ms が 0 は登録できない（-4）
+}

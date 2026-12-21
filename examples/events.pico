@@ -1,0 +1,43 @@
+// with: ../std/std.pico
+// with: ../std/gpio.pico
+// with: ../std/event.pico
+// 割り込み・イベント（std/event.pico）：main はハンドラを登録して戻り、あとはイベントのループが呼ぶ。
+// 250 ms ごとに LED（GPIO 25）を点滅させ、ボタン（GPIO 14 と GND の間。押すと false）の押した回数を数える。
+// 1.1 秒たったら登録を外して終わる（ずっと動かすなら外さない。Ctrl-C で止まる）。
+// GPIO 14 は NuttX の Pico 2 で割り込みに使えるピン（vm/port/nuttx/README.md）。
+// ---- PC の pps_run（試験用の偽の機器）で ctest の examples.* が確かめる出力 ----
+// requires: hal
+// requires: event
+// expect: blinks: 4
+// expect: presses: 0
+const LED: u8 = 25
+const BUTTON: u8 = 14
+var blinks: u32
+var presses: u32
+var id_blink: i32
+var id_button: i32
+
+fn on_blink(n: u32) {                // n は溜まった回数（ハンドラが遅れたときは 2 以上）
+    blinks += n
+    gpio_write(LED, blinks % 2 == 1)
+}
+
+fn on_button(t: u32) {               // t は押した時刻（micros()）
+    presses += 1
+}
+
+fn finish(n: u32) {
+    cancel(id_blink)
+    cancel(id_button)
+    gpio_write(LED, false)
+    println("blinks: ", blinks)
+    println("presses: ", presses)
+}
+
+export fn main() {
+    gpio_mode(LED, GPIO_OUTPUT)
+    gpio_mode(BUTTON, GPIO_INPUT_PULLUP)
+    id_blink = every_ms(250, on_blink)
+    id_button = on_gpio(BUTTON, EDGE_FALLING, on_button)
+    after_ms(1100, finish)
+}

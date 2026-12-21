@@ -1,3 +1,0 @@
-// native 関数の引数に関数の値は使えない
-// error: 3:16: parameter type fn() is not allowed for a native function
-extern fn n(f: fn())

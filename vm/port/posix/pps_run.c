@@ -20,6 +20,9 @@
 #include <string.h>
 
 #include "natives.h"
+#ifdef PPS_RUN_EVENT
+#include "events.h"
+#endif
 #include "ppd.h"
 #include "pps_vm.h"
 
@@ -210,6 +213,7 @@ int main(int argc, char **argv)
     const char *entry = "main";
     int32_t func;
     uint32_t ret = 0;
+    int in_handler = 1; /* イベントのループが ハンドラの外で止まったときだけ 0 */
     uint32_t ram_size = RAM_SIZE;
     uint32_t verify_size = VERIFY_BUF;
     int i = 1;
@@ -229,6 +233,9 @@ int main(int argc, char **argv)
 #endif
 #ifdef PPS_RUN_HAL
         fputs("hal ", stdout);
+#endif
+#ifdef PPS_RUN_EVENT
+        fputs("event ", stdout);
 #endif
 #ifdef PPS_RUN_MATH_LIBM
         fputs("libm ", stdout);
@@ -298,6 +305,9 @@ int main(int argc, char **argv)
     cfg.verify_buf = verify_buf;     cfg.verify_buf_size = verify_size;
 
     st = pps_vm_init(&vm, &cfg);
+#ifdef PPS_RUN_EVENT
+    pps_posix_events_init(&vm);
+#endif
     if (st == PPS_OK) {
         st = pps_load(&vm, mod, size);
     }
@@ -327,15 +337,25 @@ int main(int argc, char **argv)
     }
     signal(SIGINT, on_sigint);
     st = pps_call(&vm, (uint16_t)func, NULL, 0, &ret, 1);
+#ifdef PPS_RUN_EVENT
+    if (st == PPS_OK && pps_event_active() != 0u) {
+        /* main が戻った後は、登録したハンドラをイベントのループが呼ぶ（DESIGN.md §10.11） */
+        st = pps_event_loop(&vm, &in_handler);
+    }
+#endif
     signal(SIGINT, SIG_DFL);
     fflush(stdout);
     if (st != PPS_OK) {
-        fprintf(stderr, "trap: %s at pc=%" PRIu32, status_name(st), pps_trap_pc(&vm));
-        if (st == PPS_E_TRAP) {
-            fprintf(stderr, " arg=%u", (unsigned)pps_trap_arg(&vm));
+        if (in_handler || st != PPS_E_STOPPED) {
+            fprintf(stderr, "trap: %s at pc=%" PRIu32, status_name(st), pps_trap_pc(&vm));
+            if (st == PPS_E_TRAP) {
+                fprintf(stderr, " arg=%u", (unsigned)pps_trap_arg(&vm));
+            }
+            fputc('\n', stderr);
+            print_backtrace(dbg);
+        } else {
+            fputs("trap: STOPPED (event loop)\n", stderr); /* ハンドラの外で止めた：位置はない */
         }
-        fputc('\n', stderr);
-        print_backtrace(dbg);
         ppd_free(dbg);
         free(mod);
         return (st == PPS_E_STOPPED && g_sigint != 0) ? 130 : 1; /* Ctrl-C で止めたときは 130 */

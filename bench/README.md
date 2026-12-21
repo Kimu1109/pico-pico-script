@@ -688,3 +688,11 @@ SPI のバッファ 2 × 256 B と開いた fd の表）で、残りは NuttX �
 - **速さ**（PC、x86-64、`gcc -O2`、`pps_call` 1 回の時間。`loop` は n = 20,000,000、`structs` は 20,000、`native` は 2,000,000 を各 3 回）：
   `loop` 454〜466 ms（前 500〜518 ms）、`structs` 49〜57 ms（前 49〜81 ms）、`native` 248〜268 ms（前 254〜301 ms）。
   測れる遅くなりはありませんでした（ばらつきの範囲か、新しい方が少し速い）。RP2350 の実機での速さは測っていません。
+
+## 割り込み・イベント（std/event.pico、P22、2026-12-21）
+
+VM 本体（`vm/src`）は変えていないので、VM の Flash・RAM・速さは P21 のままです。ポート共通の部品 `vm/port/event/pps_event.c`
+（キュー・登録・タイマー・ループ）は、x86-64 の `gcc -Os` で text 2,171 B、bss 328 B（キュー 16 × 8 B、登録 8 個、捨てた数など）です。
+この環境には `arm-none-eabi-gcc` がなく、ARM（Cortex-M33）での値は測っていません（ポインタが 4 B になるので、これより小さくなる見込みです）。
+グルー（5 個）と、NuttX の `pps_events_nuttx.c`（`PPS_EVENT_GPIO` のシグナル）は別に増えます。プレイグラウンドの `pps_vm.wasm` は 24,685 B です。
+`PPS_EVENT` を入れない NuttX のビルドと、`std/event.pico` を使わないスクリプトは変わりません。実機（RP2350）の確認はまだです（手順は `vm/port/nuttx/README.md`）。

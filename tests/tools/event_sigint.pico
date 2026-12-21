@@ -1,0 +1,9 @@
+// with: ../../std/std.pico
+// with: ../../std/event.pico
+// tools.event_sigint が使う：main が戻った後、周期のタイマーだけが残って終わらないスクリプト
+fn on_tick(n: u32) { }
+
+export fn main() {
+    every_ms(10, on_tick)
+    println("waiting")
+}

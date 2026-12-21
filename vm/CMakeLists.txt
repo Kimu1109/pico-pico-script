@@ -24,6 +24,10 @@ target_link_libraries(pps_run PRIVATE ppsvm)
 target_sources(pps_run PRIVATE port/posix/hal_fake.c port/hal/pps_hal_bind.c)
 target_include_directories(pps_run PRIVATE port/hal)
 target_compile_definitions(pps_run PRIVATE PPS_RUN_HAL)
+# 割り込み・イベント（std/event.pico、DESIGN.md §10.11）。タイマーと偽の GPIO の変化で試す
+target_sources(pps_run PRIVATE port/posix/events.c port/event/pps_event.c port/event/pps_event_bind.c)
+target_include_directories(pps_run PRIVATE port/event port/posix)
+target_compile_definitions(pps_run PRIVATE PPS_RUN_EVENT)
 # f32 のビルドでは、C の libm を呼ぶ数学のネイティブ（std/math_libm.pico、DESIGN.md §4.8）も入れる
 if(PPS_ENABLE_F32)
     target_sources(pps_run PRIVATE port/math/pps_math_libm.c)

@@ -190,6 +190,26 @@ for (uint16_t lv = 1; lv < pps_trap_depth(&g_vm); lv++) {
 
 pc は PC 側で `ppsc -g` のデバッグ情報を使ってソースの位置にできます：`ppsdis prog.ppb --pc 16 --pc 39`（[`spec/debug.md`](../spec/debug.md)）。
 
+### 割り込み・イベントからスクリプトの関数を呼ぶ
+
+ボタンの割り込みやタイマーでスクリプトの関数を呼ぶ `std/event.pico`（言語ガイド §12）は、ポート共通の部品 `vm/port/event/`
+（`pps_event.h`・`pps_event.c`。VM 本体は変えません）と、ポートが渡す小さな表 `pps_event_port` でできています。
+
+```c
+static const pps_event_port port = { now_ms, sleep_ms, lock, unlock, gpio_watch, gpio_unwatch };
+```
+
+- `now_ms`（単調な時計）と `sleep_ms`（最大 ms 待つ。割り込みで早く戻ってよい）は必須です。`lock`・`unlock` は、割り込みから
+  `pps_event_gpio_edge` を呼ぶときに、キューを触る間だけ割り込み（シグナル）を止めます（割り込みを使わないポートは NULL）。
+  `gpio_watch(pin, edge)`・`gpio_unwatch(pin)` は、そのピンの割り込みを有効・無効にします（NULL なら `on_gpio` は -1 を返す）。
+- ネイティブの表に `std/event.pico` を足します（`ppsbind std/std.pico std/event.pico ... --table ...`。グルーは `pps_event_*` を呼ぶので
+  `-I vm/port/event` と `pps_event.c` を入れる）。`pps_load` の前後で `pps_event_init(&port)` を 1 回呼びます。
+- 割り込みの中で呼んでよいのは `pps_event_gpio_edge(pin, level, micros)` だけです（`pps_call` は呼ばない）。
+- `main` を `pps_call` した後で `pps_event_active() != 0` なら `pps_event_loop(&vm, &in_handler)` を呼びます。登録がなくなる（`PPS_OK`）、
+  `pps_request_stop`（`PPS_E_STOPPED`、`in_handler` は 0）、ハンドラのトラップ（そのコード、`in_handler` は 1 で `pps_trap_pc` が使える）で戻ります。
+  自分で待ちを作る環境（ブラウザなど）は `pps_event_step` を `sleep_ms` の代わりに呼びます（`web/vm/host.c`）。
+- 実装の例：posix は `vm/port/posix/events.c`（スレッドなし）、NuttX は `vm/port/nuttx/pps_events_nuttx.c`（`GPIOC_REGISTER` のシグナル）。
+
 ## 7. 安全性
 
 - 検証（`PPS_TRUSTED_BYTECODE` なし）を通ったモジュールは、どう動いてもホストのメモリを壊しません。

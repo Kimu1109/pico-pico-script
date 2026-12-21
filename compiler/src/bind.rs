@@ -302,6 +302,13 @@ mod tests {
     }
 
     #[test]
+    fn fn_param_is_passed_as_u16() {
+        let g = gen("extern fn on(pin: u8, handler: fn(u32)) -> i32\n").unwrap();
+        assert!(g.c.contains("on(u8, u16) -> i32"), "{}", g.c);
+        assert!(g.c.contains("pps_arg_u16(args[1])"), "{}", g.c);
+    }
+
+    #[test]
     fn rename_and_status() {
         let g = gen("extern fn a(x: u8)   // ppsbind: hal_a\nextern fn b() // ppsbind: -> pps_status\n").unwrap();
         assert!(g.c.contains("    hal_a(pps_arg_u8(args[0]));\n    return PPS_OK;"));

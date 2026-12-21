@@ -108,6 +108,10 @@ bye
 [`examples/multitask.pico`](../examples/multitask.pico) は、周期の違う仕事を `std/time.pico` の `Ticker` で 1 つのループに
 まとめます。`delay_ms` で長く待つと、その間はほかの仕事が止まるので、短く待って `tick` で調べます。
 
+割り込みやタイマーで関数を呼ぶ書き方もあります（`std/event.pico`）。[`examples/events.pico`](../examples/events.pico) は、
+`main` でハンドラを登録して戻り、250 ms ごとのタイマーとボタンの割り込みを数えます。待つ処理を `loop` ではなくハンドラで書くので、
+待っている間にほかの出来事を取りこぼしません（言語ガイドの「割り込み・イベント」）。
+
 ## 9. トラップを読む
 
 範囲外の添字や 0 での割り算は**トラップ**になり、スクリプトだけが止まります。`pps upload` は手元のデバッグ情報（`.ppd`）で、

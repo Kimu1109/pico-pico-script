@@ -25,7 +25,8 @@ const LIBS = [{ name: 'std.pico', src: stdSrc }, { name: 'board.pico', src: boar
 const mathLibmSrc = fs.readFileSync(path.join(root, 'std', 'math_libm.pico'), 'utf8');
 const ioSrc = fs.readFileSync(path.join(root, 'std', 'io.pico'), 'utf8');
 const gpioSrc = fs.readFileSync(path.join(root, 'std', 'gpio.pico'), 'utf8');
-const BOARD_NATIVES = new Set([...(stdSrc + boardSrc + mathLibmSrc + ioSrc + gpioSrc).matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
+const eventSrc = fs.readFileSync(path.join(root, 'std', 'event.pico'), 'utf8');
+const BOARD_NATIVES = new Set([...(stdSrc + boardSrc + mathLibmSrc + ioSrc + gpioSrc + eventSrc).matchAll(/^extern fn (\w+)/gm)].map((m) => m[1]));
 
 // ボード：出力を集め、LED を覚え、ボタンは buttons の値、read_byte は input（文字列）を 1 バイトずつ返す
 function makeBoard(input = '') {
@@ -123,7 +124,7 @@ const guide = picoBlocks(fs.readFileSync(path.join(root, 'docs', 'language.md'),
 let guideRun = 0;
 for (const [i, src] of guide.entries()) {
     // `// with: std/math.pico` などの行がある例は、その標準のライブラリも渡す（ページの app.js と同じ）
-    const extra = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico', 'gpio.pico', 'i2c.pico', 'spi.pico', 'uart.pico', 'adc.pico', 'pwm.pico', 'hal.pico']
+    const extra = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico', 'gpio.pico', 'i2c.pico', 'spi.pico', 'uart.pico', 'adc.pico', 'pwm.pico', 'hal.pico', 'event.pico']
         .filter((n) => directives(src, 'with').some((w) => w.split('/').pop() === n))
         .map((n) => ({ name: n, src: fs.readFileSync(path.join(root, 'std', n), 'utf8') }));
     const r = compiler.compile([{ name: 'example.pico', src }, ...LIBS, ...extra]);
@@ -143,7 +144,7 @@ checked += guideRun;
 
 // ---- ページの例 ----
 for (const ex of EXAMPLES) {
-    const extra = ['io.pico', 'time.pico', 'str.pico', 'gpio.pico', 'hal.pico']
+    const extra = ['io.pico', 'time.pico', 'str.pico', 'gpio.pico', 'hal.pico', 'event.pico']
         .filter((n) => directives(ex.src, 'with').some((w) => w.split('/').pop() === n))
         .map((n) => ({ name: n, src: fs.readFileSync(path.join(root, 'std', n), 'utf8') }));
     const r = compiler.compile([{ name: 'main.pico', src: ex.src }, ...LIBS, ...extra]);
@@ -155,6 +156,23 @@ for (const ex of EXAMPLES) {
     const tick = vm.find('tick');
     assert.ok(main >= 0 || tick >= 0, `example '${ex.name}': no main or tick`);
     let st = main >= 0 ? vm.call(main) : 'OK';
+    if (ex.events) {
+        // main の後は、イベントのループ（worker.js と同じ）：タイマーのハンドラと、ボタンの変化のハンドラが呼ばれる
+        assert.ok(vm.eventActive(), `example '${ex.name}': no events registered`);
+        let pressed = false;
+        const t0 = performance.now();
+        while (st === 'OK' && performance.now() - t0 < 1500 && !(board.leds[0] && board.leds[1])) {
+            if (performance.now() - t0 > 400 && !pressed) {
+                pressed = true;
+                board.buttons[0] = true;
+                vm.eventGpio(8, true);
+            }
+            const r = vm.eventStep();
+            st = r.status;
+            if (r.state === 'idle') await new Promise((res) => setTimeout(res, Math.max(r.wait, 1)));
+        }
+        assert.ok(board.leds[1], `example '${ex.name}': button did not toggle LEDs`);
+    }
     for (let k = 0; st === 'OK' && tick >= 0 && k < 50; k++) {
         if (k === 20) board.buttons[0] = true;
         st = vm.call(tick);
@@ -163,6 +181,28 @@ for (const ex of EXAMPLES) {
     if (ex.expect) assert.deepEqual(board.out.slice(0, ex.expect.length), ex.expect, `example '${ex.name}': output`);
     if (ex.leds) assert.ok(board.leds.some((x) => x), `example '${ex.name}': no LED turned on`);
     checked++;
+}
+
+// ---- tests/e2e のイベントのテスト（std/event.pico）を、イベントのループ（worker.js と同じ手順）で ----
+{
+    for (const name of ['event_timer.pico']) {
+        const src = fs.readFileSync(path.join(e2eDir, name), 'utf8');
+        const files = [{ name, src }, ...LIBS, { name: 'event.pico', src: eventSrc }];
+        const r = compiler.compile(files);
+        assert.ok(r.ok, `${name}: ${JSON.stringify(r.error)}`);
+        const board = makeBoard();
+        const vm = await loadVM(vmBytes, board);
+        assert.equal(vm.load(r.ppb), 'OK');
+        assert.equal(vm.call(vm.find('main')), 'OK');
+        for (let k = 0; k < 10000; k++) {
+            const s = vm.eventStep();
+            assert.equal(s.status, 'OK', `${name}: ${s.status}`);
+            if (s.state === 'done') break;
+            if (s.state === 'idle') await new Promise((res) => setTimeout(res, Math.max(s.wait, 1)));
+        }
+        assert.deepEqual(board.out, directives(src, 'expect'), `${name}: output`);
+        checked++;
+    }
 }
 
 // ---- コンパイルエラーの位置とトラップの表示 ----

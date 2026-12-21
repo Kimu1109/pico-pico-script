@@ -13,11 +13,17 @@ VPATH  += $(PPS_VM)/src
 CSRCS   = interp.c loader.c verify.c mem.c pps_tests.c pps_recv.c
 # ネイティブの表：数学のネイティブ（Kconfig の PPS_MATH_LIBM）を入れるなら natives.pico と std/math_libm.pico から作った表（_math）
 # ボードの入出力（Kconfig の PPS_HAL）を入れるなら、std/gpio.pico などから作った表（_hal）と実装 pps_hal_nuttx.c
-PPS_NATIVES = pps_natives$(if $(filter y,$(CONFIG_PPS_HAL)),_hal)$(if $(filter y,$(CONFIG_PPS_MATH_LIBM)),_math).c
+# 割り込み・イベント（PPS_EVENT。PPS_HAL が前提）を入れるなら std/event.pico も足した表（_hal_event）と vm/port/event と pps_events_nuttx.c
+PPS_NATIVES = pps_natives$(if $(filter y,$(CONFIG_PPS_HAL)),_hal)$(if $(filter y,$(CONFIG_PPS_EVENT)),_event)$(if $(filter y,$(CONFIG_PPS_MATH_LIBM)),_math).c
 CSRCS  += $(PPS_NATIVES)
 ifeq ($(CONFIG_PPS_HAL),y)
 CSRCS  += pps_hal_nuttx.c
 CFLAGS += ${INCDIR_PREFIX}$(PPS_VM)/port/hal
+endif
+ifeq ($(CONFIG_PPS_EVENT),y)
+CSRCS  += pps_event.c pps_events_nuttx.c
+VPATH  += $(PPS_VM)/port/event
+CFLAGS += ${INCDIR_PREFIX}$(PPS_VM)/port/event
 endif
 MAINSRC = pps_main.c
 

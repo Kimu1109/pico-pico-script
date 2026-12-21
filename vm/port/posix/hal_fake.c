@@ -21,10 +21,39 @@
 static uint8_t g_mode[FAKE_PINS];
 static bool    g_level[FAKE_PINS];
 
+static void (*g_hook)(uint8_t pin, bool level);
+static bool g_seen[FAKE_PINS]; /* フックに最後に知らせた、各ピンの読める値 */
+
+/* 値が変わったピンをフックに知らせる（pps_run の割り込みの試験。std/event.pico の on_gpio） */
+static void notify(void)
+{
+    uint8_t p;
+    if (g_hook == NULL) {
+        return;
+    }
+    for (p = 0; p < FAKE_PINS; p++) {
+        bool v = pps_hal_gpio_read(p);
+        if (v != g_seen[p]) {
+            g_seen[p] = v;
+            g_hook(p, v);
+        }
+    }
+}
+
+void pps_hal_fake_set_hook(void (*hook)(uint8_t pin, bool level))
+{
+    uint8_t p;
+    g_hook = hook;
+    for (p = 0; p < FAKE_PINS; p++) {
+        g_seen[p] = pps_hal_gpio_read(p);
+    }
+}
+
 void pps_hal_gpio_mode(uint8_t pin, uint8_t mode)
 {
     if (pin < FAKE_PINS && mode <= PPS_HAL_GPIO_INPUT_PULLDOWN) {
         g_mode[pin] = mode;
+        notify();
     }
 }
 
@@ -32,6 +61,7 @@ void pps_hal_gpio_write(uint8_t pin, bool on)
 {
     if (pin < FAKE_PINS) {
         g_level[pin] = on;
+        notify();
     }
 }
 

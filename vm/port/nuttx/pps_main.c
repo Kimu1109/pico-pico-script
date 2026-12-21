@@ -39,6 +39,10 @@
 #  include "bench.h"
 #endif
 #include "pps_host.h"
+#ifdef CONFIG_PPS_EVENT
+#  include "pps_event.h"
+#  include "pps_events_nuttx.h"
+#endif
 #include "pps_natives.h"
 #include "pps_recv.h"
 #include "pps_tests.h"
@@ -212,6 +216,7 @@ struct run_result {
     pps_status load;     /* PPS_OK 以外ならロードの失敗 */
     pps_status call;     /* エクスポートの呼び出しの結果 */
     int        no_entry; /* エクスポートが見つからない */
+    int        in_handler; /* call の失敗がハンドラの中のもの（イベントのループがハンドラの外で止まったときだけ 0） */
     uint32_t   load_us;
     uint32_t   call_us;
 };
@@ -235,6 +240,7 @@ static struct run_result run(const uint8_t *module, uint32_t size, const char *e
     stamp_t t0, t1, t2;
 
     memset(&r, 0, sizeof(r));
+    r.in_handler = 1;
     memset(&cfg, 0, sizeof(cfg));
     cfg.stack = g_stack;           cfg.stack_cells = STACK_CELLS;
     cfg.frames = g_frames;         cfg.max_frames = MAX_FRAMES;
@@ -261,8 +267,18 @@ static struct run_result run(const uint8_t *module, uint32_t size, const char *e
         return r;
     }
     g_sigint = 0;
+#ifdef CONFIG_PPS_EVENT
+    pps_nuttx_events_init();
+#endif
     signal(SIGINT, on_sigint);
     r.call = pps_call(&g_vm, (uint16_t)func, NULL, 0, &ret, 1);
+#ifdef CONFIG_PPS_EVENT
+    if (r.call == PPS_OK && pps_event_active() != 0u) {
+        /* main が戻った後は、登録したハンドラをイベントのループが呼ぶ（DESIGN.md §10.11） */
+        r.call = pps_event_loop(&g_vm, &r.in_handler);
+    }
+    pps_nuttx_events_done();
+#endif
     signal(SIGINT, SIG_DFL);
     t2 = now_stamp();
     r.call_us = elapsed_us(t1, t2);
@@ -388,8 +404,12 @@ static int run_module(uint32_t size, const char *entry)
         return 1;
     }
     if (r.call != PPS_OK) {
-        printf("trap: %s at pc=%" PRIu32 "\n", status_name(r.call), pps_trap_pc(&g_vm));
-        print_callers();
+        if (r.in_handler || r.call != PPS_E_STOPPED) {
+            printf("trap: %s at pc=%" PRIu32 "\n", status_name(r.call), pps_trap_pc(&g_vm));
+            print_callers();
+        } else {
+            printf("trap: STOPPED (event loop)\n"); /* ハンドラの外で止めた：位置はない */
+        }
         return (r.call == PPS_E_STOPPED && g_sigint != 0) ? 130 : 1; /* Ctrl-C で止めたときは 130 */
     }
     return 0;

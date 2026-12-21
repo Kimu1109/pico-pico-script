@@ -25,6 +25,7 @@ function addInput(text) {
 let pending = [];
 let partial = ''; // 改行がまだ来ていない行
 let t0 = performance.now();
+let vmRef = null; // 動いている VM（ボタンの変化をイベントとして渡す）
 
 // done：最後なので、改行のない行も出す
 function flush(done = false) {
@@ -72,6 +73,7 @@ function stopped(status, vm, ppd) {
 async function run(ppb, ppdText) {
     const bytes = await (await fetch('pps_vm.wasm')).arrayBuffer();
     const vm = await loadVM(bytes, board);
+    vmRef = vm;
     const ppd = parsePpd(ppdText);
     t0 = performance.now();
     const st = vm.load(ppb);
@@ -86,6 +88,29 @@ async function run(ppb, ppdText) {
         postMessage({ type: 'state', state: 'main' });
         const r = vm.call(main);
         if (r !== 'OK') return stopped(r, vm, ppd);
+    }
+    if (tick < 0 && vm.eventActive()) {
+        // main が戻った後は、登録したハンドラ（std/event.pico）をイベントのループが呼ぶ。待ちは setTimeout で作るので、
+        // 待っている間にボタンのメッセージを受け取れる
+        postMessage({ type: 'state', state: 'tick' });
+        const step = () => {
+            for (let k = 0; k < 1000; k++) {
+                const r = vm.eventStep();
+                if (r.status !== 'OK') return r.inHandler ? stopped(r.status, vm, ppd) : (flush(true), postMessage({ type: 'state', state: 'done' }));
+                if (r.state === 'done') {
+                    flush(true);
+                    postMessage({ type: 'state', state: 'done' });
+                    return;
+                }
+                if (r.state === 'idle') {
+                    setTimeout(step, Math.min(Math.max(r.wait, 1), TICK_MS));
+                    return;
+                }
+            }
+            setTimeout(step, 0); // 続けて呼びすぎたので、メッセージを受けるために 1 回譲る
+        };
+        step();
+        return;
     }
     if (tick < 0) {
         flush(true);
@@ -107,7 +132,9 @@ onmessage = (e) => {
         if (m.input) addInput(m.input);
         run(m.ppb, m.ppd).catch((err) => postMessage({ type: 'error', text: String(err) }));
     } else if (m.type === 'button') {
+        const was = buttons[m.n];
         buttons[m.n] = m.down;
+        if (vmRef && was !== m.down) vmRef.eventGpio(8 + m.n, m.down); // std/event.pico の on_gpio（ピン 8・9 がボタン）
     } else if (m.type === 'input') {
         addInput(m.text);
     }

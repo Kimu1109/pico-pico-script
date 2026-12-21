@@ -112,6 +112,31 @@ config PPS_HAL_PWM
 
 endif # PPS_HAL
 
+config PPS_EVENT
+	bool "Interrupts and events (std/event.pico)"
+	default n
+	depends on PPS_HAL
+	---help---
+		割り込み・イベント（std/event.pico、DESIGN.md §10.11）のネイティブ on_gpio・every_ms・after_ms・cancel・
+		events_dropped を入れる（表は pps_natives_hal_event.c、実装は vm/port/event と pps_events_nuttx.c）。
+		main が戻った後に、pps がイベントのループで登録したハンドラを呼ぶ。Ctrl-C で止まる。
+		キュー（16 件）と登録の表（8 個）で RAM を数百バイト使う。
+
+config PPS_EVENT_GPIO
+	bool "GPIO interrupts (on_gpio)"
+	default y
+	depends on PPS_EVENT && PPS_HAL_GPIO && !DISABLE_ALL_SIGNALS
+	---help---
+		/dev/gpioN の割り込み（GPIO_INTERRUPT_PIN の種類のピン）を GPIOC_REGISTER でシグナル（SIGUSR1）にして
+		受ける。DEV_GPIO_NSIGNALS が 1 以上であること。無いときは every_ms・after_ms だけ使え、on_gpio は -1 を返す。
+
+config PPS_EVENT_GPIO_MAX
+	int "Largest GPIO number for interrupts + 1"
+	default 48
+	depends on PPS_EVENT_GPIO
+	---help---
+		on_gpio の pin はこの値より小さい番号だけ。開いた fd を覚える表に 4 バイト × この数の RAM を使う。
+
 config PPS_TRUSTED_BYTECODE
 	bool "Skip load-time verification (PPS_TRUSTED_BYTECODE)"
 	default n

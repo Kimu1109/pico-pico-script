@@ -203,6 +203,34 @@ GPIO の種類（`gpio_mode`）を変えられるかはドライバしだいで�
 4. 結果を `bench/README.md` の「実機での確認」に記録してください。`NG` の行があれば、`pps info` と `.config` の該当する
    ドライバの設定を添えて報告してください。
 
+### 割り込み・イベント（PPS_EVENT、DESIGN.md §10.11）と、実機で確かめる手順
+
+Kconfig の `PPS_EVENT`（`PPS_HAL` が前提）を有効にすると、`std/event.pico`（`on_gpio`・`every_ms`・`after_ms`・`cancel`・`events_dropped`）の
+ネイティブを入れます（表は `pps_natives_hal_event.c`、数学も入れるなら `pps_natives_hal_event_math.c`。実装は `vm/port/event/pps_event.c` と
+`pps_events_nuttx.c`）。`build.sh` では `PPS_HAL=1 PPS_EVENT=1` を付けます（`PPS_MAX_SLOTS` を 48、`DEV_GPIO_NSIGNALS` を 4 にする）。
+`main` が戻った後、`pps` がイベントのループで登録したハンドラを呼び、登録がなくなるか Ctrl-C で終わります（終了コード 0・130。
+ハンドラのトラップは `trap: …` を表示して 1）。
+
+- タイマー：`clock_gettime`（`CLOCK_MONOTONIC`）と `usleep`。ループがタイマーをキューに積みます（スレッドはありません）。
+- GPIO：`/dev/gpioN` に `GPIOC_REGISTER`（`struct sigevent`、シグナルは `SIGUSR1`、`sigev_value` に pin）を登録します。
+  シグナルのハンドラは pin の値を読んで `pps_event_gpio_edge` を呼ぶだけで、キューを触る間は `sigprocmask` で `SIGUSR1` を止めます。
+  割り込みの種類（立ち上がり・立ち下がり）はボードのドライバが決めます。割り込みに使えるのは `GPIO_INTERRUPT_PIN` の種類の
+  ピンだけで（Pico 2 のボードでは GPIO 14。`rp23xx_gpio.c`）、ほかのピンの `on_gpio` は -1 を返します。変化の向きは読んだ値で決めるので、
+  割り込みから値を読むまでの間にもう 1 回変わると、向きを取り違えたり取りこぼすことがあります（ボタンには十分）。
+- RAM：キュー 16 件（8 B）＋登録 8 個＋ GPIO の fd の表（`PPS_EVENT_GPIO_MAX` × 4 B）で数百バイト。
+
+実機での確認は完了条件に入れていません。確かめるときは次のようにします（**PC のホスト版（`nuttx.host_event`）はタイマーだけで、
+`GPIOC_REGISTER` とシグナルは実機・NuttX の sim でも動かしていません**）。
+
+1. `PPS_HAL=1 PPS_EVENT=1 sh vm/port/nuttx/build.sh rp2350 usbnsh` でビルドし、UF2 を書き込みます。`pps info` の `natives:` の数が増えていることを確かめます。
+2. GPIO 14 と GND の間にボタンをつなぎます（押すと GND に落ちる。プルアップは `gpio_mode(14, GPIO_INPUT_PULLUP)` がかけられるかドライバしだいなので、
+   外付けの抵抗でプルアップするのが確実です）。基板の LED（Pico 2。Pico 2 W は GPIO 25 に LED をつなぐ）を使います。
+3. `pps upload examples/events.pico` を実行します。LED が 250 ms ごとに点滅し、約 1 秒で `blinks: 4`・`presses: N` が出て終わります。
+   途中でボタンを押すと `presses` が増えます（チャタリングで 2 以上増えることがあります）。`EDGE_FALLING` の代わりに `EDGE_BOTH` を試し、離したときも数えることも確かめます。
+4. `after_ms(1100, finish)` の行を消して `pps upload` し、ボタンを押しながら Ctrl-C で止まる（`trap: STOPPED (event loop)`、終了コード 130）ことを確かめます。
+5. 結果を `bench/README.md` に記録してください。ボタンを押しても `presses` が増えないときは、`on_gpio(14, …)` の戻り値（-1 なら `GPIOC_REGISTER` が
+   失敗：そのピンが `GPIO_INTERRUPT_PIN` でないか `DEV_GPIO_NSIGNALS` が 0）と `.config` を添えて報告してください。
+
 ## 実機で動かす
 
 手元でビルドしなくても、CI（GitHub Actions の `ci` ワークフロー）の各実行の成果物 `pps-rp2350-uf2` に、

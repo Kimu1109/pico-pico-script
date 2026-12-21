@@ -186,6 +186,39 @@ export fn tick() {
 `,
     },
     {
+        name: 'イベント（std/event.pico）',
+        leds: true,
+        events: true,
+        src: `// with: std/gpio.pico
+// with: std/event.pico
+// 割り込み・イベント（std/event.pico）。main はハンドラを登録して戻り、あとはイベントのループが、出来事が起きるたびに
+// ハンドラを呼びます。LED 0 は 300 ms ごとに点滅し、ボタン 0（ピン 8。ここでは押すと true）で LED 1〜7 が切り替わります
+var blink_on = false
+var all_on = false
+
+fn on_blink(n: u32) {
+    blink_on = !blink_on
+    gpio_write(0, blink_on)
+}
+
+fn on_button(t: u32) {
+    all_on = !all_on
+    for p in 1..8 {
+        gpio_write(p as u8, all_on)
+    }
+}
+
+export fn main() {
+    for p in 0..8 {
+        gpio_mode(p as u8, GPIO_OUTPUT)
+    }
+    gpio_mode(8, GPIO_INPUT)
+    every_ms(300, on_blink)
+    on_gpio(8, EDGE_RISING, on_button)
+}
+`,
+    },
+    {
         name: '入力（read_byte）',
         input: 'Pico\n',
         expect: ['名前を入力欄に書いて Enter', 'こんにちは、Pico さん'],

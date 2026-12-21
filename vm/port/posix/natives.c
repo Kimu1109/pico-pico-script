@@ -27,6 +27,9 @@
 #ifdef PPS_RUN_HAL
 #include "pps_hal_bind.h"
 #endif
+#ifdef PPS_RUN_EVENT
+#include "pps_event_bind.h"
+#endif
 #ifdef PPS_RUN_MATH_LIBM
 #include "pps_math_libm.h"
 #endif
@@ -290,6 +293,11 @@ const pps_native_def *pps_posix_natives(uint16_t *n)
     }
 #ifdef PPS_RUN_HAL
     if (!add_table("hal (std/gpio.pico ...)", pps_hal_natives, pps_hal_natives_count)) {
+        return NULL;
+    }
+#endif
+#ifdef PPS_RUN_EVENT
+    if (!add_table("event (std/event.pico)", pps_event_natives, pps_event_natives_count)) {
         return NULL;
     }
 #endif

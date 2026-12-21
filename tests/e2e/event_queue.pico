@@ -1,0 +1,44 @@
+// requires: event
+// requires: hal
+// with: ../../std/std.pico
+// with: ../../std/gpio.pico
+// with: ../../std/event.pico
+// キューがあふれたら新しい出来事を捨てて数える（長さ 16）。周期のタイマーは遅れても 1 件しか積まず、溜まった回数が引数に入る。
+// ハンドラの中から cancel・after_ms ができる
+// expect: pending
+// expect: late
+// expect: got 16 dropped 24
+var got: i32
+var id_g: i32
+var id_t: i32
+var slow: bool
+var late: bool
+
+fn on_edge(t: u32) { got += 1 }
+
+fn on_tick(n: u32) {
+    if !slow {
+        slow = true
+        delay_ms(60)                // 10 ms の周期を 5 回ぶん遅らせる
+    } else if n >= 3 && !late {
+        late = true
+        println("late")
+        cancel(id_t)
+    }
+}
+
+fn finish(n: u32) {
+    println("got ", got, " dropped ", events_dropped())
+    cancel(id_g)
+    cancel(id_t)
+}
+
+export fn main() {
+    gpio_mode(0, GPIO_OUTPUT)
+    gpio_mode(1, GPIO_INPUT)
+    id_g = on_gpio(1, EDGE_BOTH, on_edge)
+    for i in 0..40 { gpio_write(0, i % 2 == 0) }
+    id_t = every_ms(10, on_tick)
+    after_ms(300, finish)
+    println("pending")
+}

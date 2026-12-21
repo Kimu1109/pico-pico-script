@@ -1368,7 +1368,8 @@ impl<'a> Compiler<'a> {
             let t = self.resolve_ty(&p.ty)?;
             let ok = match &t {
                 Ty::Slice(el, _) => el.is_scalar() && !matches!(**el, Ty::Fn(..)),
-                Ty::Fn(..) => false,
+                // 関数の値は u16 の関数番号として渡す（イベントのハンドラ。DESIGN.md §10.11）
+                Ty::Fn(..) => true,
                 t => t.is_scalar(),
             };
             if !ok {

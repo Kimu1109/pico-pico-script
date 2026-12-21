@@ -69,6 +69,8 @@ VS Code の拡張は `editors/vscode/`（`npm ci && npm test` で文法のテス
 
 待つ・時間・入力は標準の `delay_ms`・`micros`（`std/std.pico`）と任意の `std/io.pico`（ネイティブ `read_byte`＋pico の `read_line`）です。e2e の `// stdin:` 行は pps_run の標準入力と NuttX のセルフテストに流し込みます。ボードの入出力は周辺機器ごとの共通の宣言 `std/gpio.pico`・`i2c`・`spi`・`uart`・`adc`・`pwm`（エラーの名前は `std/hal.pico`）で、C の関数の形は `vm/port/hal/pps_hal.h`。posix の pps_run は偽の機器（`vm/port/posix/hal_fake.c`、e2e の `// requires: hal`）、NuttX は Kconfig の `PPS_HAL`（`pps_hal_nuttx.c`、`build.sh` に `PPS_HAL=1`）、プレイグラウンドは GPIO だけです。宣言を変えたら `ppsbind` で `vm/port/hal/pps_hal_bind.c` と NuttX の `pps_natives_hal*.c` を作り直してください（`hal.bind_up_to_date`・`nuttx.natives_up_to_date`。実機の手順は `vm/port/nuttx/README.md`）。
 
+割り込み・イベント（`std/event.pico`、DESIGN.md §6.5・§10.11）は、ポート共通の部品 `vm/port/event/` と、posix の `vm/port/posix/events.c`（`pps_run`、偽の機器）、NuttX の `pps_events_nuttx.c`（Kconfig の `PPS_EVENT`、`build.sh` に `PPS_EVENT=1`）、プレイグラウンドの `web_event_*` です。宣言を変えたら `ppsbind` で `vm/port/event/pps_event_bind.c` と NuttX の `pps_natives_hal_event*.c` を作り直してください（`event.bind_up_to_date`・`nuttx.natives_event_up_to_date`）。
+
 数学のライブラリは `std/math.pico`（整数・乱数・分類）と、f32 の関数の `std/math_f32.pico`（pico）か `std/math_libm.pico`（C の libm を呼ぶネイティブ。グルーは `vm/port/math/pps_math_libm.c`）です（DESIGN.md §4.8）。`ctest` の `math.libm`・`math.libm_native`（`tests/math/math_cmp.c`）が C の libm と ulp で比べます（f32 のビルドだけ）。精度と速さの表は `build/tests/math_cmp <math_test.ppb> --report --bench` で出せます（`bench/README.md`）。`std/math_libm.pico` を変えたら `ppsbind` で `vm/port/math/pps_math_libm.c` と NuttX の `pps_natives_math.c` を作り直してください（`math.libm_bind_up_to_date`・`nuttx.natives_up_to_date` が検査します。手順は `vm/port/nuttx/README.md`）。
 
 ファジング（clang と libFuzzer が必要。詳しくは `tests/fuzz/README.md`）：

@@ -5,7 +5,7 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 // pps_status（vm/include/pps_opcodes.h）の名前
-export const STATUS = ['OK', 'TRAP', 'DIV0', 'MEM', 'BOUNDS', 'OOM', 'STACK', 'BADMOD'];
+export const STATUS = ['OK', 'TRAP', 'DIV0', 'MEM', 'BOUNDS', 'OOM', 'STACK', 'BADMOD', 'STOPPED'];
 export const NO_PC = 0xffffffff;
 
 /** ppsc.wasm を読み、compile(files) を返す。files は [{name, src}] */
@@ -114,6 +114,22 @@ export async function loadVM(bytes, board) {
         },
         call(func) {
             return STATUS[x.web_call(func)] ?? '?';
+        },
+        /** main が戻った後に、登録したイベントのハンドラ（std/event.pico）が残っているか */
+        eventActive() {
+            return x.web_event_active() > 0;
+        },
+        /**
+         * イベントのループの 1 回分（待たずに戻る）。{status, state: 'ran'|'idle'|'done', wait（idle のとき待つ ms）, inHandler}
+         * ran のときはすぐもう 1 回、idle は wait ms 後に呼ぶ
+         */
+        eventStep() {
+            const st = STATUS[x.web_event_step()] ?? '?';
+            return { status: st, state: ['ran', 'idle', 'done'][x.web_event_state()], wait: x.web_event_wait(), inHandler: !!x.web_event_in_handler() };
+        },
+        /** 画面のボタン（ピン 8・9）が変わった */
+        eventGpio(pin, level) {
+            x.web_event_gpio(pin, level ? 1 : 0);
         },
         /** 直近のトラップ：{pc, arg, callers: [pc...]}（callers は近い順） */
         trap() {

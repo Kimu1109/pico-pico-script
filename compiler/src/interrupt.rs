@@ -75,6 +75,13 @@ mod sys {
     }
 }
 
+/// wasm など：Ctrl-C は受けない（プレイグラウンドは Worker ごと止める）
+#[cfg(not(any(unix, windows)))]
+mod sys {
+    pub fn install() {}
+    pub fn uninstall() {}
+}
+
 /// Ctrl-C を数え始める（既定の動作＝プロセスの終了を止める）。`Guard` を落とすと既定の動作に戻す
 pub fn watch() -> Guard {
     COUNT.store(0, Ordering::SeqCst);
