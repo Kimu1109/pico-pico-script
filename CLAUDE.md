@@ -27,7 +27,7 @@ vm/          VM（C99）。include/ が公開ヘッダ、src/ が本体、port/ 
 compiler/    コンパイラ ppsc とバインド生成 ppsbind、まとめコマンド pps（Rust）
 tools/       アセンブラ ppsasm、逆アセンブラ ppsdis、テスト用ツール（Rust）
 bind/        ネイティブ関数のバインド（C++ ヘッダ、Rust の pps-native）とサイズ計測
-std/         標準のライブラリ（std・std_f32・math*・str・bits・crc・time・io・gpio・i2c・spi・uart・adc・pwm・hal・event の各 .pico）
+std/         標準のライブラリ（std・std_f32・math*・str・bits・crc・time・io・gpio・i2c・spi・uart・adc・pwm・hal・event・collections の各 .pico）
 spec/        バイトコード・デバッグ情報・文法の仕様
 examples/    サンプル（ctest の examples.* が PC で動かす）
 docs/        設計書・言語ガイド・チュートリアル・移植の手引き
@@ -47,7 +47,7 @@ bench/       Flash・RAM・速さの計測と Lua との比較
 
 ## 状態
 
-DESIGN.md §8 のフェーズは P0〜P21 まで済み。残りの案と「後で決めるもの」は DESIGN.md §9・§10 を見ること。
+DESIGN.md §8 のフェーズは P0〜P22 まで済み。案 L（§10.13。Lua から置き換えるときに足りない機能）は P23〜P27（ジェネリクス・Vec と Map・文字列・Result と `?`・状態を持つコールバック）まで実装済みで、P28（コルーチン）は仕様を書いてから確認する。残りの案と「後で決めるもの」は DESIGN.md §9・§10 を見ること。
 実機（Pico 2 W）で確かめたのは、セルフテスト・`pps upload`・GPIO・UART1 を開く・ADC（2026-12-20、`bench/README.md`）。
 Windows での `pps upload`、SPI・UART・I2C の配線の確認、PWM の波形は未確認。
 
