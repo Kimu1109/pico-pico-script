@@ -12,8 +12,10 @@ pub enum TypeExpr {
     Slice(Box<TypeExpr>, bool, Pos),
     /// fn(T, ...) -> R
     Fn(Vec<TypeExpr>, Option<Box<TypeExpr>>, Pos),
-    /// Result<T, E>（DESIGN.md §10.13）
+    /// Result<T, E>・Vec<i32, 16> など、型の引数のある型（DESIGN.md §10.13）
     Generic(String, Vec<TypeExpr>, Pos),
+    /// 型の引数に書いた整数（`Vec<i32, 16>` の 16）
+    Const(Box<Expr>),
 }
 
 impl TypeExpr {
@@ -25,6 +27,7 @@ impl TypeExpr {
             | TypeExpr::Slice(_, _, p)
             | TypeExpr::Fn(_, _, p)
             | TypeExpr::Generic(_, _, p) => *p,
+            TypeExpr::Const(e) => e.pos,
         }
     }
 }
@@ -229,4 +232,16 @@ pub struct Decl {
     pub name: String,
     pub pos: Pos,
     pub kind: DeclKind,
+    /// 型の引数（`fn f<T, const N: u32>`・`struct V<T, const N: u32>`）。空でなければ雛形で、使われた型ごとに具体化する
+    pub generics: Vec<GenParam>,
+    /// 雛形から作った具体化なら、雛形の名前と型の引数（コンパイラが作る）
+    pub inst: Option<(String, Vec<TypeExpr>)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GenParam {
+    pub name: String,
+    /// `const N: u32`（整数の引数）か
+    pub is_const: bool,
+    pub pos: Pos,
 }

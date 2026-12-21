@@ -1,0 +1,7 @@
+// 構造体の == には op_eq が要る
+// error: 7:11: '==' on a struct needs a function 'op_eq(a: &S, b: &S) -> bool'
+
+struct P { x: i32 }
+var a: P
+var b: P
+var t = a == b

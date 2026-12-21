@@ -1,0 +1,61 @@
+// P23（DESIGN.md §10.13）：ジェネリクス（単相化）。型の引数は呼び出しの引数から決まり、整数の引数（const N: u32）は配列の長さから決まる
+// with: ../../std/std.pico
+// expect: 9 3 7
+// expect: 60 6 3
+// expect: 5 2 4 11
+// expect: 100 200 300
+
+struct Pair<A, B> { first: A, second: B }
+struct Grid<T, const W: u32, const H: u32> { cells: [T; W * H] }
+struct Wrap<T> { inner: Pair<T, T> }
+
+fn larger<T>(_a: T, _b: T) -> T {
+    if _a > _b { return _a }
+    return _b
+}
+
+fn largest<T>(_s: &[T]) -> T {
+    var _m = _s[0]
+    for _i in 1.._s.len {
+        _m = larger(_m, _s[_i])
+    }
+    return _m
+}
+
+fn total<T, const N: u32>(_a: &[T; N], _zero: T) -> T {
+    var _t = _zero
+    for _i in 0..N {
+        _t += _a[_i]
+    }
+    return _t
+}
+
+fn fill<T, const N: u32>(_a: &mut [T; N], _v: T) {
+    for _i in 0..N {
+        _a[_i] = _v
+    }
+}
+
+fn swap_pair<A, B>(_p: &Pair<A, B>, _out: &mut Pair<B, A>) {
+    _out.first = _p.second
+    _out.second = _p.first
+}
+
+var nums: [i32; 3] = [4, 9, 2]
+var bytes: [u8; 4]
+var pp: Pair<u8, i16>
+var qq: Pair<i16, u8>
+var w: Wrap<i32>
+
+export fn main() {
+    println(larger(9, 3), " ", largest(&nums) - 6, " ", larger(7, 1))
+    fill(&mut bytes, 15)
+    println(total(&nums, 45), " ", total(&bytes, 0) / 10, " ", bytes.len - 1)
+    pp.first = 4
+    pp.second = -5
+    swap_pair(&pp, &mut qq)
+    println(qq.first + 10, " ", qq.second - 2, " ", pp.first, " ", total(&nums, -4))
+    w.inner.first = 100
+    w.inner.second = 200
+    println(w.inner.first, " ", w.inner.second, " ", w.inner.first + w.inner.second)
+}

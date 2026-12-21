@@ -29,7 +29,7 @@ let compiler = null;
 let boardSrc = '';
 let stdSrc = '';
 // `// with:` で選べる標準のライブラリ（名前 → ソース）。math_libm.pico のネイティブは JavaScript の Math（pps.js）
-const MATH_LIBS = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico', 'gpio.pico', 'hal.pico', 'event.pico'];
+const MATH_LIBS = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico', 'gpio.pico', 'hal.pico', 'event.pico', 'collections.pico'];
 const mathSrc = {};
 
 // ソースの `// with: …/NAME` のうち、ページにある標準のライブラリ

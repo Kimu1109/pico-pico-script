@@ -386,6 +386,7 @@ export fn main() {
 | str.pico（バイト列・数） | `copy_bytes(dst, src)`・`fill(buf, v)`・`replace_byte(buf, from, to)`、`parse_i32`・`parse_u32`（10 進・`0x`・`0b`）・`parse_f32`、`parse_ok()`（直前の parse が成功したか） |
 | bits.pico | `bit`・`set_bit`・`clear_bit`・`toggle_bit`・`get_bits(x, lo, w)`・`set_bits`、`popcount`・`clz`・`ctz`・`rotl`・`rotr`・`bswap16`・`bswap32`・`bit_reverse` |
 | bits.pico（バイト列） | `get_u16_le(buf, off)`・`get_u16_be`・`get_i16_*`・`get_u32_*`・`get_i32_*`・`get_f32_*`、`put_u16_le(buf, off, v)`・`put_u16_be`・`put_u32_*`・`put_f32_*` |
+| collections.pico | `Vec<T, N>`（`vec_push`・`vec_pop`・`vec_get`…）、`Map<K, V, N>`（`map_set`・`map_get`…）。詳しくは §14 |
 | crc.pico | `crc8(d, poly, init)`・`crc8_maxim`、`crc16(d, poly, init)`・`crc16_ccitt`・`crc16_modbus`、`crc32`・`crc32_fast`（1 KB の表で約 7 倍速い）、`*_update`（分けて計算）、`fnv1a`・`sum8`・`xor8` |
 | time.pico | `elapsed_ms(since)`・`timed_out(since, ms)`・`time_after(a, b)`（`millis()` が 0 に戻っても正しい）、`elapsed_us`・`delay_us(us)`（`micros()` を回す短い待ち）、周期の `Ticker`・`ticker_start`・`tick`・`ticker_remaining`・`ticker_wait`（次の周期まで `delay_ms` で待つ） |
 | io.pico | `read_byte()`（ネイティブ。入力があれば 0〜255、なければ待たずに -1）、`wait_byte(timeout_ms)`、`read_line(buf, timeout_ms)`・`read_until(buf, delim, timeout_ms)`（読んだ長さ、時間切れは -1）、`discard_input()`、`IO_FOREVER` |
@@ -798,6 +799,93 @@ NuttX の実機には `pps upload prog.pico std/std.pico` で送って実行で�
 NuttX の NSH では Ctrl-C、`pps upload` では PC で Ctrl-C を押します（終了コードは 130）。`delay_ms` の中は待つのをやめて、次の周回で止まります。
 ネイティブ関数の中ではすぐには止まりません。止めたあとも、グローバル変数はそのまま残り、`pps_call` を続けて呼べます。
 
+### ジェネリクス（型の引数）
+
+関数と構造体に型の引数を付けられます。使われた型の引数ごとに、コンパイラが具体的な関数・構造体を作ります（単相化）。
+実行時の型情報は持たず、VM は変わりません。使われない具体化はモジュールに入りません。
+
+```pico
+struct Pair<A, B> { first: A, second: B }
+struct Buf<T, const N: u32> { len: i32, data: [T; N] }       // const N: u32 は整数の引数
+
+fn larger<T>(a: T, b: T) -> T {
+    if a > b { return a }
+    return b
+}
+
+fn total<T, const N: u32>(a: &[T; N], zero: T) -> T {
+    var t = zero
+    for i in 0..N { t += a[i] }
+    return t
+}
+
+var nums: [i32; 3] = [4, 9, 2]
+var buf: Buf<u8, 16>
+var pair: Pair<u8, i16>
+
+export fn main() {
+    var big = larger(9, 3)              // T = i32（引数から決まる）
+    var sum = total(&nums, 0)           // T = i32、N = 3
+    buf.data[0] = 1
+    pair.first = 4
+}
+```
+
+- 型の引数は、呼び出しの引数の型から決まります（`larger::<i32>(..)` のような書き方はありません）。整数のリテラルは、ほかの引数で決まる型に合わせ、
+  決まらなければ `i32` です。決まらない型の引数はエラーです。
+- 型は `Name<i32, 16>` のように書きます（整数の定数の名前も使えます）。`const N: u32` の `N` は、本体の中では整数の定数として使えます。
+- 型の引数に制約は書きません。具体化したあとの本体で型を調べるので、合わない型を渡すと、本体の中の位置でエラーになります。
+  1 度も使われない雛形の本体は調べられません。
+- `export fn` にはできません。ジェネリクスの構造体のリテラル（`Pair<u8, u8> { ... }`）は書けません（変数に代入してください）。
+
+### 構造体の演算子（`op_eq`・`op_lt`・`op_index`）
+
+構造体どうしの `==`・`!=`・`<`・`<=`・`>`・`>=` は、決まった名前の関数に書き換えられます。引数は参照です。
+`!=` は `op_eq` の否定、`>`・`<=`・`>=` は `op_lt`（引数を入れ替えたり否定したりして）で作ります。
+`a[i]`（`a` が構造体）は `op_index(&a, i)` になり、読み取りだけができます。足し算などの算術の上書きはありません
+（集約型を値で返せないため。`add(&mut out, &a, &b)` のように書きます）。
+
+```pico
+struct Ver { major: u8, minor: u8 }
+fn op_eq(a: &Ver, b: &Ver) -> bool { return a.major == b.major && a.minor == b.minor }
+fn op_lt(a: &Ver, b: &Ver) -> bool {
+    if a.major != b.major { return a.major < b.major }
+    return a.minor < b.minor
+}
+var v1: Ver = Ver { major: 1, minor: 2 }
+var v2: Ver = Ver { major: 1, minor: 10 }
+var older = v1 < v2                      // op_lt(&v1, &v2)
+```
+
+### 固定長の `Vec`・`Map`（`std/collections.pico`）
+
+Lua のテーブルの使いどころの多くは、大きさを型に書いた `Vec<T, N>`・`Map<K, V, N>` で書けます。領域は宣言した大きさで静的に決まり、
+上限を超える追加は `false` か `Err(CollErr.Full)` を返します（トラップしません）。要素・キー・値は 1 セルの型です。
+
+```pico
+// with: std/collections.pico
+var log: Vec<i32, 64>
+var table: Map<u32, i32, 16>
+
+export fn main() {
+    vec_push(&mut log, 3)                         // 満杯なら false
+    var first = unwrap_or(vec_get(&log, 0), -1)   // 範囲外なら Err(CollErr.OutOfRange)
+    for i in 0..log.len { log.data[i] += 1 }      // len と data を直接読み書きできる
+    table_demo()
+}
+
+fn table_demo() {
+    map_set(&mut table, 7, 100)                   // キーがあれば置き換える。新しいキーで満杯なら false
+    var v = unwrap_or(map_get(&table, 7), 0)      // なければ Err(CollErr.NotFound)
+    map_remove(&mut table, 7)
+}
+```
+
+- `Vec`：`vec_push`・`vec_pop`・`vec_get`・`vec_set`・`vec_insert`・`vec_remove_at`・`vec_clear`・`vec_len`・`vec_as_slice`・`vec_as_mut_slice`。
+- `Map`：`map_set`・`map_get`・`map_has`・`map_remove`・`map_find`・`map_len`・`map_clear`。線形探索なので、`N` は 32 くらいまでを目安にしてください。
+  ハッシュは入れていません。`str` のキーは、`fnv1a`（`std/crc.pico`）などの数にして使います（`str` の引数はフィールドに入れられないため）。
+- Lua のテーブルと違い、配列と辞書を 1 つで兼ねることや、上限を超えて増やすことはできません。
+
 ### 失敗を値で返す（`Result`）
 
 トラップはスクリプトを止めてしまうので、失敗してもよい処理は `Result<T, E>` で成功か失敗かを返します。例外のような巻き戻しはなく、
@@ -843,4 +931,4 @@ export fn main() {
 
 ## 15. ないもの
 
-文字列の連結（`format` でバッファに書くことはできる。数値への変換は `std/str.pico` の `parse_i32` など）、ヒープ（`new`）、クロージャ（かわりに関数の値と状態への参照の組。§9）、例外（かわりに `Result` と `?`。§14）、64bit 整数はありません（DESIGN.md §1・§9）。配列・構造体を値として渡す・返すこともできません（参照で渡す）。
+文字列の連結（`format` でバッファに書くことはできる。数値への変換は `std/str.pico` の `parse_i32` など）、ヒープ（`new`）、クロージャ（かわりに関数の値と状態への参照の組。§9）、可変長のテーブル（かわりに固定長の `Vec`・`Map`。§14）、例外（かわりに `Result` と `?`。§14）、64bit 整数はありません（DESIGN.md §1・§9）。配列・構造体を値として渡す・返すこともできません（参照で渡す）。

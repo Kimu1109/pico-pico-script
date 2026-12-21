@@ -1,0 +1,33 @@
+// 演算子の上書き（DESIGN.md §10.13）：構造体の ==・!=・<・<=・>・>= は op_eq・op_lt、a[i] は op_index（読み取りだけ）
+// with: ../../std/std.pico
+// expect: true false true false true true false
+// expect: 20 20 true
+// expect: 10 true false
+
+struct Ver { major: u8, minor: u8 }
+struct Ring { buf: [i32; 4], head: i32 }
+
+fn op_eq(_a: &Ver, _b: &Ver) -> bool {
+    return _a.major == _b.major && _a.minor == _b.minor
+}
+
+fn op_lt(_a: &Ver, _b: &Ver) -> bool {
+    if _a.major != _b.major { return _a.major < _b.major }
+    return _a.minor < _b.minor
+}
+
+// 先頭からの添字（4 で一周）
+fn op_index(_r: &Ring, _i: i32) -> i32 {
+    return _r.buf[(_r.head + _i) % 4]
+}
+
+var a: Ver = Ver { major: 1, minor: 2 }
+var b: Ver = Ver { major: 1, minor: 10 }
+var c: Ver = Ver { major: 1, minor: 2 }
+var r: Ring = Ring { buf: [10, 20, 30, 40], head: 1 }
+
+export fn main() {
+    println(a == c, " ", a == b, " ", a != b, " ", b < a, " ", a <= c, " ", b > a, " ", b <= a)
+    println(r[0], " ", r[3] * 2, " ", r[0] < r[1])
+    println(r[2] / 5 + 2, " ", a < b, " ", b < c)
+}

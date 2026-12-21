@@ -13,6 +13,7 @@ use ppstools::stack;
 use crate::ast::*;
 use crate::diag::{err, push_diag, Diag, Pos, Res};
 use crate::emit::Emitter;
+use crate::generic::{const_arg, inst_name, instantiate, unify, Need};
 use crate::types::{cell_value, fold_bin, fold_cast, int_subset, normalize, Ty};
 
 pub struct Output {
@@ -556,6 +557,10 @@ pub struct Compiler<'a> {
     fmt_ctx: Option<(TE, TE, TE)>,
     /// `?` を文の先頭に出して取っておいた値（ExprKind::Hidden の番号。DESIGN.md §10.13）
     hidden_vals: Vec<(TE, Ty)>,
+    /// ジェネリクスの雛形（名前 → 宣言の番号。DESIGN.md §10.13）
+    templates: HashMap<String, usize>,
+    /// この回のコンパイルで足りなかった具体化
+    needs: Vec<Need>,
 }
 
 fn kw_type_name(n: &str) -> bool {
@@ -660,6 +665,8 @@ fn new_compiler(decls: &[Decl], fmap: Option<Vec<Option<u16>>>) -> Compiler<'_> 
         bad_names: HashSet::new(),
         fmt_ctx: None,
         hidden_vals: Vec::new(),
+        templates: HashMap::new(),
+        needs: Vec::new(),
     }
 }
 
@@ -694,11 +701,46 @@ pub struct Analysis {
 
 /// コンパイルして、言語サーバー用の解析結果も返す。エラーは `max_errors` 個まで集める（見つけた順、1 つ以上）
 pub fn compile_analyze(decls: &[Decl], max_errors: usize) -> (Result<Output, Vec<Diag>>, Analysis) {
+    // ジェネリクス：足りない具体化があれば、宣言を足して最初からやり直す（DESIGN.md §10.13）
+    let mut owned: Option<Vec<Decl>> = None;
+    for _ in 0..64 {
+        let cur: &[Decl] = owned.as_deref().unwrap_or(decls);
+        let (r, a, needs) = compile_analyze_once(cur, max_errors);
+        if needs.is_empty() {
+            return (r, a);
+        }
+        let mut v = cur.to_vec();
+        let mut added = false;
+        for n in &needs {
+            let name = inst_name(&n.template, &n.args);
+            if v.iter().any(|d| d.name == name) {
+                continue;
+            }
+            let Some(t) = v.iter().find(|d| d.name == n.template && !d.generics.is_empty()) else { continue };
+            if let Some(d) = instantiate(t, &n.args) {
+                v.push(d);
+                added = true;
+            }
+        }
+        if !added || v.len() > decls.len() + 1024 {
+            return (r, a);
+        }
+        owned = Some(v);
+    }
+    let cur: &[Decl] = owned.as_deref().unwrap_or(decls);
+    let mut e = Diag::new(Pos::default(), "too many nested generic instantiations (max 64 levels)");
+    e.cascade = false;
+    let (_, a, _) = compile_analyze_once(cur, max_errors);
+    (Err(vec![e]), a)
+}
+
+fn compile_analyze_once(decls: &[Decl], max_errors: usize) -> (Result<Output, Vec<Diag>>, Analysis, Vec<Need>) {
     let mut c = new_compiler(decls, None);
     c.max_errors = max_errors.max(1);
     let r = c.run_collect();
     c.fx = None;
     let a = c.analysis();
+    let needs = std::mem::take(&mut c.needs);
     let r = match r {
         Ok(out) => match c.dce_map() {
             // 使われない関数・グローバル変数・const があれば、番号を詰めてもう一度コンパイルする（解析結果は 1 回目のもの：
@@ -714,7 +756,7 @@ pub fn compile_analyze(decls: &[Decl], max_errors: usize) -> (Result<Output, Vec
         },
         Err(e) => Err(e),
     };
-    (r, a)
+    (r, a, needs)
 }
 
 impl<'a> Compiler<'a> {
@@ -755,6 +797,17 @@ impl<'a> Compiler<'a> {
         let decls = self.decls;
         // 1. 名前を集める
         for (i, d) in decls.iter().enumerate() {
+            if !d.generics.is_empty() {
+                // ジェネリクスの雛形：使われた型の引数ごとの具体化が、別の宣言として足される（generic.rs）
+                if matches!(d.kind, DeclKind::Fn { export: true, .. }) {
+                    self.report(Diag::new(d.pos, "an exported function cannot have type parameters"))?;
+                } else if !matches!(d.kind, DeclKind::Fn { .. } | DeclKind::Struct { .. }) || self.templates.contains_key(&d.name) {
+                    self.report(Diag::new(d.pos, format!("'{}' cannot have type parameters or is already declared", d.name)))?;
+                } else {
+                    self.templates.insert(d.name.clone(), i);
+                }
+                continue;
+            }
             if kw_type_name(&d.name) {
                 self.report(Diag::new(d.pos, format!("'{}' is a built-in type name", d.name)))?;
                 continue;
@@ -1366,6 +1419,40 @@ impl<'a> Compiler<'a> {
                 }
                 Ok(Ty::Slice(Box::new(t), *m))
             }
+            TypeExpr::Const(e) => err(e.pos, "an integer cannot be used as a type here"),
+            TypeExpr::Generic(name, args, pos) if name != "Result" => {
+                let Some(&di) = self.templates.get(name) else {
+                    return err(*pos, format!("unknown generic type '{name}'"));
+                };
+                let (ps, is_struct) = (&self.decls[di].generics, matches!(self.decls[di].kind, DeclKind::Struct { .. }));
+                if !is_struct {
+                    return err(*pos, format!("'{name}' is a function, not a type"));
+                }
+                if ps.len() != args.len() {
+                    return err(*pos, format!("'{name}' takes {} type argument(s) but {} were given", ps.len(), args.len()));
+                }
+                let kinds: Vec<bool> = ps.iter().map(|g| g.is_const).collect();
+                let mut norm = Vec::new();
+                for (a, is_const) in args.iter().zip(kinds) {
+                    let n = self.norm_arg(a)?;
+                    if is_const != matches!(n, TypeExpr::Const(_)) {
+                        return err(a.pos(), if is_const { "an integer is expected here" } else { "a type is expected here" });
+                    }
+                    norm.push(n);
+                }
+                let iname = inst_name(name, &norm);
+                match self.syms.get(&iname) {
+                    Some(Sym::Struct(i)) => {
+                        let i = *i;
+                        self.layout(i)?;
+                        Ok(Ty::Struct(i))
+                    }
+                    _ => {
+                        self.needs.push(Need { template: name.clone(), args: norm });
+                        Err(Diag::cascade())
+                    }
+                }
+            }
             TypeExpr::Generic(name, args, pos) => {
                 if name != "Result" || args.len() != 2 {
                     return err(*pos, "'Result' takes two types: Result<T, E>");
@@ -1510,6 +1597,99 @@ impl<'a> Compiler<'a> {
             }
             _ => false,
         }
+    }
+
+    /// 型の引数を正規の書き方にする：整数（定数の名前を含む）は Const、型は名前のある形
+    fn norm_arg(&mut self, a: &TypeExpr) -> Res<TypeExpr> {
+        match a {
+            TypeExpr::Const(e) => Ok(const_arg(self.const_int(e)? as u64, e.pos)),
+            TypeExpr::Named(n, pos) if matches!(self.syms.get(n), Some(Sym::Const(_))) => {
+                let e = Expr { kind: ExprKind::Ident(n.clone()), pos: *pos };
+                Ok(const_arg(self.const_int(&e)? as u64, *pos))
+            }
+            t => {
+                let ty = self.resolve_ty(t)?;
+                Ok(self.ty_to_te(&ty, t.pos()))
+            }
+        }
+    }
+
+    /// 型を、型の引数の正規の書き方（TypeExpr）にする。具体化した構造体は、雛形の名前と引数の形（Generic）にする
+    fn ty_to_te(&self, t: &Ty, pos: Pos) -> TypeExpr {
+        let named = |s: &str| TypeExpr::Named(s.to_string(), pos);
+        match t {
+            Ty::Bool => named("bool"),
+            Ty::I8 => named("i8"),
+            Ty::U8 => named("u8"),
+            Ty::I16 => named("i16"),
+            Ty::U16 => named("u16"),
+            Ty::I32 => named("i32"),
+            Ty::U32 => named("u32"),
+            Ty::F32 => named("f32"),
+            t if *t == Ty::Slice(Box::new(Ty::U8), false) => named("str"),
+            Ty::Arr(e, n) => TypeExpr::Array(
+                Box::new(self.ty_to_te(e, pos)),
+                Box::new(Expr { kind: ExprKind::Int(*n as u64), pos }),
+                pos,
+            ),
+            Ty::Struct(i) => {
+                let d = &self.decls[self.structs[*i].decl];
+                match &d.inst {
+                    Some((t, args)) => TypeExpr::Generic(t.clone(), args.clone(), pos),
+                    None => named(&d.name),
+                }
+            }
+            Ty::Enum(i, _) => named(&self.decls[self.enums[*i].decl].name),
+            Ty::Ref(x, m) => TypeExpr::Ref(Box::new(self.ty_to_te(x, pos)), *m, pos),
+            Ty::Slice(x, m) => TypeExpr::Slice(Box::new(self.ty_to_te(x, pos)), *m, pos),
+            Ty::Fn(ps, r) => TypeExpr::Fn(
+                ps.iter().map(|p| self.ty_to_te(p, pos)).collect(),
+                r.as_ref().map(|r| Box::new(self.ty_to_te(r, pos))),
+                pos,
+            ),
+            Ty::Result(a, b) => TypeExpr::Generic("Result".into(), vec![self.ty_to_te(a, pos), self.ty_to_te(b, pos)], pos),
+        }
+    }
+
+    /// ジェネリクスの関数の呼び出し：引数の型から型の引数を決め、具体化した関数の呼び出しにする（DESIGN.md §10.13）
+    fn call_generic(&mut self, di: usize, n: &str, args: &[Expr], pos: Pos, hint: Option<&Ty>) -> Res<(TE, Option<Ty>)> {
+        let d = &self.decls[di];
+        let DeclKind::Fn { params, .. } = &d.kind else { return err(pos, format!("'{n}' is a type, not a function")) };
+        let (params, generics) = (params.clone(), d.generics.clone());
+        if args.len() != params.len() {
+            return err(pos, format!("function '{n}' takes {} argument(s) but {} were given", params.len(), args.len()));
+        }
+        let mut binds: HashMap<String, TypeExpr> = HashMap::new();
+        // 整数のリテラルは最後に回す（ほかの引数で決まる型に合わせるため。決まらなければ i32）
+        let is_lit = |e: &Expr| matches!(&e.kind, ExprKind::Int(_) | ExprKind::Unary(UnOp::Neg, _));
+        let mut order: Vec<usize> = (0..args.len()).filter(|&k| !is_lit(&args[k])).collect();
+        order.extend((0..args.len()).filter(|&k| is_lit(&args[k])));
+        for k in order {
+            let (a, p) = (&args[k], &params[k]);
+            // 裸の型パラメーターで、もう決まっているなら、その型を文脈にする（整数のリテラルの型を合わせるため）
+            let want = match &p.ty {
+                TypeExpr::Named(t, _) => binds.get(t).cloned().and_then(|b| self.resolve_ty(&b).ok()),
+                _ => None,
+            };
+            let (_, ty) = self.check(a, want.as_ref())?;
+            let te = self.ty_to_te(&ty, a.pos);
+            if !unify(&p.ty, &te, &generics, &mut binds) {
+                return err(a.pos, format!("mismatched types for a type parameter of '{n}': found {}", self.tn(&ty)));
+            }
+        }
+        let mut norm = Vec::new();
+        for g in &generics {
+            match binds.get(&g.name) {
+                Some(b) => norm.push(b.clone()),
+                None => return err(pos, format!("cannot infer the type parameter '{}' of '{n}'", g.name)),
+            }
+        }
+        let iname = inst_name(n, &norm);
+        if matches!(self.syms.get(&iname), Some(Sym::Func(_))) {
+            return self.call(&iname, args, pos, hint);
+        }
+        self.needs.push(Need { template: n.to_string(), args: norm });
+        Err(Diag::cascade())
     }
 
     fn size_of(&self, t: &Ty) -> u32 {
@@ -2508,6 +2688,14 @@ impl<'a> Compiler<'a> {
                         Ty::Bool,
                     ));
                 }
+                // 構造体どうしの比較は、決まった名前の関数 op_eq・op_lt に書き換える（DESIGN.md §10.13）
+                if o.is_cmp() {
+                    if let (Some(ra), Some(rb)) = (self.struct_operand(a)?, self.struct_operand(b)?) {
+                        if ra.1 == rb.1 {
+                            return self.struct_cmp(o, ra.0, rb.0, e.pos);
+                        }
+                    }
+                }
                 let oh = if o.is_cmp() { None } else { hint };
                 let (ra, rb) = if self.is_untyped(a)? && !self.is_untyped(b)? {
                     let rb = self.check(b, oh)?;
@@ -2596,6 +2784,18 @@ impl<'a> Compiler<'a> {
             ExprKind::Range(x, a, b) => self.range(x, a.as_deref(), b.as_deref(), false, e.pos),
             ExprKind::Hidden(i) => Ok(self.hidden_vals[*i].clone()),
             ExprKind::Try(_) => err(e.pos, "'?' cannot be used here (it can be used in a statement of a function, but not in a constant, a global initializer, or the right side of && and ||)"),
+            ExprKind::Index(b, i)
+                if (self.templates.contains_key("op_index") || matches!(self.syms.get("op_index"), Some(Sym::Func(_))))
+                    && matches!(self.infer_agg(b)?, Some(Ty::Struct(_))) =>
+            {
+                // 構造体の a[i] は op_index(&a, i)（読み取りだけ）
+                let r = self.struct_operand(b)?.unwrap().0;
+                let (te, t) = self.call("op_index", &[r, (**i).clone()], e.pos, hint)?;
+                match t {
+                    Some(t) => Ok((te, t)),
+                    None => err(e.pos, "'op_index' must return a value"),
+                }
+            }
             ExprKind::Index(..) | ExprKind::Field(..) => {
                 let (p, t) = self.place(e)?;
                 if let Ty::Slice(..) = t {
@@ -2915,6 +3115,35 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// 構造体の値の式（場所）なら、それへの参照を作る式と、構造体の型
+    fn struct_operand(&mut self, e: &Expr) -> Res<Option<(Expr, Ty)>> {
+        if let Some(t @ Ty::Struct(_)) = self.infer_agg(e)? {
+            return Ok(Some((Expr { kind: ExprKind::Ref(Box::new(e.clone()), false), pos: e.pos }, t)));
+        }
+        Ok(None)
+    }
+
+    /// 構造体どうしの比較：op_eq(a, b)・op_lt(a, b)（引数は参照）。`!=` `<=` `>=` は op_eq・op_lt の否定で作る
+    fn struct_cmp(&mut self, o: BinOp, a: Expr, b: Expr, pos: Pos) -> Res<(TE, Ty)> {
+        let (f, args, neg) = match o {
+            BinOp::Eq => ("op_eq", [a, b], false),
+            BinOp::Ne => ("op_eq", [a, b], true),
+            BinOp::Lt => ("op_lt", [a, b], false),
+            BinOp::Gt => ("op_lt", [b, a], false),
+            BinOp::Le => ("op_lt", [b, a], true),
+            BinOp::Ge => ("op_lt", [a, b], true),
+            _ => unreachable!(),
+        };
+        if !self.templates.contains_key(f) && !matches!(self.syms.get(f), Some(Sym::Func(_))) {
+            return err(pos, format!("'{}' on a struct needs a function '{f}(a: &S, b: &S) -> bool'", o.text()));
+        }
+        let (te, t) = self.call(f, &args, pos, None)?;
+        if t != Some(Ty::Bool) {
+            return err(pos, format!("'{f}' must return bool"));
+        }
+        Ok((if neg { TE::Not(Box::new(te)) } else { te }, Ty::Bool))
+    }
+
     /// `E.V` の E が enum の名前なら、その番号
     fn enum_of(&self, b: &Expr) -> Option<usize> {
         match &b.kind {
@@ -2977,6 +3206,9 @@ impl<'a> Compiler<'a> {
         }
         if self.const_ctx {
             return err(pos, "function calls are not allowed in constant expressions");
+        }
+        if let Some(&di) = self.templates.get(n) {
+            return self.call_generic(di, n, args, pos, hint);
         }
         let (params, ret, target) = match self.lookup_at(n, pos) {
             Some(Found::Local(_, Ty::Fn(..))) => {
@@ -5774,7 +6006,11 @@ fn type_names<'e>(t: &'e TypeExpr, out: &mut Vec<&'e str>) {
             expr_names(n, out);
         }
         TypeExpr::Ref(x, ..) | TypeExpr::Slice(x, ..) => type_names(x, out),
-        TypeExpr::Generic(_, xs, _) => xs.iter().for_each(|x| type_names(x, out)),
+        TypeExpr::Generic(n, xs, _) => {
+            out.push(n);
+            xs.iter().for_each(|x| type_names(x, out))
+        }
+        TypeExpr::Const(e) => expr_names(e, out),
         TypeExpr::Fn(ps, r, _) => {
             ps.iter().for_each(|p| type_names(p, out));
             r.iter().for_each(|x| type_names(x, out));

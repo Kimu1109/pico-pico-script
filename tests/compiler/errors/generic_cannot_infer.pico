@@ -1,0 +1,7 @@
+// 型パラメーターが引数から決まらない
+// error: 6:12: cannot infer the type parameter 'T' of 'make'
+
+fn make<T>(a: i32) -> i32 { return a }
+fn f() -> i32 {
+    return make(1)
+}

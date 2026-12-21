@@ -1,0 +1,62 @@
+// P24（DESIGN.md §10.13）：ジェネリクスと std/collections.pico の Vec・Map
+// with: ../../std/std.pico
+// with: ../../std/collections.pico
+// expect: true true false 3
+// expect: 10 20 30 (3)
+// expect: ok 30 ok 20 err 3 pop 50 2
+// expect: true true false true
+// expect: 70 true err 2 true 2
+// expect: 7 20 true 9
+
+struct Pair<T> { a: T, b: T }
+
+fn pick<T>(_a: T, _b: T, _first: bool) -> T {
+    if _first { return _a }
+    return _b
+}
+
+var v: Vec<i32, 4>
+var small: Vec<u8, 2>
+var m: Map<u32, i32, 3>
+var names: Map<u8, bool, 2>
+var p: Pair<i32>
+
+fn show(_s: &[i32]) {
+    for _i in 0.._s.len {
+        print(_s[_i], " ")
+    }
+    println("(", _s.len, ")")
+}
+
+export fn main() {
+    var ok1 = vec_push(&mut v, 10)
+    var ok2 = vec_push(&mut v, 20)
+    var s1 = vec_push(&mut small, 1)
+    var s2 = vec_push(&mut small, 2)
+    var s3 = vec_push(&mut small, 3)
+    println(ok1, " ", ok2, " ", s3, " ", v.data.len - 1)
+    vec_push(&mut v, 30)
+    show(vec_as_slice(&v))
+    match vec_get(&v, 2) {
+        Ok(x) => print("ok ", x, " ")
+        Err(e) => print("err ", e as i32, " ")
+    }
+    print("ok ", unwrap_or(vec_get(&v, 1), 0), " ")
+    print("err ", err_or(vec_get(&v, 9), CollErr.Empty) as i32, " ")
+    var removed = vec_remove_at(&mut v, 1)
+    var top = vec_pop(&mut v)
+    println("pop ", unwrap_or(top, -1) + 20, " ", vec_len(&v) * 2)
+
+    var a = map_set(&mut m, 7, 70)
+    var b = map_set(&mut m, 7, 70)
+    var c = map_set(&mut m, 1, 1)
+    var d = map_set(&mut m, 2, 2)
+    var e = map_set(&mut m, 3, 3)
+    println(a, " ", b, " ", e, " ", c && d)
+    println(unwrap_or(map_get(&m, 7), 0), " ", map_has(&m, 2), " err ", err_or(map_get(&m, 99), CollErr.Empty) as i32, " ", map_remove(&mut m, 7), " ", map_len(&m))
+
+    p.a = pick(7, 3, true)
+    p.b = pick(20, 30, true)
+    map_set(&mut names, 5, true)
+    println(p.a, " ", p.b, " ", map_has(&names, 5), " ", pick(9, 8, true))
+}

@@ -124,7 +124,7 @@ const guide = picoBlocks(fs.readFileSync(path.join(root, 'docs', 'language.md'),
 let guideRun = 0;
 for (const [i, src] of guide.entries()) {
     // `// with: std/math.pico` などの行がある例は、その標準のライブラリも渡す（ページの app.js と同じ）
-    const extra = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico', 'gpio.pico', 'i2c.pico', 'spi.pico', 'uart.pico', 'adc.pico', 'pwm.pico', 'hal.pico', 'event.pico']
+    const extra = ['math.pico', 'math_f32.pico', 'math_libm.pico', 'str.pico', 'bits.pico', 'crc.pico', 'time.pico', 'io.pico', 'gpio.pico', 'i2c.pico', 'spi.pico', 'uart.pico', 'adc.pico', 'pwm.pico', 'hal.pico', 'event.pico', 'collections.pico']
         .filter((n) => directives(src, 'with').some((w) => w.split('/').pop() === n))
         .map((n) => ({ name: n, src: fs.readFileSync(path.join(root, 'std', n), 'utf8') }));
     const r = compiler.compile([{ name: 'example.pico', src }, ...LIBS, ...extra]);

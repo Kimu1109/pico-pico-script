@@ -1,0 +1,5 @@
+// 型の引数の数が違う
+// error: 5:8: 'Pair' takes 1 type argument(s) but 2 were given
+
+struct Pair<T> { a: T, b: T }
+var p: Pair<i32, i32>

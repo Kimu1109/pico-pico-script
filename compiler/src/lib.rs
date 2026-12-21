@@ -6,6 +6,7 @@
 pub mod ast;
 pub mod bind;
 pub mod cli;
+pub mod generic;
 pub mod compile;
 pub mod diag;
 pub mod emit;

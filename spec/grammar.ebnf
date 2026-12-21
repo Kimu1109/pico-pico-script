@@ -12,12 +12,14 @@ module      = { NL } { decl ( NL | EOF ) { NL } } ;
 decl        = const_decl | var_decl | 'export' var_decl | struct_decl | enum_decl | extern_decl | fn_decl ;
 const_decl  = 'const' IDENT [ ':' type ] '=' expr ;
 var_decl    = 'var' IDENT [ ':' type ] [ '=' expr ] ;          (* 型か初期化式のどちらかが必須 *)
-struct_decl = 'struct' IDENT '{' { NL } [ field { ( ',' | NL ) { NL } field } [ ',' ] { NL } ] '}' ;
+struct_decl = 'struct' IDENT [ generics ] '{' { NL } [ field { ( ',' | NL ) { NL } field } [ ',' ] { NL } ] '}' ;
 field       = IDENT ':' type ;
 enum_decl   = 'enum' IDENT [ ':' type ] '{' { NL } [ variant { ( ',' | NL ) { NL } variant } [ ',' ] { NL } ] '}' ;
 variant     = IDENT [ '=' expr ] ;                             (* 値は整数の定数式。省略すると直前 + 1（先頭は 0） *)
 extern_decl = 'extern' 'fn' IDENT signature ;
-fn_decl     = [ 'export' ] 'fn' IDENT signature block ;
+fn_decl     = [ 'export' ] 'fn' IDENT [ generics ] signature block ;   (* generics があると export にはできない *)
+generics    = '<' gparam { ',' gparam } '>' ;                  (* DESIGN.md §10.13 *)
+gparam      = IDENT | 'const' IDENT ':' 'u32' ;
 signature   = '(' [ param { ',' param } [ ',' ] ] ')' [ '->' type ] ;
 param       = IDENT ':' type ;
 
@@ -26,7 +28,8 @@ type        = IDENT                                            (* bool i8 u8 i16
             | '&' [ 'mut' ] '[' type ']'                       (* スライス *)
             | '&' [ 'mut' ] type                               (* 参照（`&[T; N]` は配列への参照） *)
             | 'fn' '(' [ type { ',' type } [ ',' ] ] ')' [ '->' type ]    (* 関数の型 *)
-            | 'Result' '<' type ',' type '>' ;                 (* Result<T, E>。引数・ローカル・戻り値だけ。DESIGN.md §10.13 *)
+            | IDENT '<' targ { ',' targ } '>' ;                (* Result<T, E>、ジェネリクスの構造体 Vec<i32, 16>。`as` の後ろでは書かない *)
+targ        = type | INT ;                 (* Result<T, E>。引数・ローカル・戻り値だけ。DESIGN.md §10.13 *)
 
 block       = { NL } '{' { NL } [ stmt { NL { NL } stmt } { NL } ] '}' ;   (* 最後の文の後は NL なしで '}' でもよい *)
 stmt        = var_decl

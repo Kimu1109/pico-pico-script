@@ -16,7 +16,7 @@ pub fn parse(toks: Vec<Token>) -> Res<Vec<Decl>> {
 /// 構文解析する。エラーがあれば区切りまで読み飛ばして続け、`max` 個まで集める（DESIGN.md §5）。
 /// エラーがあったときの構文木は、読み飛ばした部分を除いたもの（言語サーバーの解析に使う）
 pub fn parse_recover(toks: Vec<Token>, max: usize) -> (Vec<Decl>, Vec<Diag>) {
-    let mut p = Parser { toks, i: 0, depth: 0, no_struct: false, errors: Vec::new(), max, stopped: false, result_match: 0 };
+    let mut p = Parser { toks, i: 0, depth: 0, no_struct: false, errors: Vec::new(), max, stopped: false, result_match: 0, no_generic: false };
     let mut decls = Vec::new();
     loop {
         p.skip_newlines();
@@ -57,6 +57,8 @@ struct Parser {
     stopped: bool,
     /// Result の match が作る名前のない変数の連番
     result_match: u32,
+    /// `as` の後ろの型の中（`<` を型の引数の始まりとしない）
+    no_generic: bool,
 }
 
 /// 入れ子の上限。これより深いソースはエラーにする。
@@ -214,16 +216,17 @@ impl Parser {
                 let ty = if self.eat_p(":") { Some(self.ty()?) } else { None };
                 self.expect_p("=")?;
                 let init = self.expr()?;
-                Ok(Decl { name, pos, kind: DeclKind::Const { ty, init } })
+                Ok(Decl { name, pos, kind: DeclKind::Const { ty, init }, generics: Vec::new(), inst: None })
             }
             Tok::Kw(Kw::Var) => {
                 self.next();
                 let (name, pos, ty, init) = self.var_rest()?;
-                Ok(Decl { name, pos, kind: DeclKind::Var { ty, init, export: false } })
+                Ok(Decl { name, pos, kind: DeclKind::Var { ty, init, export: false }, generics: Vec::new(), inst: None })
             }
             Tok::Kw(Kw::Struct) => {
                 self.next();
                 let (name, pos) = self.ident()?;
+                let generics = self.generics()?;
                 self.expect_p("{")?;
                 let mut fields = Vec::new();
                 loop {
@@ -239,7 +242,7 @@ impl Parser {
                         return self.unexpected("',' or '}'");
                     }
                 }
-                Ok(Decl { name, pos, kind: DeclKind::Struct { fields } })
+                Ok(Decl { name, pos, kind: DeclKind::Struct { fields }, generics, inst: None })
             }
             Tok::Kw(Kw::Enum) => {
                 self.next();
@@ -259,7 +262,7 @@ impl Parser {
                         return self.unexpected("',' or '}'");
                     }
                 }
-                Ok(Decl { name, pos, kind: DeclKind::Enum { repr, variants } })
+                Ok(Decl { name, pos, kind: DeclKind::Enum { repr, variants }, generics: Vec::new(), inst: None })
             }
             Tok::Kw(Kw::Extern) => {
                 self.next();
@@ -269,7 +272,7 @@ impl Parser {
                 self.next();
                 let (name, pos) = self.ident()?;
                 let (params, ret) = self.signature()?;
-                Ok(Decl { name, pos, kind: DeclKind::Extern { params, ret } })
+                Ok(Decl { name, pos, kind: DeclKind::Extern { params, ret }, generics: Vec::new(), inst: None })
             }
             Tok::Kw(Kw::Export) | Tok::Kw(Kw::Fn) => {
                 let export = self.is_kw(Kw::Export);
@@ -278,7 +281,7 @@ impl Parser {
                     if self.is_kw(Kw::Var) {
                         self.next();
                         let (name, pos, ty, init) = self.var_rest()?;
-                        return Ok(Decl { name, pos, kind: DeclKind::Var { ty, init, export: true } });
+                        return Ok(Decl { name, pos, kind: DeclKind::Var { ty, init, export: true }, generics: Vec::new(), inst: None });
                     }
                     if !self.is_kw(Kw::Fn) {
                         return self.unexpected("'fn' or 'var'");
@@ -286,12 +289,44 @@ impl Parser {
                 }
                 self.next();
                 let (name, pos) = self.ident()?;
+                let generics = self.generics()?;
                 let (params, ret) = self.signature()?;
                 let body = self.block()?;
-                Ok(Decl { name, pos, kind: DeclKind::Fn { params, ret, body, export } })
+                Ok(Decl { name, pos, kind: DeclKind::Fn { params, ret, body, export }, generics, inst: None })
             }
             _ => err(pos, format!("expected a declaration, found {}", describe(self.peek()))),
         }
+    }
+
+    /// `<T, U, const N: u32>`（なければ空）
+    fn generics(&mut self) -> Res<Vec<GenParam>> {
+        let mut out = Vec::new();
+        if !self.eat_p("<") {
+            return Ok(out);
+        }
+        loop {
+            let is_const = self.is_kw(Kw::Const);
+            if is_const {
+                self.next();
+            }
+            let (name, pos) = self.ident()?;
+            if is_const {
+                self.expect_p(":")?;
+                let (t, tpos) = self.ident()?;
+                if t != "u32" {
+                    return err(tpos, "a const type parameter must be u32 (const N: u32)");
+                }
+            }
+            if out.iter().any(|g: &GenParam| g.name == name) {
+                return err(pos, format!("type parameter '{name}' is given more than once"));
+            }
+            out.push(GenParam { name, is_const, pos });
+            if self.eat_p(">") {
+                break;
+            }
+            self.expect_p(",")?;
+        }
+        Ok(out)
     }
 
     fn var_rest(&mut self) -> Res<(String, Pos, Option<TypeExpr>, Option<Expr>)> {
@@ -371,15 +406,26 @@ impl Parser {
         match self.peek().clone() {
             Tok::Ident(s) => {
                 let pos = self.next().pos;
-                if s == "Result" && self.is_p("<") {
+                if self.is_p("<") && !self.no_generic {
                     self.next();
                     let mut args = Vec::new();
                     loop {
-                        self.enter()?;
-                        let a = self.ty();
-                        self.depth -= 1;
-                        args.push(a?);
+                        if let Tok::Int(v) = self.peek().clone() {
+                            let p = self.next().pos;
+                            args.push(TypeExpr::Const(Box::new(Expr { kind: ExprKind::Int(v), pos: p })));
+                        } else {
+                            self.enter()?;
+                            let a = self.ty();
+                            self.depth -= 1;
+                            args.push(a?);
+                        }
                         if self.eat_p(">") {
+                            break;
+                        }
+                        // `Vec<Vec<i32, 2>>` の `>>` は 2 つの `>` として読む
+                        if self.is_p(">>") {
+                            let i = self.i;
+                            self.toks[i].tok = Tok::P(">");
                             break;
                         }
                         self.expect_p(",")?;
@@ -813,7 +859,11 @@ impl Parser {
         let mut e = self.unary()?;
         while self.is_kw(Kw::As) {
             let pos = self.next().pos;
-            let ty = self.ty()?;
+            // `x as u8 < y` の `<` を型の引数と読まない
+            let saved = std::mem::replace(&mut self.no_generic, true);
+            let ty = self.ty();
+            self.no_generic = saved;
+            let ty = ty?;
             e = Expr { kind: ExprKind::Cast(Box::new(e), ty), pos };
         }
         Ok(e)
@@ -937,7 +987,7 @@ impl Parser {
                     match part {
                         FPart::Lit(s) => out.push(FPartE::Lit(s)),
                         FPart::Expr(toks, spec) => {
-                            let mut p = Parser { toks, i: 0, depth: self.depth, no_struct: false, errors: Vec::new(), max: 1, stopped: false, result_match: 0 };
+                            let mut p = Parser { toks, i: 0, depth: self.depth, no_struct: false, errors: Vec::new(), max: 1, stopped: false, result_match: 0, no_generic: false };
                             let e = p.expr()?;
                             p.skip_newlines();
                             if p.peek() != &Tok::Eof {

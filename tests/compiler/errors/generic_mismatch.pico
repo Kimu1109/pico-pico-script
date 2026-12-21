@@ -1,0 +1,9 @@
+// 同じ型パラメーターに別の型が来た
+// error: 8:20: mismatched types for a type parameter of 'pick': found u16
+
+fn pick<T>(a: T, b: T) -> T { return a }
+fn f() -> u8 {
+    var x: u8 = 1
+    var y: u16 = 2
+    return pick(x, y)
+}

@@ -1,0 +1,163 @@
+// 固定長の Vec と Map（DESIGN.md §10.13）。使うときだけスクリプトと一緒に渡す：
+//   ppsc main.pico std/std.pico std/collections.pico -o prog.ppb
+// ジェネリクスで書いてあり、ネイティブ関数も新しい命令も要らない。領域は宣言した大きさ N で静的に決まる。
+// 上限を超える追加は、失敗（false か Err(CollErr.Full)）を返すだけで、トラップしない。
+// 要素・キー・値は 1 セルの型（bool・整数・f32・enum・関数の値）。
+// 関数の引数・ローカルは _ で始める。
+
+enum CollErr: u8 { Full, Empty, NotFound, OutOfRange }
+
+// ---- Vec<T, N>：長さ len（0〜N）と、N 個の領域 ----
+
+struct Vec<T, const N: u32> {
+    len: i32,
+    data: [T; N],
+}
+
+fn vec_len<T, const N: u32>(_v: &Vec<T, N>) -> i32 {
+    return _v.len
+}
+
+fn vec_clear<T, const N: u32>(_v: &mut Vec<T, N>) {
+    _v.len = 0
+}
+
+// 末尾に足す。満杯なら false
+fn vec_push<T, const N: u32>(_v: &mut Vec<T, N>, _x: T) -> bool {
+    if _v.len >= N {
+        return false
+    }
+    _v.data[_v.len] = _x
+    _v.len += 1
+    return true
+}
+
+// 末尾を取り出す。空なら Err(CollErr.Empty)
+fn vec_pop<T, const N: u32>(_v: &mut Vec<T, N>) -> Result<T, CollErr> {
+    if _v.len == 0 {
+        return Err(CollErr.Empty)
+    }
+    _v.len -= 1
+    return Ok(_v.data[_v.len])
+}
+
+fn vec_get<T, const N: u32>(_v: &Vec<T, N>, _i: i32) -> Result<T, CollErr> {
+    if _i >= _v.len {
+        return Err(CollErr.OutOfRange)
+    }
+    return Ok(_v.data[_i])
+}
+
+// i 番目を書き換える（0 <= i < len）。範囲外なら false
+fn vec_set<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32, _x: T) -> bool {
+    if _i >= _v.len {
+        return false
+    }
+    _v.data[_i] = _x
+    return true
+}
+
+// i 番目を取り除き、後ろを前へ詰める。範囲外なら false
+fn vec_remove_at<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32) -> bool {
+    if _i >= _v.len {
+        return false
+    }
+    var _k = _i
+    while _k + 1 < _v.len {
+        _v.data[_k] = _v.data[_k + 1]
+        _k += 1
+    }
+    _v.len -= 1
+    return true
+}
+
+// i 番目に差し込み、後ろをずらす（0 <= i <= len）。満杯か範囲外なら false
+fn vec_insert<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32, _x: T) -> bool {
+    if _i > _v.len || _v.len >= N {
+        return false
+    }
+    var _k = _v.len
+    while _k > _i {
+        _v.data[_k] = _v.data[_k - 1]
+        _k -= 1
+    }
+    _v.data[_i] = _x
+    _v.len += 1
+    return true
+}
+
+// 入っている要素（0 から len の手前まで）のスライス。コピーしない
+fn vec_as_slice<T, const N: u32>(_v: &Vec<T, N>) -> &[T] {
+    return _v.data[0.._v.len]
+}
+
+fn vec_as_mut_slice<T, const N: u32>(_v: &mut Vec<T, N>) -> &mut [T] {
+    return &mut _v.data[0.._v.len]
+}
+
+// ---- Map<K, V, N>：N 組まで。線形探索（N は 32 くらいまでを目安に）。キーは 1 セルの型で、== で比べる ----
+
+struct Map<K, V, const N: u32> {
+    len: i32,
+    keys: [K; N],
+    vals: [V; N],
+}
+
+fn map_len<K, V, const N: u32>(_m: &Map<K, V, N>) -> i32 {
+    return _m.len
+}
+
+fn map_clear<K, V, const N: u32>(_m: &mut Map<K, V, N>) {
+    _m.len = 0
+}
+
+// キーの場所（なければ -1）
+fn map_find<K, V, const N: u32>(_m: &Map<K, V, N>, _k: K) -> i32 {
+    for _i in 0.._m.len {
+        if _m.keys[_i] == _k {
+            return _i
+        }
+    }
+    return -1
+}
+
+fn map_has<K, V, const N: u32>(_m: &Map<K, V, N>, _k: K) -> bool {
+    return map_find(_m, _k) >= 0
+}
+
+// 値を入れる（キーがあれば置き換える）。新しいキーで満杯なら false
+fn map_set<K, V, const N: u32>(_m: &mut Map<K, V, N>, _k: K, _v: V) -> bool {
+    var _i = map_find(_m, _k)
+    if _i >= 0 {
+        _m.vals[_i] = _v
+        return true
+    }
+    if _m.len >= N {
+        return false
+    }
+    _m.keys[_m.len] = _k
+    _m.vals[_m.len] = _v
+    _m.len += 1
+    return true
+}
+
+// 値を取り出す。なければ Err(CollErr.NotFound)
+fn map_get<K, V, const N: u32>(_m: &Map<K, V, N>, _k: K) -> Result<V, CollErr> {
+    var _i = map_find(_m, _k)
+    if _i < 0 {
+        return Err(CollErr.NotFound)
+    }
+    return Ok(_m.vals[_i])
+}
+
+// キーを取り除く（最後の組を空いた場所へ移すので、並びは変わる）。なければ false
+fn map_remove<K, V, const N: u32>(_m: &mut Map<K, V, N>, _k: K) -> bool {
+    var _i = map_find(_m, _k)
+    if _i < 0 {
+        return false
+    }
+    _m.len -= 1
+    _m.keys[_i] = _m.keys[_m.len]
+    _m.vals[_i] = _m.vals[_m.len]
+    return true
+}
