@@ -381,8 +381,9 @@ export fn main() {
 | --- | --- |
 | str.pico（文字） | `is_digit`・`is_alpha`・`is_alnum`・`is_space`・`is_upper`・`is_lower`、`to_upper`・`to_lower`（1 文字）、`ascii_upper(buf)`・`ascii_lower(buf)`、`digit_value(c, base)` |
 | str.pico（比較・検索） | `compare(a, b)`・`eq_ignore_case`・`starts_with`・`ends_with`・`find(s, p)`・`find_byte(s, c)`・`rfind_byte`・`contains`・`count_byte` |
-| str.pico（切り出し） | `trim`・`trim_start`・`trim_end`、`before(s, c)`・`after(s, c)`（区切り c の前と後）、`field(s, c, n)`（n 番目の部分） |
-| str.pico（バイト列・数） | `copy_bytes(dst, src)`・`fill(buf, v)`、`parse_i32`・`parse_u32`（10 進・`0x`・`0b`）・`parse_f32`、`parse_ok()`（直前の parse が成功したか） |
+| str.pico（切り出し） | `trim`・`trim_start`・`trim_end`、`before(s, c)`・`after(s, c)`（区切り c の前と後）、`field(s, c, n)`（n 番目の部分）、`field_at(s, c, from)`（from 番目のバイトから次の c までの部分。`p += f.len + 1` で続きを読む） |
+| str.pico（パターン） | `glob_match(pat, s)`（`*` は 0 バイト以上、`?` は任意の 1 バイトだけ。Lua のパターンや `gsub` はありません） |
+| str.pico（バイト列・数） | `copy_bytes(dst, src)`・`fill(buf, v)`・`replace_byte(buf, from, to)`、`parse_i32`・`parse_u32`（10 進・`0x`・`0b`）・`parse_f32`、`parse_ok()`（直前の parse が成功したか） |
 | bits.pico | `bit`・`set_bit`・`clear_bit`・`toggle_bit`・`get_bits(x, lo, w)`・`set_bits`、`popcount`・`clz`・`ctz`・`rotl`・`rotr`・`bswap16`・`bswap32`・`bit_reverse` |
 | bits.pico（バイト列） | `get_u16_le(buf, off)`・`get_u16_be`・`get_i16_*`・`get_u32_*`・`get_i32_*`・`get_f32_*`、`put_u16_le(buf, off, v)`・`put_u16_be`・`put_u32_*`・`put_f32_*` |
 | crc.pico | `crc8(d, poly, init)`・`crc8_maxim`、`crc16(d, poly, init)`・`crc16_ccitt`・`crc16_modbus`、`crc32`・`crc32_fast`（1 KB の表で約 7 倍速い）、`*_update`（分けて計算）、`fnv1a`・`sum8`・`xor8` |

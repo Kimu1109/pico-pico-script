@@ -1,0 +1,26 @@
+// with: ../../std/std.pico
+// with: ../../std/str.pico
+// field_at（続きから分ける）・glob_match（* と ?）・replace_byte（std/str.pico、DESIGN.md §10.13）
+// expect: 1|22|333||4|| 6
+// expect: true true true false true false true true
+// expect: false true false true
+// expect: a b c 2
+
+export fn main() {
+    var line = "1,22,333,,4,"
+    var p = 0
+    var n = 0
+    while p <= line.len {
+        var f = field_at(line, ',', p)
+        print(f, "|")
+        n += 1
+        p += f.len + 1
+    }
+    println(" ", n)
+    println(glob_match("*", ""), " ", glob_match("a*c", "abbbc"), " ", glob_match("a?c", "abc"), " ", glob_match("a?c", "ac"),
+        " ", glob_match("*.txt", "x.y.txt"), " ", glob_match("*.txt", "x.txt1"), " ", glob_match("a*b*c", "axxbyyc"), " ", glob_match("**a", "ba"))
+    println(glob_match("", "a"), " ", glob_match("", ""), " ", glob_match("a*b", "a"), " ", glob_match("*ab*", "xxabxx"))
+    var b: [u8; 5] = ['a', '-', 'b', '-', 'c']
+    var k = replace_byte(&mut b, '-', ' ')
+    println(b[0..5], " ", k)
+}
