@@ -20,6 +20,37 @@
 - テストを通すために仕様の意味を変えたり、テストを削ったりしないこと。仕様が間違っていると思ったら、そう報告してください。
 - Flash・RAM の使用量は目標値（DESIGN.md §1）に影響するので、大きな変更の後は posix ビルドのサイズ（`size` コマンド）を確認し、増え方が大きければ報告してください。
 
+## ディレクトリ
+
+```
+vm/          VM（C99）。include/ が公開ヘッダ、src/ が本体、port/ が posix・nuttx・template のポートと、数学のネイティブのグルー（math）、hal・event の共通部品
+compiler/    コンパイラ ppsc とバインド生成 ppsbind、まとめコマンド pps（Rust）
+tools/       アセンブラ ppsasm、逆アセンブラ ppsdis、テスト用ツール（Rust）
+bind/        ネイティブ関数のバインド（C++ ヘッダ、Rust の pps-native）とサイズ計測
+std/         標準のライブラリ（std・std_f32・math*・str・bits・crc・time・io・gpio・i2c・spi・uart・adc・pwm・hal・event の各 .pico）
+spec/        バイトコード・デバッグ情報・文法の仕様
+examples/    サンプル（ctest の examples.* が PC で動かす）
+docs/        設計書・言語ガイド・チュートリアル・移植の手引き
+tests/       VM・コンパイラ・e2e・バインド・ファジング・数学のテスト
+editors/     VS Code の拡張（editors/vscode）
+web/         プレイグラウンド（wasm のコンパイラと VM、ページ）。詳しくは web/README.md
+bench/       Flash・RAM・速さの計測と Lua との比較
+```
+
+## `pps` と `pps_run` の補足
+
+- 必要なもの：C コンパイラ、CMake、Rust（cargo）。`pps` は `cargo install --path compiler` で入れるか `cargo run -q -p ppsc --bin pps -- ...`。
+- `pps run` は PC 用ホスト `pps_run`（CMake のビルドで `build/vm/pps_run`）を呼ぶ。探す順は `$PPS_RUN`、`pps` と同じディレクトリ、`./build/vm/`、`PATH`。`-g` でコンパイルし、`export fn main` を 1 回呼ぶ。
+- `pps_run` のネイティブ関数：`write_str`・`millis`・`delay_ms`・`micros`・`write_f32`・`fmt_f32`、入力 `read_byte`（標準入力）、ボードの入出力（偽の機器）、テスト用のもの。
+- `print`・`println`・`format` を使うスクリプトは `// with: ../std/std.pico` が要る（自動では入らない）。`// with:` はそのファイルからの相対パス。
+- `pps check` はエラーを既定で 20 個まで出す（`--max-errors N`）。`pps upload x.pico --run` は USB シリアルで実機（NuttX の NSH）へ送って実行する（`vm/port/nuttx/README.md`）。
+
+## 状態
+
+DESIGN.md §8 のフェーズは P0〜P21 まで済み。残りの案と「後で決めるもの」は DESIGN.md §9・§10 を見ること。
+実機（Pico 2 W）で確かめたのは、セルフテスト・`pps upload`・GPIO・UART1 を開く・ADC（2026-12-20、`bench/README.md`）。
+Windows での `pps upload`、SPI・UART・I2C の配線の確認、PWM の波形は未確認。
+
 ## コマンド
 
 VM（C）とそのテスト。`ctest` は Rust のツールも cargo でビルドし、`tests/vm/*.ppsa` を実行します：
