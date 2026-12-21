@@ -1,0 +1,9 @@
+// with: ../../std/std.pico
+// 止まらないスクリプト（pps upload の Ctrl-C のテスト用。tests/tools/pps_upload.sh）
+export fn main() {
+    println("spinning")
+    var n = 0
+    loop {
+        n += 1
+    }
+}

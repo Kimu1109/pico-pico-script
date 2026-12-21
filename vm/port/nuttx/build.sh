@@ -79,6 +79,8 @@ configure() { # configure BOARD:CONFIG
     kconfig-tweak --enable PICO_PICO_SCRIPT
     # pps recv PATH・pps FILE のための /tmp（RAM の上の tmpfs。pps が無ければマウントする、Kconfig の PPS_MOUNT_TMPFS）
     kconfig-tweak --enable FS_TMPFS
+    # コンソールの Ctrl-C（0x03）を前面のタスクの SIGINT にする。pps は SIGINT でスクリプトを止める（DESIGN.md §10.10）
+    kconfig-tweak --enable TTY_SIGINT
     if [ "${PPS_BENCH:-0}" = 1 ]; then
         kconfig-tweak --enable PPS_BENCH_LUA
         kconfig-tweak --set-val PPS_STACKSIZE 16384

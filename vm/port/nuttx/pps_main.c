@@ -19,6 +19,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -57,6 +58,18 @@ static pps_native_fn g_slots[MAX_SLOTS];
 static uint8_t       g_verify[VERIFY_BUF];
 static uint32_t      g_module[(MODULE_MAX + 3) / 4]; /* ファイルから読むモジュール（4 バイト境界） */
 static pps_vm        g_vm;
+static volatile sig_atomic_t g_sigint; /* Ctrl-C（SIGINT）で止める要求を出した（DESIGN.md §10.10） */
+
+/* コンソールの Ctrl-C（Kconfig の TTY_SIGINT。build.sh が有効にする）。スクリプトを止める要求を出す。2 回目はすぐ終える */
+static void on_sigint(int sig)
+{
+    (void)sig;
+    if (g_sigint != 0) {
+        _exit(130);
+    }
+    g_sigint = 1;
+    pps_request_stop(&g_vm);
+}
 
 /* セルフテスト中はネイティブの出力をここに集め、期待値と比べる */
 static char     g_out[1024];
@@ -113,8 +126,8 @@ void host_delay_ms(uint32_t ms)
     struct timespec req, rem;
     req.tv_sec = (time_t)(ms / 1000u);
     req.tv_nsec = (long)(ms % 1000u) * 1000000L;
-    while (nanosleep(&req, &rem) != 0 && errno == EINTR) {
-        req = rem;
+    while (nanosleep(&req, &rem) != 0 && errno == EINTR && !pps_stop_requested(&g_vm)) {
+        req = rem; /* 止める要求（Ctrl-C）が出ていたら待つのをやめる */
     }
 }
 
@@ -157,6 +170,7 @@ static const char *status_name(pps_status s)
     case PPS_E_OOM:    return "OOM";
     case PPS_E_STACK:  return "STACK";
     case PPS_E_BADMOD: return "BADMOD";
+    case PPS_E_STOPPED: return "STOPPED";
     }
     return "?";
 }
@@ -246,7 +260,10 @@ static struct run_result run(const uint8_t *module, uint32_t size, const char *e
         r.no_entry = 1;
         return r;
     }
+    g_sigint = 0;
+    signal(SIGINT, on_sigint);
     r.call = pps_call(&g_vm, (uint16_t)func, NULL, 0, &ret, 1);
+    signal(SIGINT, SIG_DFL);
     t2 = now_stamp();
     r.call_us = elapsed_us(t1, t2);
     return r;
@@ -373,7 +390,7 @@ static int run_module(uint32_t size, const char *entry)
     if (r.call != PPS_OK) {
         printf("trap: %s at pc=%" PRIu32 "\n", status_name(r.call), pps_trap_pc(&g_vm));
         print_callers();
-        return 1;
+        return (r.call == PPS_E_STOPPED && g_sigint != 0) ? 130 : 1; /* Ctrl-C で止めたときは 130 */
     }
     return 0;
 }

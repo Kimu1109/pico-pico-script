@@ -75,4 +75,22 @@ out=$("$PPS" upload std.pico --port "$W/nosuch" 2>&1) && fail "no port: exit cod
 printf '%s\n' "$out" | grep -q 'no such port' || fail "no port: $out"
 "$PPS" upload 2>/dev/null && fail "usage"
 "$PPS" upload std.pico --port a --exec b 2>/dev/null && fail "usage: --port and --exec"
+# Ctrl-C：機器に 0x03 を送る → 端末つきの偽の NSH が実行中の pps に SIGINT → pps が STOPPED でトラップ → 終了コード 130
+if command -v python3 >/dev/null 2>&1; then
+    TTY="python3 -I '$SRC/tests/tools/fake_nsh_tty.py' '$HOST' '$W'"
+    "$PPS" upload "$SRC/tests/tools/spin.pico" --exec "$TTY" >"$W/spin.out" 2>&1 &
+    up=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        grep -q '^spinning' "$W/spin.out" && break
+        sleep 0.2
+    done
+    grep -q '^spinning' "$W/spin.out" || { kill -9 $up 2>/dev/null; fail "ctrl-c: the script did not start: $(cat "$W/spin.out")"; }
+    kill -INT $up
+    code=0; wait $up || code=$?
+    [ "$code" = 130 ] || fail "ctrl-c: exit code $code: $(cat "$W/spin.out")"
+    grep -q '^trap: STOPPED at pc=' "$W/spin.out" || fail "ctrl-c: no STOPPED: $(cat "$W/spin.out")"
+    grep -q '^  at main (.*spin.pico:[0-9]*:[0-9]*)' "$W/spin.out" || fail "ctrl-c: no source position: $(cat "$W/spin.out")"
+else
+    echo "python3 not found: skipping the ctrl-c test"
+fi
 echo "pps upload: ok"

@@ -77,6 +77,7 @@ struct pps_vm {
     uint16_t       n_frames;     /* 直近のトラップのときの呼び出しの深さ（トラップしていなければ 0） */
     uint8_t        state;        /* PPS_ST_* のビット和 */
     uint8_t        trap_arg;     /* 直近の TRAP 命令のオペランド */
+    volatile uint8_t stop;       /* pps_request_stop が立てる印（1 バイト。ほかの値の間のすき間に入り、pps_vm は大きくならない） */
     uint32_t       arena_top;    /* アリーナの次の確保位置（RAM 領域内のオフセット） */
     uint32_t       trap_pc;      /* 直近のトラップ位置（コード領域内のオフセット） */
 };
@@ -123,6 +124,17 @@ int32_t        pps_find_global(const pps_vm *vm, const char *name, uint32_t *siz
 
 /* RAM 領域内の位置 → ポインタ（範囲外なら NULL）。pps_call の実行中は、ネイティブ関数の中からだけ触ってよい */
 uint8_t       *pps_global_ptr(pps_vm *vm, int32_t off, uint32_t size);
+
+/*
+ * 止める要求（DESIGN.md §10.10）。実行中のスクリプトを、次の「後ろへの分岐」か CALL・CALLI で
+ * PPS_E_STOPPED のトラップとして止める。pps_call の実行中の外から（割り込み・シグナルハンドラ・
+ * ほかのタスクから）呼んでよい。印は 1 バイトの volatile で、ロックはしない（呼び出し側が
+ * 割り込み安全な関数だけを使うなら、ハンドラから呼べる）。pps_call の外で出した要求は残り、
+ * 次の pps_call の最初の確かめる地点で止まる。止まったとき・pps_vm_init・pps_load で消える。
+ * ネイティブ関数の中では止まらない。待つネイティブ関数は pps_stop_requested を見て早めに戻ること。
+ */
+void        pps_request_stop(pps_vm *vm);
+int         pps_stop_requested(const pps_vm *vm);  /* 要求が出ていて、まだ止まっていなければ 1 */
 
 /* FNV-1a 32bit（offset basis 2166136261、prime 16777619） */
 uint32_t    pps_fnv1a(const char *s);

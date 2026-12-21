@@ -162,7 +162,8 @@ typedef enum {
     PPS_E_BOUNDS,    /* BCHK・BCHKV 失敗 */
     PPS_E_OOM,       /* アリーナ不足 */
     PPS_E_STACK,     /* CALL 時のスタック不足 */
-    PPS_E_BADMOD     /* ロード時検証の失敗 */
+    PPS_E_BADMOD,    /* ロード時検証の失敗 */
+    PPS_E_STOPPED    /* pps_request_stop による停止（実行時の要求。DESIGN.md §10.10） */
 } pps_status;
 
 /* オペランド長（PPS_OPD_SWITCH は可変なので 0 を返す。呼び出し側で特別扱い） */

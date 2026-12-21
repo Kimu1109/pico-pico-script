@@ -357,6 +357,62 @@ static void test_backtrace(void)
     CHECK(pps_trap_depth(&vm) == 0u);
 }
 
+/* 止める要求（DESIGN.md §10.10）：pps_call の外で出した要求は残り、次の pps_call の最初の確かめる地点で止まる */
+static void test_stop(void)
+{
+    static uint32_t stack[16];
+    static uint8_t frames[4 * PPS_FRAME_SIZE];
+    static uint8_t verify_buf[64];
+    /* 関数 0 = __init（RET）、1 = 無限ループ（JMP_S 自身）、2 = CALL 3; RET、3 = RET */
+    static const uint8_t code[] = {
+        PPS_OP_RET,
+        PPS_OP_JMP_S, 0xFE,
+        PPS_OP_CALL, 3, 0, PPS_OP_RET,
+        PPS_OP_RET,
+    };
+    uint8_t mod[32 + 4 * 12 + sizeof(code)];
+    pps_vm vm;
+    pps_config cfg;
+
+    memset(mod, 0, sizeof(mod));
+    put_header(mod, 4u, 0u, 0u, 0u, 0u, 0u, sizeof(code));
+    put32(mod + 44, 1u);           /* 関数 1：code_off 1 */
+    put32(mod + 56, 3u);           /* 関数 2：code_off 3 */
+    put32(mod + 68, 7u);           /* 関数 3：code_off 7 */
+    memcpy(mod + 80, code, sizeof(code));
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.stack = stack;           cfg.stack_cells = 16;
+    cfg.frames = frames;         cfg.max_frames = 4;
+    cfg.verify_buf = verify_buf; cfg.verify_buf_size = sizeof(verify_buf);
+    CHECK(pps_vm_init(&vm, &cfg) == PPS_OK);
+    CHECK(pps_load(&vm, mod, sizeof(mod)) == PPS_OK);
+    CHECK(!pps_stop_requested(&vm));
+
+    /* 要求が出ていなければ CALL は通る */
+    CHECK(pps_call(&vm, 2, NULL, 0, NULL, 0) == PPS_OK);
+
+    /* pps_call の外で出した要求：無限ループが最初の後ろへの分岐で止まる。要求は消える */
+    pps_request_stop(&vm);
+    CHECK(pps_stop_requested(&vm));
+    CHECK(pps_call(&vm, 1, NULL, 0, NULL, 0) == PPS_E_STOPPED);
+    CHECK(pps_trap_pc(&vm) == 1u);
+    CHECK(pps_trap_depth(&vm) == 1u);
+    CHECK(!pps_stop_requested(&vm));
+
+    /* CALL の入口でも止まる（呼び出し先は実行されない）。止まったあとも続けて呼べる */
+    pps_request_stop(&vm);
+    CHECK(pps_call(&vm, 2, NULL, 0, NULL, 0) == PPS_E_STOPPED);
+    CHECK(pps_trap_pc(&vm) == 3u);
+    CHECK(pps_call(&vm, 2, NULL, 0, NULL, 0) == PPS_OK);
+
+    /* pps_load は古い要求を捨てる */
+    pps_request_stop(&vm);
+    CHECK(pps_load(&vm, mod, sizeof(mod)) == PPS_OK);
+    CHECK(!pps_stop_requested(&vm));
+    CHECK(pps_call(&vm, 2, NULL, 0, NULL, 0) == PPS_OK);
+}
+
 /* pps_call が 2 セルの戻り値（RET2、DESIGN.md §4.8）を ret[0]・ret[1] に書く */
 static void test_ret2(void)
 {
@@ -409,6 +465,7 @@ int main(void)
     test_globals();
     test_backtrace();
     test_ret2();
+    test_stop();
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

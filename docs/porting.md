@@ -165,6 +165,19 @@ if (p != NULL) {
 | `PPS_E_BADMOD` | モジュールの検証に失敗した・ネイティブ関数がない／型が違う・バッファが足りない・`pps_call` の使い方の誤り |
 | `PPS_E_BOUNDS` `PPS_E_DIV0` `PPS_E_MEM` `PPS_E_STACK` `PPS_E_OOM` | 実行中のトラップ（[言語ガイド](language.md) §14） |
 | `PPS_E_TRAP` | スクリプトの `trap(n)`・`assert`、またはネイティブ関数が返したエラー。`pps_trap_arg()` で n |
+| `PPS_E_STOPPED` | ホストが `pps_request_stop()` で止めた（下の「走り続けるスクリプトを止める」） |
+
+### 走り続けるスクリプトを止める
+
+`loop` から出ないスクリプトを止めたいときは、`pps_request_stop(&vm)` を呼びます。割り込みハンドラ・シグナルハンドラ・ほかのタスクから呼んでかまいません
+（1 バイトの `volatile` の印を書くだけで、ロックはありません）。VM は、後ろへ飛ぶ分岐と `CALL`・`CALLI` に着いたときに印を見て、
+`PPS_E_STOPPED` で `pps_call` から戻ります。止まった位置と呼び出し元は、ほかのトラップと同じ `pps_trap_pc()`・`pps_trap_caller_pc()` で取れ、
+グローバル変数は残り、続けて `pps_call` を呼べます。`pps_call` の外で出した要求は残り、次の呼び出しで止まります。`pps_load`・`pps_vm_init` で消えます。
+
+- ネイティブ関数の中では止まりません。待つネイティブ関数（`delay_ms`、入力の待ち）は `pps_stop_requested(vm)` を見て、早めに戻してください
+  （NuttX と posix の `delay_ms` はそうしています。`nanosleep` はシグナルで起きて戻ります）。
+- ボタンの割り込みから止めるときは、割り込みの中で `pps_request_stop(&g_vm)` だけを呼びます（`pps_call` の途中で `pps_vm` を書き換える関数は呼ばない）。
+- NuttX の `pps` はコンソールの Ctrl-C（`CONFIG_TTY_SIGINT`）を `pps_request_stop` につないでいます（`vm/port/nuttx/pps_main.c`）。
 
 表示の例（テンプレートの `report()`）：
 

@@ -970,6 +970,20 @@ uint16_t pps_trap_depth(const pps_vm *vm);                     /* 直近のト�
 uint32_t pps_trap_caller_pc(const pps_vm *vm, uint16_t level); /* level 段上の呼び出し命令の pc（1 から depth-1） */
 ```
 
+### 6.4 止める要求（P21）
+
+```c
+void pps_request_stop(pps_vm *vm);        /* 割り込み・シグナルハンドラ・ほかのタスクから呼んでよい */
+int  pps_stop_requested(const pps_vm *vm);
+```
+
+- `pps_request_stop` は `pps_vm` の 1 バイトの `volatile` の印を書くだけです（`pps_vm` は大きくならない。ロックなし）。
+  VM は後ろへ飛ぶ分岐（飛ぶときの相対位置が負のもの）と `CALL`・`CALLI` で印を読み、立っていれば印を消して `PPS_E_STOPPED` でトラップします
+  （位置はその命令。バックトレース・グローバルの扱いはほかのトラップと同じで、続けて `pps_call` できる）。
+- `pps_call` の外で出した要求は残り、次の `pps_call` の最初の確かめる地点で止まります。`pps_vm_init`・`pps_load` で消えます。
+- ネイティブ関数の中では止まりません。待つネイティブ（`delay_ms` など）は `pps_stop_requested` を見て早めに戻します（posix・NuttX はそうしています）。
+- 実行時の費用：地点ごとに 1 バイトの読み込みと比較が増えます（`bench/README.md` に Flash と速さを記録）。
+
 ## 7. 実装上の制約（VM）
 
 - C99。`-std=c99 -Wall -Wextra -Wpedantic -Werror` で警告なしにビルドできること。
@@ -1005,6 +1019,7 @@ uint32_t pps_trap_caller_pc(const pps_vm *vm, uint16_t level); /* level 段上�
 | P18 | 数学のライブラリと f32 のビット列（§4.7・§4.8、§10.8） | `math_libm.pico` を posix・NuttX・プレイグラウンドで用意し、`math_cmp` が pico 版とネイティブ版の両方で通る。`f32_bits`・`f32_from_bits` に型検査とゴールデンのテストがあり、`math_f32.pico` を書き直しても `math_cmp` の上限を満たす。NuttX の Flash の増分を `bench/README.md` に記録する（実機での計測は完了条件に含めず、手順を `vm/port/nuttx/README.md` に書く） |
 | P19 | 待つ・細かい時間・入力（§4.8、§10.9 の案 1・2） | `delay_ms`・`micros` が `std/std.pico` の標準で、`read_byte` が `std/io.pico` にあり、posix・NuttX（sim）・プレイグラウンド・雛形で用意する。`read_line`・`read_until` を pico で書く。e2e（`// stdin:` で posix の標準入力と NuttX のセルフテストに流し込む）がある。プレイグラウンドに入力欄がある |
 | P20 | ボードの入出力の共通の宣言（§10.9 の案 3） | `std/gpio.pico`・`i2c`・`spi`・`uart`・`adc`・`pwm` とポートの実装（NuttX は Kconfig で周辺機器ごと）、posix の偽の機器での e2e、NuttX の RP2350 向けのビルド、プレイグラウンドの GPIO の例があり、実機で確かめる手順を `vm/port/nuttx/README.md` に書く |
+| P21 | 走り続けるスクリプトを止める（§6.4、§10.10） | `pps_request_stop`・`pps_stop_requested`・`PPS_E_STOPPED` に `tests/vm/stop.ppsa`（後ろへの `JMP_S`・`JNZ`・`BR_*`・`TSWITCH` と `CALL` で止まる）と `tests/unit/test_api.c`（`pps_call` の外の要求・止めたあとに続けて呼べる・`pps_load` で消える）のテストがある。`pps_run` の SIGINT・`pps upload` の Ctrl-C（端末つきの偽の NSH）に ctest がある。NuttX の `pps` に Ctrl-C（`CONFIG_TTY_SIGINT`）をつなぎ、実機の確認の手順を `vm/port/nuttx/README.md` に書く。VM の Flash の増分と、3 つの処理の速さを `bench/README.md` に記録（§1 の目標の内） |
 
 P6 は2段階で進め、段階ごとに実機で測ります（測り方と結果は `bench/README.md`）。P5 で、遅い理由が命令の数（レジスタ型の Lua の約2倍）と、`-Os` で振り分けが1か所にまとめられることだと分かったためです。
 
@@ -1099,6 +1114,12 @@ P20 は完了条件を満たしました（2026-12-20）。VM は変えていま
 posix の偽の機器（e2e の `hal_*`）、NuttX の `pps_hal_nuttx.c`（Kconfig の `PPS_HAL`）、プレイグラウンドの GPIO です。RP2350 の
 `usbnsh` で text が +12,972 B（pps の分は 2,394 B、残りは NuttX のドライバ。`bench/README.md`）。
 
+P21 は完了条件を満たしました（2026-12-21）。`pps_request_stop`・`pps_stop_requested`・`PPS_E_STOPPED`（§6.4）を足し、`tests/vm/stop.ppsa`・
+`tests/unit/test_api.c`・`tools.pps_run_sigint`・`tools.pps_upload` の Ctrl-C のテスト（端末つきの偽の NSH `tests/tools/fake_nsh_tty.py`）が通ります。
+NuttX の `pps` の Ctrl-C（`CONFIG_TTY_SIGINT`）は PC のホスト版（`pps_nuttx_host`）でビルドを確かめただけで、**実機（RP2350）では未確認**です
+（手順は `vm/port/nuttx/README.md`）。VM の Flash は x86-64 の `-Os` で +399 B（見込みより大きい。ARM は未測定）、速さは PC では変わりません（`bench/README.md`）。
+止まったときの表示は `trap: STOPPED at pc=N`（トラップと同じ形）です。
+
 **実機での確認（2026-12-20）**：Pico 2 W で、CI の `pps-rp2350-usbnsh-hal.uf2` の `pps selftest`（P12〜P15・P19 の機能を使う e2e を含む
 43 件）と `pps upload`（P14：受けて実行・`--save`・バックトレース）が通りました。ボードの入出力は GPIO の読み返し・UART1 を開く・ADC が
 通りました（ADC・GPIO の番号・UART1 は実機の結果を受けて直した。記録は `bench/README.md`）。まだ確かめていないのは、P17 の Windows での
@@ -1165,6 +1186,12 @@ posix の偽の機器で `// expect:` を確かめる）とチュートリアル
     対象は NuttX（RP2350）・posix（偽の機器）・プレイグラウンド（GPIO だけ）。案 1・2 を先に、案 3 を後に進める。実機での確認は
     完了条件に含めず、手順を `vm/port/nuttx/README.md` に書く。
 
+19. **走り続けるスクリプトを止める**（2026-12-20）：§10.10（I）の「確認すること」をすべておすすめの案で決めた（§6.4、P21）。
+    `pps_request_stop(vm)`・`pps_stop_requested(vm)` を足し、止まったときはトラップコード `PPS_E_STOPPED`（`pps_status` の最後）。
+    止まる地点は、後ろへ飛ぶ分岐（taken のとき）と `CALL`・`CALLI`（ネイティブ関数の中では止まらない）。要求は `pps_call` の外でも残る。
+    止める操作は、NuttX のコンソールの Ctrl-C（`CONFIG_TTY_SIGINT`）、`pps upload` の Ctrl-C（機器へ 0x03）、`pps_run` の SIGINT で、
+    終了コードは 130。プレイグラウンドは今のまま（Worker の `terminate`）。実機の確認は完了条件に含めず、手順だけを書く。
+
 後で決めるもの（v1 では見送る）：
 
 §10 に案をまとめたもの（A〜E）は、A・B は 12、E は 13、C は 14、D は 15 で決めた。
@@ -1177,7 +1204,7 @@ posix の偽の機器で `// expect:` を確かめる）とチュートリアル
 
 済んだもの：比較＋分岐の融合命令は P5 で出現頻度を測り、P6 の段階2で入れた（§8）。
 
-## 10. 次の候補（A〜H は了承済み）
+## 10. 次の候補（A〜I は了承済み）
 
 2026-12-18 に、§9 の「後で決めるもの」から次の 5 つ（A〜E）を選び、案をまとめました。**A・B は同じ日にユーザーの了承を得て、§9 の 12・§4.9・§8 の P13 に組み込みました。E は 2026-12-19 に了承を得て、§9 の 13・§5・§8 の P16 に、C も同じ日に了承を得て、§9 の 14・§5.1・§8 の P14 に、D も同じ日に了承を得て、§9 の 15・§4.10・§8 の P15 に組み込みました。**
 この節は、決めたときの案と「確認すること」の記録として残しています（決まった内容は §4・§5・§9 が正です）。新しい案を足すときも、実装を始める前に「確認すること」をユーザーに聞き、決まったら §9 の「決定済み」に移して、§4・§8 と spec/bytecode.md に組み込みます。
@@ -1196,7 +1223,7 @@ posix の偽の機器で `// expect:` を確かめる）とチュートリアル
 | F | `pps upload` の Windows 対応（§10.7） | `pps`・CI | — |
 | G | 数学関数のネイティブ（libm）と f32 のビット列の読み替え（§10.8） | `std/`・ポート・コンパイラ・プレイグラウンド | — |
 | H | 入力・待つ・細かい時間と、ボードの入出力（§10.9） | `std/`・ポート・プレイグラウンド | — |
-| I | 走り続けるスクリプトを止める（§10.10、確認待ち） | VM（C の API・トラップコード）・ポート・`pps upload`・`pps_run` | — |
+| I | 走り続けるスクリプトを止める（§10.10、了承済み） | VM（C の API・トラップコード）・ポート・`pps upload`・`pps_run` | — |
 
 ### 10.1 A：ローカル変数の配列・構造体（了承済み。§4.9）
 
@@ -1565,9 +1592,9 @@ NuttX の Flash の増分を `bench/README.md` に記録する（実機で測っ
 
 §9 の「後で決めるもの」のうち、ほかのもの（ネイティブ番号の固定モード、コルーチン、ポインタと `new T`、i64、署名検証）は、この節に入れていません。
 
-### 10.10 I：走り続けるスクリプトを止める（確認待ち）
+### 10.10 I：走り続けるスクリプトを止める（了承済み。§6.4・§9 の 19、P21）
 
-2026-12-20 に、残っている作業の洗い出しから選んだものです。まだ了承を得ていません。
+2026-12-20 に、残っている作業の洗い出しから選んだものです。同じ日に「確認すること」をすべておすすめの案で了承を得ました（P21 として実装。下の「今の状態」は案をまとめたときのものです。止まったときの表示は `stopped at pc=N` ではなく、トラップと同じ形の `trap: STOPPED at pc=N` にしました）。
 
 **今の状態**
 

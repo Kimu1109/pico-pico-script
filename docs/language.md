@@ -722,6 +722,7 @@ export fn on_timer() {               // ホストが pps_find_export("on_timer")
 | `PPS_E_MEM` | 不正な参照（ホストが渡した値など）・ROM への書き込み |
 | `PPS_E_STACK` | 値スタック・呼び出しスタック・ローカルの配列の置き場所（フレーム領域）が足りない（深い再帰など） |
 | `PPS_E_TRAP` | `trap(n)`・`assert` |
+| `PPS_E_STOPPED` | ホストが止める要求を出した（実機・`pps run` の Ctrl-C など。下の「止める」） |
 
 `-g` を付けてコンパイルすると、デバッグ情報 `.ppd` ができます。`pps_run` はトラップした場所と呼び出し元をソースの位置で表示します：
 
@@ -735,6 +736,11 @@ pps run prog.pico std/std.pico      # pps run はいつも -g でコンパイル
 マイコンが表示した pc は、`ppsdis prog.ppb --pc 16` でソースの位置にできます（[`spec/debug.md`](../spec/debug.md)）。
 NuttX の実機には `pps upload prog.pico std/std.pico` で送って実行でき、トラップは手元の `.ppd` でソースの位置になります
 （[`vm/port/nuttx/README.md`](../vm/port/nuttx/README.md)）。
+
+**走り続けるスクリプトを止める**：`loop` から出ないスクリプトは、ホストが止める要求を出すと、次のループの周回か関数の呼び出しで
+`PPS_E_STOPPED` のトラップとして止まります（位置とバックトレースはほかのトラップと同じ形で出ます）。`pps run` では Ctrl-C、
+NuttX の NSH では Ctrl-C、`pps upload` では PC で Ctrl-C を押します（終了コードは 130）。`delay_ms` の中は待つのをやめて、次の周回で止まります。
+ネイティブ関数の中ではすぐには止まりません。止めたあとも、グローバル変数はそのまま残り、`pps_call` を続けて呼べます。
 
 ## 15. ないもの
 

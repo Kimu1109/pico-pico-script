@@ -72,6 +72,7 @@ static const char *status_name(pps_status s)
     case PPS_E_OOM:    return "OOM";
     case PPS_E_STACK:  return "STACK";
     case PPS_E_BADMOD: return "BADMOD";
+    case PPS_E_STOPPED: return "STOPPED";
     }
     return "?";
 }
@@ -144,6 +145,8 @@ int main(int argc, char **argv)
         printf("export not found: %s\n", entry);
         return 1;
     }
+    /* スクリプトが走り続けるなら、割り込み（ボタン・タイマー）やほかのタスクから pps_request_stop(&g_vm) を呼ぶと、
+       次の後ろへの分岐か CALL で PPS_E_STOPPED になって戻る。port_delay_ms も pps_stop_requested(&g_vm) を見て早く戻すとよい */
     st = pps_call(&g_vm, (uint16_t)func, NULL, 0, NULL, 0);
     if (st != PPS_OK) {
         report("trap", st);

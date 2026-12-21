@@ -10,9 +10,11 @@
  *   トラップしたときは、トラップの位置と呼び出し元（バックトレース）を .ppd でソースの位置にして表示する。
  *   pps_run --features                VM のビルド構成を表示する（例："f32 vm"）
  *
- * 終了コード：0 = 正常終了、1 = ロード失敗またはトラップ、2 = 使い方の誤り・入出力エラー
+ * 終了コード：0 = 正常終了、1 = ロード失敗またはトラップ、2 = 使い方の誤り・入出力エラー、
+ *   130 = Ctrl-C（SIGINT）で止めた（「trap: STOPPED」と止まった位置を表示する。DESIGN.md §10.10）
  */
 #include <inttypes.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +36,18 @@ static uint32_t     ram[RAM_MAX / 4u]; /* 4 バイト境界（Rust のバイン�
 static pps_native_fn slots[MAX_SLOTS];
 static uint8_t      verify_buf[VERIFY_BUF];
 static pps_vm        vm;
+static volatile sig_atomic_t g_sigint;
+
+/* Ctrl-C（SIGINT）：スクリプトを止める要求を出す（DESIGN.md §10.10）。2 回目はすぐ終える */
+static void on_sigint(int sig)
+{
+    (void)sig;
+    if (g_sigint != 0) {
+        _Exit(130);
+    }
+    g_sigint = 1;
+    pps_request_stop(&vm);
+}
 
 static const char *status_name(pps_status s)
 {
@@ -46,6 +60,7 @@ static const char *status_name(pps_status s)
     case PPS_E_OOM:    return "OOM";
     case PPS_E_STACK:  return "STACK";
     case PPS_E_BADMOD: return "BADMOD";
+    case PPS_E_STOPPED: return "STOPPED";
     }
     return "?";
 }
@@ -310,7 +325,9 @@ int main(int argc, char **argv)
         free(mod);
         return 1;
     }
+    signal(SIGINT, on_sigint);
     st = pps_call(&vm, (uint16_t)func, NULL, 0, &ret, 1);
+    signal(SIGINT, SIG_DFL);
     fflush(stdout);
     if (st != PPS_OK) {
         fprintf(stderr, "trap: %s at pc=%" PRIu32, status_name(st), pps_trap_pc(&vm));
@@ -321,7 +338,7 @@ int main(int argc, char **argv)
         print_backtrace(dbg);
         ppd_free(dbg);
         free(mod);
-        return 1;
+        return (st == PPS_E_STOPPED && g_sigint != 0) ? 130 : 1; /* Ctrl-C で止めたときは 130 */
     }
     for (k = 0; k < n_gets; k++) {
         if (!get_global(&vm, gets[k])) {

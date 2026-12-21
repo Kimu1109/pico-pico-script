@@ -12,6 +12,7 @@
 //! 機器が入力をこだまで返しても（端末のエコー）、目印の行（`pps recv: ...`）とプロンプト `nsh> ` だけを見るので困らない。
 
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -74,6 +75,9 @@ pub struct Options {
     pub export: Option<String>,
     /// プロンプトや目印を待つ時間（既定 5 秒）
     pub timeout: Option<Duration>,
+    /// Ctrl-C の数（`crate::interrupt::COUNT`）。実行の出力を流している間に 1 になったら機器に Ctrl-C（0x03）を送って
+    /// スクリプトを止め、2 になったらすぐ終える（DESIGN.md §10.10）。`None` なら見ない
+    pub interrupt: Option<&'static AtomicU32>,
 }
 
 /// 端末の制御列（ESC [ ... 英字。NSH はプロンプトの後ろに行の消去 `ESC [ K` を出す）を取り除く。
@@ -247,11 +251,39 @@ fn show_line(out: &mut dyn Write, line: &str, ppd: Option<&Ppd>) -> bool {
 }
 
 /// 実行の出力をプロンプトが出るまで流す。トラップなどで失敗したら false
-fn stream_output(lines: &mut Lines, out: &mut dyn Write, ppd: Option<&Ppd>, skip_echo: Option<&str>) -> bool {
+fn stream_output<W: Write>(
+    lines: &mut Lines,
+    w: &mut W,
+    out: &mut dyn Write,
+    ppd: Option<&Ppd>,
+    skip_echo: Option<&str>,
+    opts: &Options,
+) -> bool {
     let mut ok = true;
     let mut skip = skip_echo;
+    let mut sent_stop = false;
+    let mut give_up = None::<Instant>;
     loop {
-        match lines.next(None) {
+        // Ctrl-C を見るため、Ctrl-C を見る設定のときは短い間隔で待つ
+        let got = match opts.interrupt {
+            None => lines.next(None),
+            Some(count) => {
+                let n = count.load(Ordering::SeqCst);
+                if n >= 2 || give_up.is_some_and(|t| Instant::now() >= t) {
+                    let _ = writeln!(out, "(stopped waiting for the device)");
+                    return false;
+                }
+                if n >= 1 && !sent_stop {
+                    // 機器の端末が Ctrl-C をシグナルにして、実行中の pps が止まる（NuttX の TTY_SIGINT）
+                    let _ = w.write_all(&[0x03]).and_then(|_| w.flush());
+                    sent_stop = true;
+                    ok = false;
+                    give_up = Some(Instant::now() + Duration::from_secs(3));
+                }
+                lines.next(Some(Instant::now() + Duration::from_millis(50)))
+            }
+        };
+        match got {
             Got::Line(l) => {
                 if let Some(cmd) = skip {
                     if l.trim_end().ends_with(cmd) {
@@ -322,7 +354,7 @@ pub fn session<R: Read + Send + 'static, W: Write>(
     }
 
     match &opts.save {
-        None => Ok(stream_output(&mut lines, out, ppd, None)),
+        None => Ok(stream_output(&mut lines, writer, out, ppd, None, opts)),
         Some(path) => {
             let _ = writeln!(out, "saved {} bytes to {path}", module.len());
             if !opts.run {
@@ -335,7 +367,7 @@ pub fn session<R: Read + Send + 'static, W: Write>(
             }
             let run_cmd = format!("pps {path} {export}");
             send(writer, &format!("{run_cmd}\n"))?;
-            Ok(stream_output(&mut lines, out, ppd, Some(&run_cmd)))
+            Ok(stream_output(&mut lines, writer, out, ppd, Some(&run_cmd), opts))
         }
     }
 }

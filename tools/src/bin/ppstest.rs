@@ -30,7 +30,7 @@ use ppstools::module::{Module, ENTRY_SIZE, FUNC_SIZE, GEXP_SIZE, HEADER_SIZE};
 use ppstools::opcodes::OPCODES;
 
 const SKIP: u8 = 77;
-const STATUSES: &[&str] = &["TRAP", "DIV0", "MEM", "BOUNDS", "OOM", "STACK", "BADMOD"];
+const STATUSES: &[&str] = &["TRAP", "DIV0", "MEM", "BOUNDS", "OOM", "STACK", "BADMOD", "STOPPED"];
 
 #[derive(Default, Debug)]
 struct Case {

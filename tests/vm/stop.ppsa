@@ -1,0 +1,82 @@
+; 止める要求（DESIGN.md §10.10）：pps_request_stop を出したあと、最初の「後ろへの分岐」か CALL・CALLI で
+; PPS_E_STOPPED のトラップになる。ネイティブ test_request_stop は pps_request_stop を呼ぶ。
+.native test_request_stop 0 0
+.native print_i32 1 0
+
+.func leaf 0 0 0
+    RET
+
+; 後ろへの JMP_S：要求のあとの 1 周目の分岐で止まる（前向きの分岐では止まらない）
+; entry: loop_jmp
+; trap: STOPPED
+; trap-at: back_jmp
+.func loop_jmp 0 0 0 export
+    CALLN test_request_stop
+    PUSH_1
+    JNZ_S skip          ; 前向き（taken）：止まらない
+    NOP
+skip:
+head:
+    NOP
+back_jmp:
+    JMP_S head
+    RET
+
+; CALL の入口で止まる（呼び出し先は実行されない）
+; entry: call_stop
+; trap: STOPPED
+; trap-at: at_call
+.func call_stop 0 0 0 export
+    CALLN test_request_stop
+at_call:
+    CALL leaf
+    RET
+
+; 後ろへの JNZ（長い形）と BR_*
+; entry: loop_jnz
+; trap: STOPPED
+; trap-at: back_jnz
+.func loop_jnz 0 0 0 export
+    CALLN test_request_stop
+top2:
+    NOP
+    PUSH_1
+back_jnz:
+    JNZ top2
+    RET
+
+; entry: loop_br
+; trap: STOPPED
+; trap-at: back_br
+.func loop_br 0 0 0 export
+    CALLN test_request_stop
+top3:
+    PUSH_1
+    PUSH_1
+back_br:
+    BR_EQ top3
+    RET
+
+; 後ろへ飛ぶ TSWITCH
+; entry: loop_switch
+; trap: STOPPED
+; trap-at: back_sw
+.func loop_switch 0 0 0 export
+    CALLN test_request_stop
+top4:
+    PUSH_0
+back_sw:
+    TSWITCH top4, top4
+    RET
+
+; 要求が出ていなければ、前向きの分岐・後ろ向きの分岐（taken でない）・CALL は普通に動く
+; entry: no_request
+; expect: 3
+.func no_request 0 0 0 export
+    PUSH_I8 3
+    CALL leaf
+    CALLN print_i32
+    RET
+
+.func main 0 0 0 export
+    RET

@@ -675,3 +675,16 @@ bss が +96 B（`PPS_MAX_SLOTS` を 16 → 40）でした（2026-12-20）。
 SPI のバッファ 2 × 256 B と開いた fd の表）で、残りは NuttX の I2C・SPI・ADC・PWM・UART1・GPIO のドライバと termios です。
 `PPS_HAL` を入れないビルドは変わりません。実機での動作の確認は `vm/port/nuttx/README.md` の手順（`tests/hw/hal_rp2350.pico`）で、
 まだ記録はありません。
+
+## 止める要求（pps_request_stop、P21、2026-12-21）
+
+後ろへ飛ぶ分岐 16 か所（`JMP`・`JZ`・`JNZ`・`*_S`・`TSWITCH`・`BR_*` 10 個）と `CALL`・`CALLI` で、`volatile` の 1 バイトの印を読みます
+（`pps_vm` は大きくならない。DESIGN.md §6.4・§10.10）。
+
+- **Flash**：この環境には `arm-none-eabi-gcc` がなく、ARM での値は測っていません（`sh bench/measure_vm.sh` か CI の測定で確かめてください）。
+  代わりに x86-64 の `gcc -Os`（f32 あり、computed goto あり）で VM の 4 つのソースの `.text` の合計を比べると、10,705 B → 11,104 B（+399 B）でした。
+  案をまとめたときの見込み（数十 B）より大きいです。地点が 18 か所あり、それぞれで比較・分岐が増えるためです。Thumb-2 では地点ごとの命令が短く、
+  これより小さくなる見込みですが、確かめていません。16 KB の目標（§1）には余裕があります。
+- **速さ**（PC、x86-64、`gcc -O2`、`pps_call` 1 回の時間。`loop` は n = 20,000,000、`structs` は 20,000、`native` は 2,000,000 を各 3 回）：
+  `loop` 454〜466 ms（前 500〜518 ms）、`structs` 49〜57 ms（前 49〜81 ms）、`native` 248〜268 ms（前 254〜301 ms）。
+  測れる遅くなりはありませんでした（ばらつきの範囲か、新しい方が少し速い）。RP2350 の実機での速さは測っていません。

@@ -104,6 +104,35 @@ pps upload prog.pico --port COM5                   # Windows
   `pps upload prog.pico --exec 'cd build-nuttx/nuttx && exec ./nuttx'` です（`build.sh sim` はこれで確かめます）。
 - うまくいかないときは、環境変数 `PPS_UPLOAD_TRACE=1` でやりとりを標準エラーに出せます。
 
+### 走り続けるスクリプトを止める（Ctrl-C。DESIGN.md §10.10）
+
+`pps` は、スクリプトを呼んでいる間、SIGINT のハンドラで `pps_request_stop()` を呼びます。`build.sh` は `CONFIG_TTY_SIGINT`（コンソールの
+Ctrl-C = 0x03 を前面のタスクの SIGINT にする）を有効にします。止まるのは、スクリプトが次の後ろへの分岐か関数の呼び出しに着いたときで、
+`trap: STOPPED at pc=N`（と呼び出し元の pc）を表示して終了コード 130 で戻ります。`delay_ms` は SIGINT で起きて待つのをやめます。
+2 回目の Ctrl-C は、スクリプトを待たずに `pps` を終わらせます。
+
+- NSH の端末（`picocom` など）で `pps prog.ppb` を実行中に Ctrl-C を押す。
+- PC の `pps upload` では、出力が流れている間に PC で Ctrl-C を押すと、機器に 0x03 を送ってスクリプトを止め、`trap: STOPPED` を
+  ソースの位置にして `nsh> ` が出るまで（3 秒まで）待ちます（終了コード 130）。2 回目の Ctrl-C ですぐ終わります。
+
+PC の `ctest`（`tools.pps_upload`・`tools.pps_run_sigint`）は、端末つきの偽の NSH（`tests/tools/fake_nsh_tty.py`）と `pps_run` で確かめます。
+実機（RP2350）の確認は完了条件に入れていません。次の手順で確かめてください。
+
+#### 実機で Ctrl-C を確かめる手順
+
+1. `sh vm/port/nuttx/build.sh rp2350 usbnsh`（または CI の最新の `pps-rp2350-usbnsh*.uf2`）で作った UF2 を書き込みます（「実機で動かす」の手順）。
+   `build.sh` を使った場合は、`build-nuttx/nuttx/.config` に `CONFIG_TTY_SIGINT=y` があることを確かめます。
+2. 止まらないスクリプトを用意します（`tests/tools/spin.pico` は `println("spinning")` のあと、何もせず数えるだけの `loop`）。
+   PC から `pps upload tests/tools/spin.pico --save /tmp/spin.ppb` で送ります。
+3. 端末（`picocom -b 115200 /dev/ttyACM0`）をつなぎ、`nsh> pps /tmp/spin.ppb` を実行します。`spinning` が出たあと、**Ctrl-C** を押します。
+   期待する結果：`trap: STOPPED at pc=N` が出て `nsh>` に戻ります（`echo $?` で 130）。止まらないときは、`nsh> pps info`・
+   `.config` の `CONFIG_TTY_SIGINT` と `CONFIG_TTY_SIGINT_CHAR`（既定 0x03）を確かめ、結果を報告してください。
+4. 端末を閉じ、PC で `pps upload tests/tools/spin.pico` を実行します。`spinning` が出たあと PC で **Ctrl-C** を押します。
+   期待する結果：`trap: STOPPED at pc=N` と `  at main (tests/tools/spin.pico:7:9)` が出て、`pps upload` が終了コード 130 で終わります。
+   そのあと `nsh>` で `pps selftest` が走る（ボードが固まっていない）ことも確かめてください。
+5. （任意）`tests/tools/spin.pico` の `loop` の中に `delay_ms(1000)` を入れて、`delay_ms` の中でも 1 秒を待たずに止まることを確かめます。
+6. 結果を `bench/README.md` の「実機での確認」に記録してください。
+
 ### 実機で pps FILE を確かめる手順
 
 1. この README の「実機で動かす」で、`usbnsh` の UF2（`pps recv` と tmpfs の入った、2026-12-19 以降のもの）を書き込みます。

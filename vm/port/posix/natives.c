@@ -159,12 +159,11 @@ static pps_status n_micros(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 static pps_status n_delay_ms(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     struct timespec req, rem;
-    (void)vm;
     (void)ret;
     req.tv_sec = (time_t)(args[0] / 1000u);
     req.tv_nsec = (long)(args[0] % 1000u) * 1000000L;
-    while (nanosleep(&req, &rem) != 0 && errno == EINTR) {
-        req = rem;
+    while (nanosleep(&req, &rem) != 0 && errno == EINTR && !pps_stop_requested(vm)) {
+        req = rem; /* 止める要求（SIGINT など）が出ていたら待つのをやめる（DESIGN.md §10.10） */
     }
     return PPS_OK;
 }
@@ -198,6 +197,15 @@ static pps_status n_check(pps_vm *vm, const uint32_t *args, uint32_t *ret)
     return PPS_OK;
 }
 
+/* 止める要求のテスト用：呼んだあとの最初の後ろへの分岐か CALL で PPS_E_STOPPED になる */
+static pps_status n_test_request_stop(pps_vm *vm, const uint32_t *args, uint32_t *ret)
+{
+    (void)args;
+    (void)ret;
+    pps_request_stop(vm);
+    return PPS_OK;
+}
+
 static pps_status n_test_add(pps_vm *vm, const uint32_t *args, uint32_t *ret)
 {
     (void)vm;
@@ -226,6 +234,7 @@ static const struct {
     { "read_byte", 0, 1, 1, { PPS_T_I32 },                       n_read_byte },
     { "check",     1, 0, 2, { PPS_T_VOID, PPS_T_BOOL },          n_check     },
     { "test_add",  2, 1, 3, { PPS_T_I32, PPS_T_I32, PPS_T_I32 }, n_test_add  },
+    { "test_request_stop", 0, 0, 1, { PPS_T_VOID },              n_test_request_stop },
 };
 
 #define N_BASE (sizeof(base) / sizeof(base[0]))

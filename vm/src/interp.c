@@ -149,6 +149,10 @@ static inline void pps_push_frame(uint8_t *fr, uint32_t ret_pc, uint32_t fp, uin
 #define DISPATCH_END   default: goto bad_op; }
 #endif
 
+/* 止める要求（pps_request_stop）：taken な後ろ向きの飛び（rel < 0）と CALL・CALLI で確かめる。
+   ip はオペランドの先頭（命令の先頭は ip - 1）のうちに呼ぶこと。stop は volatile なので毎回読む */
+#define STOP_CHECK(rel) do { if ((rel) < 0 && vm->stop != 0u) { goto stop_req; } } while (0)
+
 /* トラップ：命令の先頭は ip - 1（オペランドを読んでも ip を進める前に呼ぶこと） */
 #define TRAP(status) do { st = (status); goto trap; } while (0)
 
@@ -410,28 +414,43 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
 
         /* ---- 0x40 制御 ---- */
         CASE(JMP) {
-            ip += 2 + pps_s16(pps_rd16(ip));
+            int32_t rel = pps_s16(pps_rd16(ip));
+            STOP_CHECK(rel);
+            ip += 2 + rel;
         } NEXT;
         CASE(JZ) {
-            ip += 2 + (*--sp == 0u ? pps_s16(pps_rd16(ip)) : 0);
+            int32_t rel = (*--sp == 0u ? pps_s16(pps_rd16(ip)) : 0);
+            STOP_CHECK(rel);
+            ip += 2 + rel;
         } NEXT;
         CASE(JNZ) {
-            ip += 2 + (*--sp != 0u ? pps_s16(pps_rd16(ip)) : 0);
+            int32_t rel = (*--sp != 0u ? pps_s16(pps_rd16(ip)) : 0);
+            STOP_CHECK(rel);
+            ip += 2 + rel;
         } NEXT;
         CASE(JMP_S) {
-            ip += 1 + pps_s8(ip[0]);
+            int32_t rel = pps_s8(ip[0]);
+            STOP_CHECK(rel);
+            ip += 1 + rel;
         } NEXT;
         CASE(JZ_S) {
-            ip += 1 + (*--sp == 0u ? pps_s8(ip[0]) : 0);
+            int32_t rel = (*--sp == 0u ? pps_s8(ip[0]) : 0);
+            STOP_CHECK(rel);
+            ip += 1 + rel;
         } NEXT;
         CASE(JNZ_S) {
-            ip += 1 + (*--sp != 0u ? pps_s8(ip[0]) : 0);
+            int32_t rel = (*--sp != 0u ? pps_s8(ip[0]) : 0);
+            STOP_CHECK(rel);
+            ip += 1 + rel;
         } NEXT;
         CASE(TSWITCH) {
             uint32_t n = ip[0];
             const uint8_t *end = ip + 3u + 2u * n;
+            const uint8_t *to;
             a = *--sp;
-            ip = end + pps_s16(pps_rd16(a < n ? ip + 3u + 2u * a : ip + 1));
+            to = end + pps_s16(pps_rd16(a < n ? ip + 3u + 2u * a : ip + 1));
+            STOP_CHECK(to - end);
+            ip = to;
         } NEXT;
         CASE(CALLI) {
             /* 関数の値：番号は実行時の値なので、範囲と型（引数・戻り値の数）をここで確かめる */
@@ -450,6 +469,9 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
             callee = pps_rd16(ip);
             g = pps_func_entry(vm, callee);
         do_call: {
+            if (vm->stop != 0u) {
+                goto stop_req;
+            }
             uint32_t used = (uint32_t)(sp - stack);
             uint32_t extra = (uint32_t)g[5] - g[4]; /* 引数以外のローカル */
             uint32_t fs = pps_func_frame(g);        /* フレーム領域（spec §2） */
@@ -617,7 +639,7 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
         } NEXT;
 
         /* ---- 0x80 比較＋分岐（a = sp[0]、b = sp[1]。成り立てば rel8 だけ飛ぶ） ---- */
-#define BR(cond) do { sp -= 2; ip += 1 + ((cond) ? pps_s8(ip[0]) : 0); } while (0)
+#define BR(cond) do { int32_t rel_; sp -= 2; rel_ = (cond) ? pps_s8(ip[0]) : 0; STOP_CHECK(rel_); ip += 1 + rel_; } while (0)
         CASE(BR_EQ) {
             BR(sp[0] == sp[1]);
         } NEXT;
@@ -743,6 +765,9 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
         }
         NEXT;
 
+    stop_req:
+        vm->stop = 0u;
+        st = PPS_E_STOPPED;
     trap:
         vm->trap_pc = (uint32_t)(ip - 1 - code);
         vm->sp = 0u;

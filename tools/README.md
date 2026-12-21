@@ -76,7 +76,7 @@ loop:                          ; コードラベル（関数内で有効）
 | `; requires: f32` / `; requires: !f32` | VM の構成が合わなければスキップ |
 | `; entry: NAME` | 新しいケースを始め、エクスポート NAME を呼ぶ（書かなければ `main` を呼ぶ 1 ケース） |
 | `; expect: TEXT` | 標準出力の 1 行。順に並べ、出力全体と比べる |
-| `; trap: CODE` | `pps_call` が返すべき状態（`TRAP` `DIV0` `MEM` `BOUNDS` `OOM` `STACK` `BADMOD`） |
+| `; trap: CODE` | `pps_call` が返すべき状態（`TRAP` `DIV0` `MEM` `BOUNDS` `OOM` `STACK` `BADMOD` `STOPPED`） |
 | `; trap-at: LABEL` | トラップした命令の位置（コードラベル） |
 | `; trap-arg: N` | `TRAP` 命令のオペランド |
 | `; backtrace: L1 L2 ...` | トラップしたときの呼び出し元（`CALL`・`CALLI` の位置のラベル、近い方から。空ならなし）。spec/debug.md §2 |

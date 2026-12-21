@@ -175,6 +175,7 @@ pps_status pps_load(pps_vm *vm, const uint8_t *m, uint32_t size)
     pps_status st;
 
     vm->state = 0u;
+    vm->stop = 0u;
     vm->mod = NULL;
     vm->sp = 0u;
     vm->n_frames = 0u;
@@ -239,6 +240,16 @@ int32_t pps_find_global(const pps_vm *vm, const char *name, uint32_t *size)
         }
     }
     return -1;
+}
+
+void pps_request_stop(pps_vm *vm)
+{
+    vm->stop = 1u;
+}
+
+int pps_stop_requested(const pps_vm *vm)
+{
+    return vm->stop != 0u;
 }
 
 uint32_t pps_trap_pc(const pps_vm *vm)

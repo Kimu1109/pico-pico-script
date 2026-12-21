@@ -12,6 +12,8 @@
 //!   レジストリの SERIALCOMM で COM ポートを調べ、1 つだけならそれを使う。
 //! - `--exec CMD`：シリアルポートの代わりに、`sh -c CMD`（Windows は `cmd /C CMD`）の標準入出力と話す
 //!   （NuttX の sim、テストの偽の機器）。
+//! - 実行の出力を流している間に Ctrl-C を押すと、機器に Ctrl-C（0x03）を送ってスクリプトを止め、
+//!   `trap: STOPPED at pc=N` をソースの位置にして `nsh> ` が出るまで（3 秒まで）待つ。終了コードは 130。2 回目はすぐ終える。
 //! - 環境変数 `PPS_UPLOAD_TRACE` があれば、やりとりを標準エラーに出す。
 
 use std::fs::OpenOptions;
@@ -83,12 +85,16 @@ pub fn main(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    // 実行の出力を流している間の Ctrl-C は、機器のスクリプトを止める（DESIGN.md §10.10）。終了コードは 130
+    let _watch = crate::interrupt::watch();
+    opts.interrupt = Some(&crate::interrupt::COUNT);
     let result = match exec {
         Some(cmd) => via_command(&cmd, &module, ppd.as_ref(), &opts),
         None => via_serial(port.as_deref(), &module, ppd.as_ref(), &opts),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,
+        Ok(false) if crate::interrupt::count() > 0 => ExitCode::from(130),
         Ok(false) => ExitCode::from(1),
         Err(e) => {
             eprintln!("pps upload: {e}");
@@ -120,11 +126,12 @@ fn load(inputs: &[String]) -> Result<(Vec<u8>, Option<Ppd>), String> {
 
 fn via_command(cmd: &str, module: &[u8], ppd: Option<&Ppd>, opts: &Options) -> Result<bool, String> {
     let (shell, flag) = if cfg!(windows) { ("cmd", "/C") } else { ("sh", "-c") };
-    let mut child = Command::new(shell)
-        .arg(flag)
-        .arg(cmd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+    let mut command = Command::new(shell);
+    command.arg(flag).arg(cmd).stdin(Stdio::piped()).stdout(Stdio::piped());
+    // 端末の Ctrl-C は前面のプロセスグループ全体に届く。子（NuttX の sim など）は別のグループにして、止めるのは pps upload の役目にする
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command
         .spawn()
         .map_err(|e| format!("{cmd}: {e}"))?;
     let stdout = child.stdout.take().expect("piped stdout");

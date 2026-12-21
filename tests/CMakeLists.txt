@@ -203,6 +203,10 @@ if(PPS_BUILD_TOOLS)
     add_test(NAME tools.pps_upload
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/pps_upload.sh ${PPS_CARGO_DIR}/debug/pps
                      $<TARGET_FILE:pps_nuttx_host> ${CMAKE_BINARY_DIR}/pps_upload ${PROJECT_SOURCE_DIR})
+    # pps_run の Ctrl-C（SIGINT）：止まらないスクリプトを止めて、位置を表示して終了コード 130（DESIGN.md §10.10）
+    add_test(NAME tools.pps_run_sigint
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/pps_run_sigint.sh ${PPS_CARGO_DIR}/debug/pps
+                     $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/pps_run_sigint ${PROJECT_SOURCE_DIR})
 endif()
 
 if(PPS_BUILD_TOOLS)
