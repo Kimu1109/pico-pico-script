@@ -1,0 +1,8 @@
+// ? は while の条件に使えない
+// error: 6:14: '?' cannot be used in a while condition (assign it to a variable inside the loop)
+
+fn g() -> Result<bool, u8> { return Ok(true) }
+fn f() -> Result<i32, u8> {
+    while g()? { }
+    return Ok(1)
+}

@@ -1,0 +1,63 @@
+// P26（DESIGN.md §10.13）：Result<T, E>・Ok・Err・`?`・match・is_ok・is_err・unwrap_or・err_or
+// with: ../../std/std.pico
+// expect: 10110 ok
+// expect: err 0 -1
+// expect: err 1 7
+// expect: ok 40
+// expect: err 0
+// expect: 5 6 1 42 7
+
+enum E: u8 { NoDev, Timeout }
+
+fn read(addr: i32) -> Result<i32, E> {
+    if addr == 0 { return Err(E.NoDev) }
+    if addr > 100 { return Err(E.Timeout) }
+    return Ok(addr * 10)
+}
+
+fn twice(addr: i32) -> Result<i32, E> {
+    var a = read(addr)?
+    var b = read(addr + 1)?
+    return Ok(a + b + read(1)? * 1000)
+}
+
+fn parse_flag(x: i32) -> Result<bool, u8> {
+    if x < 0 { return Err(7) }
+    return Ok(x != 0)
+}
+
+fn show(r: Result<i32, E>) {
+    match r {
+        Ok(v) => println("ok ", v)
+        Err(e) => {
+            println("err ", e as i32)
+        }
+    }
+}
+
+// ループの中の ? と、条件の中の ?
+fn sum_to(n: i32) -> Result<i32, E> {
+    var s = 0
+    for i in 1..=n {
+        s += read(i)? / 10
+    }
+    return Ok(s)
+}
+
+fn chain(x: i32) -> Result<i32, u8> {
+    var f = parse_flag(x)?
+    if parse_flag(x - 1)? { return Ok(42) }
+    return Ok(if f { 1 } else { 0 })
+}
+
+export fn main() {
+    var r = twice(5)
+    println(unwrap_or(r, -1), " ", if is_ok(r) { "ok" } else { "err" })
+    var q = twice(0)
+    println(if is_err(q) { "err" } else { "ok" }, " ", err_or(q, E.Timeout) as i32, " ", unwrap_or(q, -1))
+    var z = twice(100)
+    println("err ", err_or(z, E.NoDev) as i32, " ", err_or(parse_flag(-1), 0))
+    show(read(4))
+    show(read(0))
+    println(unwrap_or(sum_to(3), -1) - 1, " ", unwrap_or(sum_to(3), -1), " ", unwrap_or(chain(1), 9), " ", unwrap_or(chain(2), 9), " ", err_or(chain(-1), 0))
+}

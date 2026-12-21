@@ -1,0 +1,4 @@
+// Result はグローバル変数にできない
+// error: 4:5: global variables cannot be Result (use it as a local variable, parameter or return value)
+
+var r: Result<i32, u8> = Ok(1)

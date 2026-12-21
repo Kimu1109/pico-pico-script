@@ -1,0 +1,6 @@
+// Ok・Err は型が文脈から決まるところだけ
+// error: 5:13: 'Ok' needs the Result type from its context (a return value, an argument, or a variable with a type)
+
+fn f() {
+    var x = Ok(1)
+}

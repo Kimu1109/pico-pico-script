@@ -16,7 +16,7 @@ pub fn parse(toks: Vec<Token>) -> Res<Vec<Decl>> {
 /// 構文解析する。エラーがあれば区切りまで読み飛ばして続け、`max` 個まで集める（DESIGN.md §5）。
 /// エラーがあったときの構文木は、読み飛ばした部分を除いたもの（言語サーバーの解析に使う）
 pub fn parse_recover(toks: Vec<Token>, max: usize) -> (Vec<Decl>, Vec<Diag>) {
-    let mut p = Parser { toks, i: 0, depth: 0, no_struct: false, errors: Vec::new(), max, stopped: false };
+    let mut p = Parser { toks, i: 0, depth: 0, no_struct: false, errors: Vec::new(), max, stopped: false, result_match: 0 };
     let mut decls = Vec::new();
     loop {
         p.skip_newlines();
@@ -55,6 +55,8 @@ struct Parser {
     max: usize,
     /// 上限に達した
     stopped: bool,
+    /// Result の match が作る名前のない変数の連番
+    result_match: u32,
 }
 
 /// 入れ子の上限。これより深いソースはエラーにする。
@@ -369,6 +371,21 @@ impl Parser {
         match self.peek().clone() {
             Tok::Ident(s) => {
                 let pos = self.next().pos;
+                if s == "Result" && self.is_p("<") {
+                    self.next();
+                    let mut args = Vec::new();
+                    loop {
+                        self.enter()?;
+                        let a = self.ty();
+                        self.depth -= 1;
+                        args.push(a?);
+                        if self.eat_p(">") {
+                            break;
+                        }
+                        self.expect_p(",")?;
+                    }
+                    return Ok(TypeExpr::Generic(s, args, pos));
+                }
                 Ok(TypeExpr::Named(s, pos))
             }
             _ => self.unexpected("a type"),
@@ -478,6 +495,10 @@ impl Parser {
                 let subject = self.head_expr()?;
                 self.skip_newlines();
                 self.expect_p("{")?;
+                self.skip_newlines();
+                if matches!(self.peek(), Tok::Ident(n) if n == "Ok" || n == "Err") && self.peek_at(1) == &Tok::P("(") {
+                    return self.result_match(subject, pos);
+                }
                 let (mut arms, mut els) = (Vec::new(), None);
                 loop {
                     self.skip_newlines();
@@ -670,6 +691,65 @@ impl Parser {
     }
 
     /// 文の見出しの式（後ろに `{` が続くので、構造体リテラルは括弧に入れる）
+    /// `match r { Ok(v) => ... Err(e) => ... }`（DESIGN.md §10.13）：
+    /// `{ var $m = r; if is_ok($m) { var v = $ok_val($m) ... } else { var e = $err_val($m) ... } }` に書き直す
+    fn result_match(&mut self, subject: Expr, pos: Pos) -> Res<Stmt> {
+        let mut arms: [Option<(String, Pos, Block)>; 2] = [None, None];
+        loop {
+            self.skip_newlines();
+            if self.eat_p("}") {
+                break;
+            }
+            let apos = self.pos();
+            let Tok::Ident(kind) = self.peek().clone() else { return self.unexpected("'Ok(name)' or 'Err(name)'") };
+            if kind != "Ok" && kind != "Err" {
+                return self.unexpected("'Ok(name)' or 'Err(name)'");
+            }
+            self.next();
+            self.expect_p("(")?;
+            let (name, npos) = self.ident()?;
+            self.expect_p(")")?;
+            self.expect_p("=>")?;
+            let body = if self.is_p("{") {
+                self.block()?
+            } else {
+                if self.peek() == &Tok::Newline {
+                    return self.unexpected("a statement or '{' on the same line");
+                }
+                self.enter()?;
+                let s = self.stmt();
+                self.depth -= 1;
+                let s = s?;
+                Block { end: s.pos, stmts: vec![s] }
+            };
+            self.end_of_item()?;
+            let k = (kind == "Err") as usize;
+            if arms[k].is_some() {
+                return err(apos, format!("the '{kind}' arm is given more than once"));
+            }
+            arms[k] = Some((name, npos, body));
+        }
+        let [Some(ok), Some(er)] = arms else {
+            return err(pos, "a match on a Result needs both an 'Ok(name)' arm and an 'Err(name)' arm");
+        };
+        self.result_match += 1;
+        let m = format!("${}", self.result_match);
+        let id = |s: &str| Expr { kind: ExprKind::Ident(s.to_string()), pos };
+        let call = |f: &str, x: &str| Expr { kind: ExprKind::Call(f.to_string(), vec![id(x)]), pos };
+        let branch = |f: &str, (name, npos, mut body): (String, Pos, Block)| {
+            let bind = Stmt { kind: StmtKind::Var { name, name_pos: npos, ty: None, init: Some(call(f, &m)) }, pos: npos };
+            body.stmts.insert(0, bind);
+            body
+        };
+        let decl = Stmt { kind: StmtKind::Var { name: m.clone(), name_pos: pos, ty: None, init: Some(subject) }, pos };
+        let then = branch("$ok_val", ok);
+        let els = branch("$err_val", er);
+        let end = els.end;
+        let cond = call("is_ok", &m);
+        let ifs = Stmt { kind: StmtKind::If { cond, then, els: Some(Box::new(Stmt { kind: StmtKind::Block(els), pos })) }, pos };
+        Ok(Stmt { kind: StmtKind::Block(Block { stmts: vec![decl, ifs], end }), pos })
+    }
+
     fn head_expr(&mut self) -> Res<Expr> {
         let saved = std::mem::replace(&mut self.no_struct, true);
         let e = self.expr();
@@ -802,6 +882,9 @@ impl Parser {
                 let Some(idx) = lo else { unreachable!() };
                 self.expect_p("]")?;
                 e = Expr { kind: ExprKind::Index(Box::new(e), Box::new(idx)), pos };
+            } else if self.is_p("?") {
+                let pos = self.next().pos;
+                e = Expr { kind: ExprKind::Try(Box::new(e)), pos };
             } else if self.is_p(".") {
                 let pos = self.next().pos;
                 let (f, _) = self.ident()?;
@@ -854,7 +937,7 @@ impl Parser {
                     match part {
                         FPart::Lit(s) => out.push(FPartE::Lit(s)),
                         FPart::Expr(toks, spec) => {
-                            let mut p = Parser { toks, i: 0, depth: self.depth, no_struct: false, errors: Vec::new(), max: 1, stopped: false };
+                            let mut p = Parser { toks, i: 0, depth: self.depth, no_struct: false, errors: Vec::new(), max: 1, stopped: false, result_match: 0 };
                             let e = p.expr()?;
                             p.skip_newlines();
                             if p.peek() != &Tok::Eof {

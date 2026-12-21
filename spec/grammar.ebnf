@@ -25,7 +25,8 @@ type        = IDENT                                            (* bool i8 u8 i16
             | '[' type ';' expr ']'                            (* 配列。長さは整数の定数式 *)
             | '&' [ 'mut' ] '[' type ']'                       (* スライス *)
             | '&' [ 'mut' ] type                               (* 参照（`&[T; N]` は配列への参照） *)
-            | 'fn' '(' [ type { ',' type } [ ',' ] ] ')' [ '->' type ] ;   (* 関数の型 *)
+            | 'fn' '(' [ type { ',' type } [ ',' ] ] ')' [ '->' type ]    (* 関数の型 *)
+            | 'Result' '<' type ',' type '>' ;                 (* Result<T, E>。引数・ローカル・戻り値だけ。DESIGN.md §10.13 *)
 
 block       = { NL } '{' { NL } [ stmt { NL { NL } stmt } { NL } ] '}' ;   (* 最後の文の後は NL なしで '}' でもよい *)
 stmt        = var_decl
@@ -69,7 +70,8 @@ unary       = ( '-' | '!' | '~' | '&' [ 'mut' ] | '*' ) unary | postfix ;   (* &
 postfix     = primary { '[' expr ']'                           (* 添字 *)
                       | '[' [ expr ] '..' [ expr ] ']'         (* 範囲 a[i..j]・a[..j]・a[i..]・a[..] *)
                       | '.' IDENT                              (* フィールド、.len、enum の値 E.V *)
-                      | '(' [ expr { ',' expr } [ ',' ] ] ')' } ;   (* 呼び出し（関数の名前・関数の値） *)
+                      | '(' [ expr { ',' expr } [ ',' ] ] ')'  (* 呼び出し（関数の名前・関数の値） *)
+                      | '?' } ;                                (* Result の Err ならその場で return Err（DESIGN.md §10.13） *)
 primary     = INT | FLOAT | CHAR | STRING | FSTRING | 'true' | 'false' | IDENT
             | '(' expr ')'
             | IDENT '{' { NL } [ field_init { { NL } ',' { NL } field_init } [ { NL } ',' ] { NL } ] '}'   (* 構造体リテラル。head では書けない *)
@@ -80,7 +82,9 @@ field_init  = IDENT ':' expr ;                                 (* フィール�
 if_expr     = 'if' head if_branch { NL } 'else' ( if_expr | if_branch ) ;   (* DESIGN.md §4.10。文の先頭の if は if_stmt *)
 if_branch   = { NL } '{' { NL } expr { NL } '}' ;
 
-(* 組み込みの min max abs assert trap format print println f32_bits f32_from_bits は IDENT の呼び出しとして書く（名前は予約）。 *)
+(* 組み込みの min max abs assert trap format print println f32_bits f32_from_bits Ok Err is_ok is_err unwrap_or err_or は
+   IDENT の呼び出しとして書く（名前は予約）。Result の match（`match r { Ok(v) => ... Err(e) => ... }`）は、構文としては
+   match_stmt の腕のパターンが `Ok(IDENT)`・`Err(IDENT)` になるだけで、パーサーが if と変数の宣言に書き直す。 *)
 
 (* 字句（DESIGN.md §4.1） *)
 IDENT       = ( letter | '_' ) { letter | digit | '_' } ;      (* 予約語を除く *)

@@ -1,0 +1,7 @@
+// ? は Result を返す関数の中だけ
+// error: 6:15: '?' can only be used in a function that returns a Result
+
+fn g() -> Result<i32, u8> { return Ok(1) }
+fn f() -> i32 {
+    return g()? + 1
+}

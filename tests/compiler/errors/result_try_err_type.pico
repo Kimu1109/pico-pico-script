@@ -1,0 +1,8 @@
+// ? はエラーの型が同じときだけ
+// error: 6:16: '?' passes the error on, but the error types differ: u8 and the function's u16
+
+fn g() -> Result<i32, u8> { return Ok(1) }
+fn f() -> Result<i32, u16> {
+    var x = g()?
+    return Ok(x)
+}

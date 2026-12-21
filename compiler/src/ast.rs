@@ -12,6 +12,8 @@ pub enum TypeExpr {
     Slice(Box<TypeExpr>, bool, Pos),
     /// fn(T, ...) -> R
     Fn(Vec<TypeExpr>, Option<Box<TypeExpr>>, Pos),
+    /// Result<T, E>（DESIGN.md §10.13）
+    Generic(String, Vec<TypeExpr>, Pos),
 }
 
 impl TypeExpr {
@@ -21,7 +23,8 @@ impl TypeExpr {
             | TypeExpr::Array(_, _, p)
             | TypeExpr::Ref(_, _, p)
             | TypeExpr::Slice(_, _, p)
-            | TypeExpr::Fn(_, _, p) => *p,
+            | TypeExpr::Fn(_, _, p)
+            | TypeExpr::Generic(_, _, p) => *p,
         }
     }
 }
@@ -118,6 +121,10 @@ pub enum ExprKind {
     ArrayRep(Box<Expr>, Box<Expr>),
     /// NAME { f: e, ... }
     StructLit(String, Vec<(String, Pos, Expr)>),
+    /// e?（Result の Err ならその場で return Err。DESIGN.md §10.13）
+    Try(Box<Expr>),
+    /// `?` を文の先頭に出して取っておいた値（コンパイラの内部用。hidden_vals の番号）
+    Hidden(usize),
 }
 
 /// f"..." の部分

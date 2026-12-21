@@ -1,0 +1,4 @@
+// Result は構造体のフィールドにできない
+// error: 4:15: fields cannot be Result (use it as a local variable, parameter or return value)
+
+struct S { r: Result<i32, u8> }

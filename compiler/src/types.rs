@@ -27,6 +27,8 @@ pub enum Ty {
     Slice(Box<Ty>, bool),
     /// 関数の値 fn(T...) -> R（関数番号。メモリ上は u16。DESIGN.md §4.7）
     Fn(Vec<Ty>, Option<Box<Ty>>),
+    /// Result<T, E>（2 セル：タグ 0=Ok・1=Err、値。T・E は 1 セルの型。DESIGN.md §10.13）
+    Result(Box<Ty>, Box<Ty>),
 }
 
 static FN_REPR: Ty = Ty::U16;
@@ -91,7 +93,7 @@ impl Ty {
 
     /// 引数・ローカル・戻り値・スカラーのグローバルに置ける型（スカラー・参照・スライス）
     pub fn is_value(&self) -> bool {
-        self.is_scalar() || matches!(self, Ty::Ref(..) | Ty::Slice(..))
+        self.is_scalar() || matches!(self, Ty::Ref(..) | Ty::Slice(..) | Ty::Result(..))
     }
 
     /// str（&[u8]・&mut [u8]）か
@@ -101,7 +103,7 @@ impl Ty {
 
     /// 値のセル数（スライスは 2）
     pub fn cells(&self) -> u32 {
-        if matches!(self, Ty::Slice(..)) {
+        if matches!(self, Ty::Slice(..) | Ty::Result(..)) {
             2
         } else {
             1

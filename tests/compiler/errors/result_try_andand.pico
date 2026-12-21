@@ -1,0 +1,8 @@
+// ? は && の右側に使えない
+// error: 6:24: '?' cannot be used in the right side of && or ||, or in a branch of an if expression
+
+fn g() -> Result<bool, u8> { return Ok(true) }
+fn f() -> Result<i32, u8> {
+    var x = true && g()?
+    return Ok(1)
+}

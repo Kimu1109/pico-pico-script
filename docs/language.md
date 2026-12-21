@@ -798,6 +798,49 @@ NuttX の実機には `pps upload prog.pico std/std.pico` で送って実行で�
 NuttX の NSH では Ctrl-C、`pps upload` では PC で Ctrl-C を押します（終了コードは 130）。`delay_ms` の中は待つのをやめて、次の周回で止まります。
 ネイティブ関数の中ではすぐには止まりません。止めたあとも、グローバル変数はそのまま残り、`pps_call` を続けて呼べます。
 
+### 失敗を値で返す（`Result`）
+
+トラップはスクリプトを止めてしまうので、失敗してもよい処理は `Result<T, E>` で成功か失敗かを返します。例外のような巻き戻しはなく、
+戻り値のただの 2 セル（タグと値）です。`T`・`E` は 1 セルの型（`bool`・整数・`f32`・`enum`・関数の値・参照）で、引数・ローカル・戻り値にだけ使えます
+（グローバル変数・構造体のフィールド・配列の要素・ネイティブ関数の戻り値にはできません）。
+
+```pico
+enum Fault: u8 { NoDevice, Timeout }
+
+fn read_temp(addr: i32) -> Result<i32, Fault> {
+    if addr == 0 { return Err(Fault.NoDevice) }
+    if addr > 100 { return Err(Fault.Timeout) }
+    return Ok(addr * 10)
+}
+
+fn average(a: i32, b: i32) -> Result<i32, Fault> {
+    var x = read_temp(a)?                 // Err ならここで return Err(...)
+    return Ok((x + read_temp(b)?) / 2)    // 式の中にも書ける
+}
+
+fn report(r: Result<i32, Fault>) -> i32 {
+    match r {
+        Ok(v) => return v
+        Err(e) => return -(e as i32) - 1
+    }
+}
+
+export fn main() {
+    var r = average(3, 5)
+    var ok = is_ok(r)                       // is_err(r) も
+    var t = unwrap_or(r, -1)                // Ok の値、Err なら -1
+    var f = err_or(r, Fault.Timeout)        // Err の値、Ok なら Timeout
+    report(r)
+}
+```
+
+- `Ok(x)`・`Err(e)` は型が文脈（戻り値・引数・型を書いた変数）から決まるところにだけ書けます。`var x = Ok(1)` はエラーです。
+- `e?` は、`e` が `Err` ならその場で同じ `Err` を返す書き方です。`e` の `Result` の `E` と、今の関数の戻り値の `E` が同じ型でなければなりません。
+  `?` は、含まれる**文の先頭で**、現れた順に評価されます（`f(a(), g()?)` の `g()?` は `a()` より先）。
+  `&&`・`||` の右側、`if` 式の枝、`while` の条件の中には書けません（毎回・必ず評価されないため。ループの中で変数に入れてください）。
+- `match r { Ok(v) => ... Err(e) => ... }` は `Ok` と `Err` の両方の腕が要ります。`v`・`e` は腕の中のローカル変数です。
+- `Result` を受け取らずに捨てても警告は出ません。`is_ok`・`unwrap_or` などで確かめるか `?` を付けてください。
+
 ## 15. ないもの
 
-文字列の連結（`format` でバッファに書くことはできる。数値への変換は `std/str.pico` の `parse_i32` など）、ヒープ（`new`）、クロージャ、例外、64bit 整数はありません（DESIGN.md §1・§9）。配列・構造体を値として渡す・返すこともできません（参照で渡す）。
+文字列の連結（`format` でバッファに書くことはできる。数値への変換は `std/str.pico` の `parse_i32` など）、ヒープ（`new`）、クロージャ（かわりに関数の値と状態への参照の組。§9）、例外（かわりに `Result` と `?`。§14）、64bit 整数はありません（DESIGN.md §1・§9）。配列・構造体を値として渡す・返すこともできません（参照で渡す）。

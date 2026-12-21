@@ -191,6 +191,10 @@ enum TE {
     Range(Box<TE>, Option<Box<TE>>, Option<Box<TE>>, u32),
     /// str どうしの比較（隠れた関数を呼ぶ。true なら !=）
     StrEq(Box<TE>, Box<TE>, bool),
+    /// Result の is_ok（true）・is_err（false）
+    ResTag(Box<TE>, bool),
+    /// unwrap_or・err_or：Result（2 セル）、タグが一致しないときの値、一致するタグ
+    ResOr(Box<TE>, Box<TE>, u32),
     /// 値を残さない式の並び（print・println）
     Seq(Vec<TE>),
     /// format（DESIGN.md §4.10）：バッファ（2 セル）と、位置を返す呼び出しの並び。呼び出しの引数の
@@ -438,7 +442,10 @@ struct Local {
 }
 
 /// 組み込みの関数の名前（予約。DESIGN.md §4.7）
-pub const BUILTINS: &[&str] = &["min", "max", "abs", "assert", "trap", "print", "println", "format", "f32_bits", "f32_from_bits"];
+pub const BUILTINS: &[&str] = &[
+    "min", "max", "abs", "assert", "trap", "print", "println", "format", "f32_bits", "f32_from_bits", "Ok", "Err", "is_ok", "is_err",
+    "unwrap_or", "err_or",
+];
 
 /// 配列の要素の番地の再利用（DESIGN.md §4.6）：`base[i]` の番地を隠れローカルに残したもの
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -547,6 +554,8 @@ pub struct Compiler<'a> {
     bad_names: HashSet<String>,
     /// format のコードを作っている間のバッファ（ref・要素数）と位置（DESIGN.md §4.10）
     fmt_ctx: Option<(TE, TE, TE)>,
+    /// `?` を文の先頭に出して取っておいた値（ExprKind::Hidden の番号。DESIGN.md §10.13）
+    hidden_vals: Vec<(TE, Ty)>,
 }
 
 fn kw_type_name(n: &str) -> bool {
@@ -588,6 +597,35 @@ fn pure_init(e: &Expr) -> bool {
     }
 }
 
+/// 文の（その文の直下の）式に `?` があるか
+fn stmt_has_try(s: &Stmt) -> bool {
+    match &s.kind {
+        StmtKind::Var { init: Some(e), .. } | StmtKind::Expr(e) | StmtKind::Return(Some(e)) => expr_has_try(e),
+        StmtKind::Assign { target, value, .. } => expr_has_try(target) || expr_has_try(value),
+        StmtKind::If { cond, .. } | StmtKind::While { cond, .. } => expr_has_try(cond),
+        StmtKind::Match { subject, .. } => expr_has_try(subject),
+        StmtKind::For { start, end, .. } => expr_has_try(start) || expr_has_try(end),
+        _ => false,
+    }
+}
+
+fn expr_has_try(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Try(_) => true,
+        ExprKind::Unary(_, x) | ExprKind::Cast(x, _) | ExprKind::Field(x, _) | ExprKind::Paren(x) | ExprKind::Ref(x, _) | ExprKind::Deref(x) => {
+            expr_has_try(x)
+        }
+        ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) | ExprKind::ArrayRep(a, b) => expr_has_try(a) || expr_has_try(b),
+        ExprKind::Range(x, a, b) => expr_has_try(x) || a.iter().chain(b).any(|y| expr_has_try(y)),
+        ExprKind::Call(_, xs) | ExprKind::ArrayLit(xs) => xs.iter().any(expr_has_try),
+        ExprKind::CallV(f, xs) => expr_has_try(f) || xs.iter().any(expr_has_try),
+        ExprKind::StructLit(_, fs) => fs.iter().any(|(_, _, x)| expr_has_try(x)),
+        ExprKind::If(c, a, b) => expr_has_try(c) || expr_has_try(a) || expr_has_try(b),
+        ExprKind::FStr(ps) => ps.iter().any(|p| matches!(p, FPartE::Expr(x, _) if expr_has_try(x))),
+        _ => false,
+    }
+}
+
 fn new_compiler(decls: &[Decl], fmap: Option<Vec<Option<u16>>>) -> Compiler<'_> {
     Compiler {
         decls,
@@ -621,6 +659,7 @@ fn new_compiler(decls: &[Decl], fmap: Option<Vec<Option<u16>>>) -> Compiler<'_> 
         max_errors: 1,
         bad_names: HashSet::new(),
         fmt_ctx: None,
+        hidden_vals: Vec::new(),
     }
 }
 
@@ -833,6 +872,11 @@ impl<'a> Compiler<'a> {
                         continue;
                     }
                 };
+                if matches!(t, Ty::Result(..)) {
+                    let e = Diag::new(d.pos, "global variables cannot be Result (use it as a local variable, parameter or return value)");
+                    self.report_decl(self.globals[i].decl, e, &[], &[])?;
+                    continue;
+                }
                 // 1 セルの参照には空にあたる値がない（スライスと str は空で始まる。DESIGN.md §4.8）
                 if init.is_none() && self.has_ref(&t) {
                     let e = Diag::new(d.pos, format!("a variable of type {} needs an initial value", self.tn(&t)));
@@ -1226,6 +1270,7 @@ impl<'a> Compiler<'a> {
             Ty::Enum(i, _) => self.decls[self.enums[*i].decl].name.clone(),
             Ty::Ref(t, m) => format!("&{}{}", if *m { "mut " } else { "" }, self.tn(t)),
             Ty::Slice(t, m) => format!("&{}[{}]", if *m { "mut " } else { "" }, self.tn(t)),
+            Ty::Result(t, e) => format!("Result<{}, {}>", self.tn(t), self.tn(e)),
             Ty::Fn(ps, r) => {
                 let ps: Vec<String> = ps.iter().map(|p| self.tn(p)).collect();
                 match r {
@@ -1321,6 +1366,19 @@ impl<'a> Compiler<'a> {
                 }
                 Ok(Ty::Slice(Box::new(t), *m))
             }
+            TypeExpr::Generic(name, args, pos) => {
+                if name != "Result" || args.len() != 2 {
+                    return err(*pos, "'Result' takes two types: Result<T, E>");
+                }
+                let t = self.resolve_ty(&args[0])?;
+                let e = self.resolve_ty(&args[1])?;
+                for (x, a) in [(&t, &args[0]), (&e, &args[1])] {
+                    if !(x.is_scalar() || matches!(x, Ty::Ref(..))) {
+                        return err(a.pos(), format!("Result can hold a one-cell type (bool, integer, f32, enum, function or reference), not {}", self.tn(x)));
+                    }
+                }
+                Ok(Ty::Result(Box::new(t), Box::new(e)))
+            }
             TypeExpr::Fn(params, ret, _) => {
                 let mut ps = Vec::new();
                 for p in params {
@@ -1341,6 +1399,9 @@ impl<'a> Compiler<'a> {
             }
             TypeExpr::Array(elem, n, pos) => {
                 let et = self.resolve_ty(elem)?;
+                if matches!(et, Ty::Result(..)) {
+                    return err(elem.pos(), "arrays of Result are not allowed");
+                }
                 let len = self.const_int(n)?;
                 if len < 1 {
                     return err(n.pos, "array length must be at least 1");
@@ -1386,8 +1447,8 @@ impl<'a> Compiler<'a> {
         if let (Some(Ty::Fn(..)), Some(rt)) = (&r, ret) {
             return err(rt.pos(), "a native function cannot return a function value");
         }
-        if let (Some(Ty::Slice(..)), Some(rt)) = (&r, ret) {
-            return err(rt.pos(), "a native function cannot return a slice or str (a native returns one cell)");
+        if let (Some(Ty::Slice(..) | Ty::Result(..)), Some(rt)) = (&r, ret) {
+            return err(rt.pos(), "a native function cannot return a slice, str or Result (a native returns one cell)");
         }
         self.externs[i].params = ps;
         self.externs[i].strs = strs;
@@ -1503,6 +1564,9 @@ impl<'a> Compiler<'a> {
                 return err(f.pos, format!("duplicate field '{}'", f.name));
             }
             let t = self.resolve_ty(&f.ty)?;
+            if matches!(t, Ty::Result(..)) {
+                return err(f.ty.pos(), "fields cannot be Result (use it as a local variable, parameter or return value)");
+            }
             let a = self.align_of(&t);
             off = off.div_ceil(a) * a;
             out.push((f.name.clone(), t.clone(), off));
@@ -2351,7 +2415,7 @@ impl<'a> Compiler<'a> {
             ExprKind::Paren(x) => self.check(x, hint),
             ExprKind::Ident(n) => match self.lookup_at(n, e.pos) {
                 None => err(e.pos, format!("unknown name '{n}'")),
-                Some(Found::Local(s, t @ Ty::Slice(..))) => {
+                Some(Found::Local(s, t @ (Ty::Slice(..) | Ty::Result(..)))) => {
                     Ok((TE::Pair(Box::new(TE::Local(s)), Box::new(TE::Local(s + 1))), t))
                 }
                 Some(Found::Local(s, t)) => Ok((TE::Local(s), t)),
@@ -2530,6 +2594,8 @@ impl<'a> Compiler<'a> {
                 Ok((slice_len(te), Ty::I32))
             }
             ExprKind::Range(x, a, b) => self.range(x, a.as_deref(), b.as_deref(), false, e.pos),
+            ExprKind::Hidden(i) => Ok(self.hidden_vals[*i].clone()),
+            ExprKind::Try(_) => err(e.pos, "'?' cannot be used here (it can be used in a statement of a function, but not in a constant, a global initializer, or the right side of && and ||)"),
             ExprKind::Index(..) | ExprKind::Field(..) => {
                 let (p, t) = self.place(e)?;
                 if let Ty::Slice(..) = t {
@@ -2906,7 +2972,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn call(&mut self, n: &str, args: &[Expr], pos: Pos, hint: Option<&Ty>) -> Res<(TE, Option<Ty>)> {
-        if BUILTINS.contains(&n) {
+        if BUILTINS.contains(&n) || n.starts_with('$') {
             return self.builtin(n, args, pos, hint);
         }
         if self.const_ctx {
@@ -3003,7 +3069,7 @@ impl<'a> Compiler<'a> {
             return self.format(args, pos);
         }
         let want = match n {
-            "min" | "max" => 2,
+            "min" | "max" | "unwrap_or" | "err_or" => 2,
             _ => 1,
         };
         if args.len() != want {
@@ -3043,6 +3109,40 @@ impl<'a> Compiler<'a> {
                     return Ok((TE::Const(r), Some(t)));
                 }
                 Ok((TE::Abs(Box::new(ta), t.clone()), Some(t)))
+            }
+            "Ok" | "Err" => {
+                let Some(h @ Ty::Result(t, e)) = hint else {
+                    return err(pos, format!("'{n}' needs the Result type from its context (a return value, an argument, or a variable with a type)"));
+                };
+                let want = if n == "Ok" { t } else { e };
+                let (te, ty) = self.check(&args[0], Some(want))?;
+                let te = self.conv(want, te, &ty, args[0].pos)?;
+                let tag = (n == "Err") as u32;
+                Ok((TE::Pair(Box::new(TE::Const(tag)), Box::new(te)), Some(h.clone())))
+            }
+            // match r { Ok(v) => ... Err(e) => ... } の変数の値（パーサーが書き直したものだけ）
+            "$ok_val" | "$err_val" => {
+                let (te, ty) = self.check(&args[0], None)?;
+                let Ty::Result(t, e) = &ty else { return err(pos, format!("match with Ok(..) and Err(..) needs a Result, found {}", self.tn(&ty))) };
+                let vt = if n == "$ok_val" { t } else { e };
+                Ok((slice_len(te), Some((**vt).clone())))
+            }
+            "is_ok" | "is_err" => {
+                let (te, ty) = self.check(&args[0], None)?;
+                if !matches!(ty, Ty::Result(..)) {
+                    return err(args[0].pos, format!("'{n}' needs a Result, found {}", self.tn(&ty)));
+                }
+                Ok((TE::ResTag(Box::new(te), n == "is_ok"), Some(Ty::Bool)))
+            }
+            "unwrap_or" | "err_or" => {
+                let (te, ty) = self.check(&args[0], None)?;
+                let Ty::Result(t, e) = &ty else {
+                    return err(args[0].pos, format!("'{n}' needs a Result, found {}", self.tn(&ty)));
+                };
+                let (want, tag) = if n == "unwrap_or" { (&**t, 0) } else { (&**e, 1) };
+                let (d, dt) = self.check(&args[1], Some(want))?;
+                let d = self.conv(want, d, &dt, args[1].pos)?;
+                Ok((TE::ResOr(Box::new(te), Box::new(d), tag), Some(want.clone())))
             }
             "f32_bits" | "f32_from_bits" => {
                 // f32 のビット列の読み替え（DESIGN.md §4.7）：セルはそのままで型だけを変える（命令は出さない）
@@ -3945,7 +4045,117 @@ impl<'a> Compiler<'a> {
         Ok(te)
     }
 
+    /// 文。式の中の `?` は、その文の先頭で評価して取っておく（DESIGN.md §10.13）
     fn stmt(&mut self, s: &Stmt) -> Res<()> {
+        if stmt_has_try(s) {
+            self.em().mark(s.pos);
+            let mut s2 = s.clone();
+            self.hoist_stmt(&mut s2)?;
+            return self.stmt_core(&s2);
+        }
+        self.stmt_core(s)
+    }
+
+    fn hoist_stmt(&mut self, s: &mut Stmt) -> Res<()> {
+        match &mut s.kind {
+            StmtKind::Var { init: Some(e), .. } => self.hoist(e, false),
+            StmtKind::Assign { target, value, .. } => {
+                self.hoist(value, false)?;
+                self.hoist(target, false)
+            }
+            StmtKind::Expr(e) => self.hoist(e, false),
+            StmtKind::Return(Some(e)) => self.hoist(e, false),
+            StmtKind::If { cond, .. } => self.hoist(cond, false),
+            StmtKind::Match { subject, .. } => self.hoist(subject, false),
+            StmtKind::For { start, end, .. } => {
+                self.hoist(start, false)?;
+                self.hoist(end, false)
+            }
+            StmtKind::While { cond, .. } if expr_has_try(cond) => {
+                err(cond.pos, "'?' cannot be used in a while condition (assign it to a variable inside the loop)")
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// e の中の `?` を、出てくる順に評価して Hidden に置き換える。&& や || の右側・if 式の枝の中では使えない（評価されない
+    /// ことがあるため）
+    fn hoist(&mut self, e: &mut Expr, cond: bool) -> Res<()> {
+        match &mut e.kind {
+            ExprKind::Try(inner) => {
+                if cond {
+                    return err(e.pos, "'?' cannot be used in the right side of && or ||, or in a branch of an if expression");
+                }
+                self.hoist(inner, false)?;
+                let pos = e.pos;
+                let idx = self.hoist_one(inner, pos)?;
+                e.kind = ExprKind::Hidden(idx);
+                Ok(())
+            }
+            ExprKind::Unary(_, x) | ExprKind::Cast(x, _) | ExprKind::Field(x, _) | ExprKind::Paren(x) | ExprKind::Ref(x, _) | ExprKind::Deref(x) => {
+                self.hoist(x, cond)
+            }
+            ExprKind::Binary(o, a, b) => {
+                self.hoist(a, cond)?;
+                self.hoist(b, cond || matches!(o, BinOp::AndAnd | BinOp::OrOr))
+            }
+            ExprKind::Index(a, b) | ExprKind::ArrayRep(a, b) => {
+                self.hoist(a, cond)?;
+                self.hoist(b, cond)
+            }
+            ExprKind::Range(x, a, b) => {
+                self.hoist(x, cond)?;
+                for y in a.iter_mut().chain(b.iter_mut()) {
+                    self.hoist(y, cond)?;
+                }
+                Ok(())
+            }
+            ExprKind::Call(_, args) | ExprKind::ArrayLit(args) => args.iter_mut().try_for_each(|a| self.hoist(a, cond)),
+            ExprKind::CallV(f, args) => {
+                self.hoist(f, cond)?;
+                args.iter_mut().try_for_each(|a| self.hoist(a, cond))
+            }
+            ExprKind::StructLit(_, fs) => fs.iter_mut().try_for_each(|(_, _, x)| self.hoist(x, cond)),
+            ExprKind::If(c, a, b) => {
+                self.hoist(c, cond)?;
+                self.hoist(a, true)?;
+                self.hoist(b, true)
+            }
+            ExprKind::FStr(ps) => ps.iter_mut().try_for_each(|p| match p {
+                FPartE::Expr(x, _) => self.hoist(x, cond),
+                _ => Ok(()),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// `inner?` を 1 つ：inner を評価し、Err ならその場で Err を返す。Ok の値を hidden_vals に置いて番号を返す
+    fn hoist_one(&mut self, inner: &Expr, pos: Pos) -> Res<usize> {
+        let (te, ty) = self.check(inner, None)?;
+        let Ty::Result(t, e) = &ty else {
+            return err(pos, format!("'?' needs a Result, found {}", self.tn(&ty)));
+        };
+        let fx = self.fx.as_ref().unwrap();
+        match &fx.ret {
+            Some(Ty::Result(_, e2)) if e2 == e => {}
+            Some(Ty::Result(_, e2)) => {
+                let (a, b) = (self.tn(e), self.tn(e2));
+                return err(pos, format!("'?' passes the error on, but the error types differ: {a} and the function's {b}"));
+            }
+            _ => return err(pos, "'?' can only be used in a function that returns a Result"),
+        }
+        let (tag, val, _temps) = self.spill_pair(&te);
+        let ok = self.em().new_label();
+        let c = TE::Bin(BinOp::Eq, Box::new(tag), Box::new(TE::Const(0)), Ty::U32);
+        self.gen_cond(&c, ok, true);
+        self.gen(&TE::Pair(Box::new(TE::Const(1)), Box::new(val.clone())));
+        self.em().op(op::RET2);
+        self.place_label(ok);
+        self.hidden_vals.push((val, (**t).clone()));
+        Ok(self.hidden_vals.len() - 1)
+    }
+
+    fn stmt_core(&mut self, s: &Stmt) -> Res<()> {
         self.em().mark(s.pos);
         match &s.kind {
             StmtKind::Var { name, name_pos, ty, init } => {
@@ -3956,7 +4166,7 @@ impl<'a> Compiler<'a> {
                             return err(s.pos, self.not_local_msg(&t, "local variable"));
                         }
                         // 1 セルの参照には空にあたる値がない（スライス・str は空で始まる。DESIGN.md §4.8）
-                        if init.is_none() && self.has_ref(&t) {
+                        if init.is_none() && (self.has_ref(&t) || matches!(t, Ty::Result(..))) {
                             return err(s.pos, format!("a variable of type {} needs an initial value", self.tn(&t)));
                         }
                         Some(t)
@@ -5097,6 +5307,24 @@ impl<'a> Compiler<'a> {
                     self.gen(x);
                 }
             }
+            TE::ResTag(r, ok) => {
+                let (tag, _val, temps) = self.spill_pair(r);
+                self.gen(&tag);
+                if *ok {
+                    self.em().op(op::EQZ);
+                }
+                for t in temps.into_iter().rev() {
+                    self.free_temp(t);
+                }
+            }
+            TE::ResOr(r, d, want) => {
+                let (tag, val, temps) = self.spill_pair(r);
+                let c = TE::Bin(BinOp::Eq, Box::new(tag), Box::new(TE::Const(*want)), Ty::U32);
+                self.gen(&TE::Select(Box::new(c), Box::new(val), d.clone()));
+                for t in temps.into_iter().rev() {
+                    self.free_temp(t);
+                }
+            }
             TE::Select(c, a, b) => {
                 let yes = self.em().new_label();
                 let end = self.em().new_label();
@@ -5510,7 +5738,7 @@ fn expr_names<'e>(e: &'e Expr, out: &mut Vec<&'e str>) {
             expr_names(x, out);
             type_names(t, out);
         }
-        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Paren(x) | ExprKind::Ref(x, _) | ExprKind::Deref(x) => {
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Paren(x) | ExprKind::Ref(x, _) | ExprKind::Deref(x) | ExprKind::Try(x) => {
             expr_names(x, out)
         }
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) | ExprKind::ArrayRep(a, b) => {
@@ -5546,6 +5774,7 @@ fn type_names<'e>(t: &'e TypeExpr, out: &mut Vec<&'e str>) {
             expr_names(n, out);
         }
         TypeExpr::Ref(x, ..) | TypeExpr::Slice(x, ..) => type_names(x, out),
+        TypeExpr::Generic(_, xs, _) => xs.iter().for_each(|x| type_names(x, out)),
         TypeExpr::Fn(ps, r, _) => {
             ps.iter().for_each(|p| type_names(p, out));
             r.iter().for_each(|x| type_names(x, out));

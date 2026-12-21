@@ -1,0 +1,7 @@
+// ? の相手は Result
+// error: 5:14: '?' needs a Result, found i32
+
+fn f() -> Result<i32, u8> {
+    var x = 5?
+    return Ok(x)
+}
