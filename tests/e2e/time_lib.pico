@@ -3,6 +3,9 @@
 // 時間の補助（std/time.pico）：ラップしても正しく比べる、周期の処理
 // expect: true false false true false
 // expect: 3 true true
+// expect: 0 true
+// expect: true true
+// expect: 4294967 4294967 0 4294967295 true
 var tk: Ticker
 
 export fn main() {
@@ -16,4 +19,16 @@ export fn main() {
         }
     }
     println(n, " ", elapsed_ms(t0) >= 6, " ", ticker_remaining(&tk) <= 2)
+    // 64 ビットの時刻：millis() が戻ったら hi が進む
+    var c: Time64
+    time64_update(&mut c, 0xFFFF_FFF0)
+    var before = c
+    println(c.hi, " ", c.lo == 0xFFFF_FFF0)
+    time64_update(&mut c, 5)
+    println(time64_diff(&c, &before) == 21, " ", c.hi == 1 && time64_after(&c, &before))
+    var one = Time64 { hi: 1, lo: 0 }
+    var big = Time64 { hi: 1000, lo: 0 }
+    var z = Time64 { hi: 0, lo: 0xFFFF_FFFF }
+    var far = Time64 { hi: 5, lo: 0 }
+    println(time64_secs(&one), " ", time64_secs(&z), " ", time64_diff(&before, &c), " ", time64_diff(&far, &before), " ", time64_secs(&big) == 0xFFFF_FFFF)
 }

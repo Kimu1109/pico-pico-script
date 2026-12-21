@@ -388,7 +388,7 @@ export fn main() {
 | bits.pico（バイト列） | `get_u16_le(buf, off)`・`get_u16_be`・`get_i16_*`・`get_u32_*`・`get_i32_*`・`get_f32_*`、`put_u16_le(buf, off, v)`・`put_u16_be`・`put_u32_*`・`put_f32_*` |
 | collections.pico | `Vec<T, N>`（`vec_push`・`vec_pop`・`vec_get`…）、`Map<K, V, N>`（`map_set`・`map_get`…）。詳しくは §14 |
 | crc.pico | `crc8(d, poly, init)`・`crc8_maxim`、`crc16(d, poly, init)`・`crc16_ccitt`・`crc16_modbus`、`crc32`・`crc32_fast`（1 KB の表で約 7 倍速い）、`*_update`（分けて計算）、`fnv1a`・`sum8`・`xor8` |
-| time.pico | `elapsed_ms(since)`・`timed_out(since, ms)`・`time_after(a, b)`（`millis()` が 0 に戻っても正しい）、`elapsed_us`・`delay_us(us)`（`micros()` を回す短い待ち）、周期の `Ticker`・`ticker_start`・`tick`・`ticker_remaining`・`ticker_wait`（次の周期まで `delay_ms` で待つ） |
+| time.pico | `elapsed_ms(since)`・`timed_out(since, ms)`・`time_after(a, b)`（`millis()` が 0 に戻っても正しい）、`elapsed_us`・`delay_us(us)`（`micros()` を回す短い待ち）、周期の `Ticker`・`ticker_start`・`tick`・`ticker_remaining`・`ticker_wait`（次の周期まで `delay_ms` で待つ）、49 日を超えて数える `Time64`（`time64_update(&mut t, millis())`・`time64_after`・`time64_diff`・`time64_secs`。i64 の型の代わり） |
 | io.pico | `read_byte()`（ネイティブ。入力があれば 0〜255、なければ待たずに -1）、`wait_byte(timeout_ms)`、`read_line(buf, timeout_ms)`・`read_until(buf, delim, timeout_ms)`（読んだ長さ、時間切れは -1）、`discard_input()`、`IO_FOREVER` |
 
 - `parse_*` は前後の空白を無視し、数字でない文字があるか、空か、型に収まらなければ 0 を返して `parse_ok()` が `false` になります。

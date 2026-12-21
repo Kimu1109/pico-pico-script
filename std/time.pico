@@ -77,3 +77,51 @@ fn ticker_wait(_t: &mut Ticker) {
         delay_ms(1)
     }
 }
+
+// ---- 64 ビットの時刻（millis() が 49 日で戻っても続けて数える）----
+// var clock: Time64
+// loop { time64_update(&mut clock, millis()) ... }   // 49 日に 1 回以上呼ぶ
+// i64 の型はないので、上位と下位の 2 つの u32 で持つ（hi * 2^32 + lo ミリ秒。約 5.8 億年）。
+
+struct Time64 {
+    hi: u32,
+    lo: u32,
+}
+
+// millis() の値 now を取り込む。前の値より小さければ（戻ったので）hi を 1 進める。
+// 戻りを見逃さないよう、49 日（2^32 ms）に 1 回以上呼ぶ
+fn time64_update(_t: &mut Time64, _now: u32) {
+    if _now < _t.lo {
+        _t.hi += 1
+    }
+    _t.lo = _now
+}
+
+// a が b より後か（a == b なら false）
+fn time64_after(_a: &Time64, _b: &Time64) -> bool {
+    return _a.hi > _b.hi || (_a.hi == _b.hi && _a.lo > _b.lo)
+}
+
+// a - b のミリ秒。a が b より前なら 0、差が u32 に入らなければ 0xFFFFFFFF
+fn time64_diff(_a: &Time64, _b: &Time64) -> u32 {
+    if !time64_after(_a, _b) {
+        return 0
+    }
+    var _d = _a.lo - _b.lo
+    var _dhi = _a.hi - _b.hi
+    if _a.lo < _b.lo {
+        _dhi -= 1
+    }
+    return if _dhi == 0 { _d } else { 0xFFFF_FFFF }
+}
+
+// 秒（切り捨て）。u32 に入らないとき（hi が 1000 以上、約 136 年より後）は 0xFFFFFFFF
+fn time64_secs(_t: &Time64) -> u32 {
+    // (hi * 2^32 + lo) / 1000：2^32 = 4294967 * 1000 + 296
+    if _t.hi >= 1000 {
+        return 0xFFFF_FFFF
+    }
+    var _q = _t.hi * 4294967 + (_t.hi * 296) / 1000
+    var _r = (_t.hi * 296) % 1000 + _t.lo % 1000
+    return _q + _t.lo / 1000 + _r / 1000
+}
