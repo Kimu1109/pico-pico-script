@@ -834,7 +834,7 @@ impl<'a> Compiler<'a> {
                     }
                 };
                 // 1 セルの参照には空にあたる値がない（スライスと str は空で始まる。DESIGN.md §4.8）
-                if matches!(t, Ty::Ref(..)) && init.is_none() {
+                if init.is_none() && self.has_ref(&t) {
                     let e = Diag::new(d.pos, format!("a variable of type {} needs an initial value", self.tn(&t)));
                     self.report_decl(self.globals[i].decl, e, &[], &[])?;
                     continue;
@@ -1341,9 +1341,6 @@ impl<'a> Compiler<'a> {
             }
             TypeExpr::Array(elem, n, pos) => {
                 let et = self.resolve_ty(elem)?;
-                if matches!(et, Ty::Ref(..)) {
-                    return err(elem.pos(), "arrays of references are not allowed (slices and str are allowed)");
-                }
                 let len = self.const_int(n)?;
                 if len < 1 {
                     return err(n.pos, "array length must be at least 1");
@@ -1438,6 +1435,22 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
+    /// 1 セルの参照（空にあたる値がない）を含む型か。含む変数は初期値が必須（DESIGN.md §10.13）
+    fn has_ref(&mut self, t: &Ty) -> bool {
+        match t {
+            Ty::Ref(..) => true,
+            Ty::Arr(e, _) => self.has_ref(e),
+            Ty::Struct(i) => {
+                if self.layout(*i).is_err() {
+                    return false;
+                }
+                let tys: Vec<Ty> = self.structs[*i].fields.iter().map(|f| f.1.clone()).collect();
+                tys.iter().any(|f| self.has_ref(f))
+            }
+            _ => false,
+        }
+    }
+
     fn size_of(&self, t: &Ty) -> u32 {
         match t {
             Ty::Arr(e, n) => self.size_of(e) * n,
@@ -1490,9 +1503,6 @@ impl<'a> Compiler<'a> {
                 return err(f.pos, format!("duplicate field '{}'", f.name));
             }
             let t = self.resolve_ty(&f.ty)?;
-            if matches!(t, Ty::Ref(..)) {
-                return err(f.ty.pos(), "fields cannot be references (slices and str are allowed)");
-            }
             let a = self.align_of(&t);
             off = off.div_ceil(a) * a;
             out.push((f.name.clone(), t.clone(), off));
@@ -1842,7 +1852,17 @@ impl<'a> Compiler<'a> {
             }
             _ => {
                 let (te, t) = self.check(e, Some(ty))?;
-                self.expect_ty(ty, &t, e.pos)?;
+                let te = if matches!(ty, Ty::Ref(..)) {
+                    // 参照のフィールド・要素：静的な参照だけ（DESIGN.md §4.9・§10.13）
+                    let te = self.conv(ty, te, &t, e.pos)?;
+                    if !self.const_ctx {
+                        self.check_static(&te, expr_start(e))?;
+                    }
+                    te
+                } else {
+                    self.expect_ty(ty, &t, e.pos)?;
+                    te
+                };
                 out.push((off, ty.clone(), LitV::Te(te), e.pos));
                 Ok(())
             }
@@ -2519,7 +2539,7 @@ impl<'a> Compiler<'a> {
                     }
                     return Ok((TE::LoadPair(Box::new(p)), t));
                 }
-                if !t.is_scalar() {
+                if !t.is_scalar() && !matches!(t, Ty::Ref(..)) {
                     return err(e.pos, self.agg_msg(&t, hint));
                 }
                 Ok((TE::Load(Box::new(p), t.clone()), t))
@@ -3936,7 +3956,7 @@ impl<'a> Compiler<'a> {
                             return err(s.pos, self.not_local_msg(&t, "local variable"));
                         }
                         // 1 セルの参照には空にあたる値がない（スライス・str は空で始まる。DESIGN.md §4.8）
-                        if matches!(t, Ty::Ref(..)) && init.is_none() {
+                        if init.is_none() && self.has_ref(&t) {
                             return err(s.pos, format!("a variable of type {} needs an initial value", self.tn(&t)));
                         }
                         Some(t)

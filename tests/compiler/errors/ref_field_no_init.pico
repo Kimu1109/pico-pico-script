@@ -1,0 +1,7 @@
+// 参照のフィールドを含む変数は初期値が必須（DESIGN.md §10.13）
+// error: 7:5: a variable of type H needs an initial value
+
+struct B { n: i32 }
+struct H { ctx: &mut B }
+
+var g: H

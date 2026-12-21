@@ -1,0 +1,29 @@
+// P27（DESIGN.md §10.13）：状態を持つコールバック。関数の値と、グローバルを指す参照の組を構造体・配列に置く
+// with: ../../std/std.pico
+// expect: 2 21
+// expect: 5 50
+
+struct Counter { n: i32, total: i32 }
+struct Handler { f: fn(&mut Counter, i32), ctx: &mut Counter }
+
+var a: Counter
+var b: Counter
+var handlers: [Handler; 2] = [Handler { f: add, ctx: &mut a }, Handler { f: add, ctx: &mut b }]
+var slot: Handler = Handler { f: add, ctx: &mut a }
+
+fn add(s: &mut Counter, x: i32) {
+    s.n += 1
+    s.total += x
+}
+
+fn fire(h: &Handler, x: i32) { h.f(h.ctx, x) }
+
+export fn main() {
+    fire(&handlers[0], 10)
+    fire(&handlers[0], 11)
+    println(a.n, " ", a.total)
+    slot.ctx = &mut b            // 参照の差し替え
+    for i in 0..5 { fire(&slot, 10) }
+    handlers[1] = slot
+    println(b.n, " ", b.total)
+}

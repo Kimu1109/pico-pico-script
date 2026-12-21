@@ -1,4 +1,0 @@
-// 構造体のフィールドに参照は置けない（スライスと str は置ける。DESIGN.md §4.8）
-// error: 4:15: fields cannot be references (slices and str are allowed)
-struct Q { x: i32 }
-struct P { q: &Q }
