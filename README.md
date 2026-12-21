@@ -9,7 +9,7 @@
 [チュートリアル](docs/tutorial.md)と [`examples/`](examples/)
 
 **ブラウザで試す**  
-[プレイグラウンド](https://kimu1109.github.io/pico-pico-script/)
+[プレイグラウンド](https://kimu1109.github.io/pico-pico-script/)  
 インストール不要で、コンパイラと VM を WebAssembly で動かします。仮想の LED とボタンもあります。
 
 **サンプルプログラム**  
