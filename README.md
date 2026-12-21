@@ -3,13 +3,14 @@
 マイコン向けの軽量スクリプト言語です。  
 静的型付け & ヒープなし & GCなし  
 事前コンパイル方式の言語で、実行時は事前に変換したバイトコードを小さなスタックVMが実行します。  
-主な対象は RP2350（Raspberry Pi Pico 2、NuttX）で、Cortex-M0+ 向けにもビルドできます（M0+ の実機は未確認）。
+主な対象は Raspberry Pi Pico 2 の RP2350 で、NuttX の上で動かします。Cortex-M0+ 向けにもビルドできますが、M0+ の実機ではまだ確かめていません。
 
 **はじめての人へ**  
 [チュートリアル](docs/tutorial.md)と [`examples/`](examples/)
 
 **ブラウザで試す**  
-[プレイグラウンド](https://kimu1109.github.io/pico-pico-script/)（インストール不要。コンパイラと VM を WebAssembly で動かし、仮想の LED とボタンがあります）
+[プレイグラウンド](https://kimu1109.github.io/pico-pico-script/)
+インストール不要で、コンパイラと VM を WebAssembly で動かします。仮想の LED とボタンもあります。
 
 **サンプルプログラム**  
 `examples/blink.pico` と同じ内容です。`delay_ms` は標準の `std/std.pico`、`gpio_write` はボードの入出力の共通の宣言 `std/gpio.pico` にあります。
@@ -38,10 +39,10 @@ VM は `malloc` も `printf` も使いません。
 **静的型付け & ヒープなし & GCなし**  
 型の誤りはすべてコンパイル時に見つけます。  
 データはグローバル変数・ローカル変数（配列・構造体も）と ROM の表に置きます。  
-そのかわり、`eval`・クロージャ・動的型・例外はありません（やらないことは `docs/DESIGN.md` §1）。
+そのかわり、`eval`・クロージャ・動的型・例外はありません。やらないことは `docs/DESIGN.md` §1 にまとめています。
 
 **書きやすさ**  
-`enum`・`match`・`for`・参照とスライス・関数の値・if 式・ラベル付きの `break` があります（`docs/language.md`）。
+`enum`・`match`・`for`・参照とスライス・関数の値・if 式・ラベル付きの `break` があります。詳しくは `docs/language.md` を見てください。
 
 **文字列**  
 `str` は場所と長さの組です。  
@@ -56,13 +57,13 @@ VM は `malloc` も `printf` も使いません。
 - 時間 : `delay_ms`・`micros`・周期の処理
 - 入力 :`read_line`
 - ボードの入出力の共通の宣言 : GPIO・I2C・SPI・UART・ADC・PWM
-- 割り込み・タイマーからスクリプトの関数を呼ぶイベント（`std/event.pico`、例は `examples/events.pico`）
+- 割り込み・タイマーからスクリプトの関数を呼ぶイベント : `std/event.pico`（例は `examples/events.pico`）
 
 どれも使う関数だけがモジュールに入ります（`std/`）。
 
 **安全**  
-ロード時にバイトコードを検査します。範囲外の添字・0 での割り算などは**トラップ**になってスクリプトが止まるだけで、ホストのメモリは壊れません（検査を省く `PPS_TRUSTED_BYTECODE` もあります）。  
-ローダと検証器は、ファジングで確かめています（`tests/fuzz/README.md`）。
+ロード時にバイトコードを検査します。範囲外の添字・0 での割り算などは**トラップ**になってスクリプトが止まるだけで、ホストのメモリは壊れません。検査を省くビルドオプション `PPS_TRUSTED_BYTECODE` もあります。  
+ローダと検証器はファジングで確かめています。詳しくは `tests/fuzz/README.md` を見てください。
 
 **走り続けるスクリプトを止められる**  
 `pps run` や `pps upload --run` で実行中のスクリプトは Ctrl-C で止まります（終了コード 130）。ホストからは `pps_request_stop` を呼びます。
@@ -79,16 +80,17 @@ C・C++・Rust の関数を、表を引くだけの仕組みでつなげます�
 **道具**  
 `pps`（build・check・run・upload・dis・asm・bind）での統合されたCLI  
 言語サーバー `pps lsp` と VS Code の拡張  
-`pps upload` で、書き込み済みの実機（NuttX）に、スクリプトだけを USB シリアルで送って実行できます（UF2 を作り直す必要はありません）。
+`pps upload` で、書き込み済みの実機（NuttX）に、スクリプトだけを USB シリアルで送って実行できます。UF2 を作り直す必要はありません。
 
-**Lua 5.4 との比較**（`bench/README.md`、P12 の時点の計測）  
+**Lua 5.4 との比較**  
+以下は P12 の時点の計測で、詳しくは `bench/README.md` にあります。  
 Flash は Lua（32 ビット設定、パーサなし）のリンク後 69,708 B に対して pps は 4,904 B。  
-RP2350（Pico 2、150 MHz）での実行時間は、pps ÷ Lua でループ 0.998（ほぼ同じ）、構造体 0.65、ネイティブ呼び出し 0.32 です。  
+RP2350（Pico 2、150 MHz）での実行時間は、pps ÷ Lua で、ループがほぼ同じ 0.998、構造体が 0.65、ネイティブ呼び出しが 0.32 です。  
 RAM は PC での計測で、ループ・ネイティブ呼び出しとも pps が約 200 B、Lua が約 5.4 KB です。  
-つまり Flash・RAM・ネイティブ呼び出しで pps が勝ち、純粋なループは同程度です（PC の計測では、ループと構造体は Lua のほうが速い結果でした）。
+つまり Flash・RAM・ネイティブ呼び出しで pps が勝ち、純粋なループは同程度です。PC の計測では、ループと構造体は Lua のほうが速い結果でした。
 
 **実機での確認状況**  
-Pico 2 W で、セルフテスト・`pps upload`・GPIO・UART1 を開く・ADC を確かめました（2026-12-20）。  
+Pico 2 W で、セルフテスト・`pps upload`・GPIO・UART1 を開く・ADC を確かめました。確認は 2026-12-20 です。  
 Windows での `pps upload`、SPI・UART・I2C の配線の確認、PWM の波形はまだです。
 
 ## はじめかた
@@ -107,7 +109,7 @@ PC の道具は1つのコマンド `pps` にまとまっています。
 
 `pps run` は C の VM で作った PC 用のホスト `pps_run`（上の CMake のビルドで `build/vm/pps_run` にできる）を呼びます。  
 `pps_run` が用意するネイティブ関数は標準の `write_str`・`millis`・`delay_ms`・`micros`、`write_f32`・`fmt_f32`、
-入力の `read_byte`（標準入力から）、ボードの入出力（`std/gpio.pico` など。試験用の偽の機器につながる）とテスト用のものです。
+入力の `read_byte`（標準入力から）、ボードの入出力とテスト用のものです。ボードの入出力は `std/gpio.pico` などの宣言で使い、試験用の偽の機器につながります。
 
 ```sh
 pps run hello.pico            # -g でコンパイルして、pps_run で export fn main を 1 回呼ぶ
