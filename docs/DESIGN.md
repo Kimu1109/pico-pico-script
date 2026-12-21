@@ -1224,6 +1224,7 @@ posix の偽の機器で `// expect:` を確かめる）とチュートリアル
 | G | 数学関数のネイティブ（libm）と f32 のビット列の読み替え（§10.8） | `std/`・ポート・コンパイラ・プレイグラウンド | — |
 | H | 入力・待つ・細かい時間と、ボードの入出力（§10.9） | `std/`・ポート・プレイグラウンド | — |
 | I | 走り続けるスクリプトを止める（§10.10、了承済み） | VM（C の API・トラップコード）・ポート・`pps upload`・`pps_run` | — |
+| J | 割り込み・イベントからスクリプトの関数を呼ぶ（§10.11、確認待ち） | `std/`・ポート（イベントのキュー）・`pps_run`・NuttX・プレイグラウンド | — |
 
 ### 10.1 A：ローカル変数の配列・構造体（了承済み。§4.9）
 
@@ -1662,3 +1663,102 @@ int  pps_stop_requested(const pps_vm *vm); /* 要求が出ているか（待つ�
 `pps_run` に SIGINT で止める e2e（テストがシグナルを送る）があり、`pps upload --exec` の偽の機器で Ctrl-C を送るテストがある。NuttX の sim で `pps` を Ctrl-C で止める確認を
 `build.sh sim` に足す。`bench/` の 3 つの処理の速さと VM の Flash の増分を `bench/README.md` に記録する（§1 の目標の内）。spec/bytecode.md（トラップの表）・言語ガイド・
 porting.md・雛形・`web/vm/` を合わせ、実機の手順を `vm/port/nuttx/README.md` に書く。
+
+### 10.11 J：割り込み・イベントからスクリプトの関数を呼ぶ（確認待ち）
+
+2026-12-21 に、残っている作業の洗い出し（9 番）から選んだものです。案 I（§10.10）の止める要求と同じ形（割り込みから安全に呼べる小さな C の API）で作ります。**まだ了承は得ていません。** 実装は「確認すること」に答えをもらってから始めます。
+
+**今の状態**
+
+- スクリプトが外の出来事（ボタン、タイマー、受信）に反応するには、`main` の中で `loop { gpio_read(…) ; delay_ms(…) }` と見張るしかない。待っている間ほかの仕事ができず、`delay_ms` の間隔より短い出来事を取りこぼす。
+- ホストが `export fn` を後から呼ぶこと自体はできる（`pps_call`。§6.2 の `on_tick` の例、`pps_run` の引数 `[export]`）。だが、割り込みから呼ぶ道筋がない。
+- `pps_call` は再入できない（ネイティブ関数の中から、また VM が走っている最中の呼び出しは `PPS_E_BADMOD`）。割り込みは VM の命令の途中にも入るので、割り込みの中で `pps_call` を直接呼んではいけない。
+- 使えるもの：関数の値（§4.7。`fn(u32)` を引数に渡せる）、`pps_request_stop`（案 I）の「割り込みから 1 バイト書くだけ」の作り、ボードの入出力（`std/gpio.pico` など、案 H）。
+
+**案 1（おすすめ）：割り込みはキューに積むだけ、スクリプトの関数はホストのループが通常の文脈で呼ぶ**
+
+```c
+/* vm/port/event/pps_event.h（VM 本体ではなくポートの共通部品。vm/src は変えない） */
+typedef struct { uint16_t func; uint32_t arg; } pps_event;      /* 6〜8 B */
+typedef struct pps_event_queue pps_event_queue;                  /* 静的に確保。要素数は 2 のべき（既定 16） */
+int  pps_event_post(pps_event_queue *q, uint16_t func, uint32_t arg); /* 割り込みから呼んでよい。満杯なら 0 を返して捨て、落とした数を数える */
+int  pps_event_next(pps_event_queue *q, pps_event *out, uint32_t timeout_ms); /* ホストのループが取る。待つ間は pps_stop_requested を見る */
+```
+
+- 割り込み（NuttX ではシグナルのハンドラかワーカー、posix ではタイマーのスレッド）は `pps_event_post` だけを呼ぶ。VM には触らない。
+  キューは 1 つの消費者（ホストのループ）と複数の生産者で、排他は「割り込みを短く止める」ポート側の 2 つの関数（`pps_port_irq_save`・`pps_port_irq_restore`）に任せる。
+- ホストのループ（`pps_event_loop(vm, q)`、同じ部品）は、`main` が戻った後に `pps_event_next` で 1 件ずつ取り、`pps_call(vm, func, &arg, 1, …)` で呼ぶ。ハンドラは最後まで走る（先取りしない）。
+  グローバルの値は呼び出しの間も残る（今の `pps_call` と同じ）。ハンドラがトラップしたら、トラップと同じ表示をしてループを終える（既定。続けるかどうかは案 4 で選ぶ）。
+- ループは `pps_request_stop`（Ctrl-C）か、登録がなくなってキューが空になったときに終わる（終了コードは止めたとき 130。登録が空で終わるときは 0）。
+- VM の C 本体は変えない（`pps_vm.h` のまま）。`main` が戻らずに `loop` を回すスクリプトは今までどおり動く（その間、イベントは溜まるだけで呼ばれない）。
+
+**案 2（おすすめ）：スクリプトの側は「登録して main を戻す」形。新しい標準ファイル `std/event.pico`**
+
+```
+// std/event.pico（任意。使うときだけ一緒に渡す。ネイティブはポートが用意）
+const EDGE_RISING: u8 = 1
+const EDGE_FALLING: u8 = 2
+const EDGE_BOTH: u8 = 3
+extern fn on_gpio(pin: u8, edge: u8, handler: fn(u32)) -> i32   // 割り込みの印（連続した立ち上がりなどは間引かれることがある）。handler の引数は出来事の時刻（micros）
+extern fn every_ms(ms: u32, handler: fn(u32)) -> i32            // 周期のタイマー。handler の引数は溜まった回数（遅れたとき 1 に畳まない）
+extern fn after_ms(ms: u32, handler: fn(u32)) -> i32            // 1 回きりのタイマー
+extern fn cancel(id: i32)                                       // 登録を外す（on_gpio・every_ms・after_ms の戻り値）
+```
+
+- 例：
+
+```
+var count: u32
+
+fn on_button(t: u32) { count += 1 }
+fn blink(n: u32) { gpio_write(25, !gpio_read(25)) }
+
+export fn main() {
+    gpio_mode(25, GPIO_OUTPUT)
+    gpio_mode(14, GPIO_INPUT_PULLUP)
+    on_gpio(14, EDGE_FALLING, on_button)
+    every_ms(500, blink)
+    // main はここで戻る。あとはイベントのループが呼ぶ
+}
+```
+
+- 戻り値は登録の番号（0 以上）か負のエラー（案 H の `HAL_*`。同時に持てる数は既定 8、超えると -1）。
+- ハンドラは `fn(u32)` の 1 つの型にそろえる（`export fn` でなくてよい。関数の値でさえあればよい）。コンパイラは変えない（関数の値は §4.7 で済んでいる）。
+- `fn(u32)` を受け取るネイティブは新しい（今のネイティブ関数は関数の値を引数に取ったことがない）。ネイティブは 2B の関数の番号を `u32` として受け、`pps_event_post` に渡すだけ。番号が関数表の範囲の外なら `pps_call` が `PPS_E_BADMOD` を返す（今の検査のまま）。
+- 割り込みに使う pin・周期のタイマーを、スクリプトが取りすぎないように、同時の数に上限を置く（上記の 8）。
+
+**案 3（おすすめ）：対象の機器**
+
+| 場所 | GPIO の割り込み | タイマー | 置き場 |
+| --- | --- | --- | --- |
+| NuttX（RP2350） | `/dev/gpioN` の `GPIOC_REGISTER`（割り込みの入力のピンだけ。Pico 2 のボードでは GPIO 14。ほかは `rp23xx_gpio.c` しだい）で、シグナルを受けるワーカーが `pps_event_post` | POSIX のタイマー（`timer_create`、シグナルかスレッド）。`CONFIG_PPS_EVENT_TIMERS`（既定 8）で数を決める | `pps_events_nuttx.c`（Kconfig `PPS_EVENT`。`PPS_HAL_GPIO` が前提） |
+| posix（`pps_run`） | 偽の機器（`hal_fake.c`）の `gpio_write` で、つながった相手のピンの変化を割り込みとして届ける（e2e で出力を決められる） | `clock_gettime` と待ちのスレッドを使わず、ループの中で時刻を見て期限が来たものをキューに積む（スレッドなし。決まった順で試験できる） | `vm/port/posix/events.c` |
+| プレイグラウンド | ボタン（ピン 8・9）の押す・離す | Worker の `setTimeout` | `web/vm/` |
+
+- UART の受信・ADC の閾値・I2C のイベントは今回は入れない（登録の形は同じなので、後から足せる）。
+- 優先度・ネスト：割り込みの中で動くのは `pps_event_post` だけで、どれも同じ優先度のキューに入る。ハンドラの順番は先に積まれた順。
+
+**案 4（おすすめ）：あふれ・トラップ・止める操作**
+
+- キューが満杯のときは新しい出来事を捨て、落とした数を数える（`pps_event_dropped(q)`。スクリプトから `events_dropped() -> u32` で読める）。古いものを捨てるより、ハンドラが遅れていることが数で分かるほうがよい。
+- 周期のタイマーはキューに 1 件しか積まず、溜まった回数を引数 `n` に入れる（キューを占領しない）。
+- ハンドラがトラップしたら、トラップの表示をしてループを終える（終了コード 1）。続けたい場合は `pps_run --keep-going`（ハンドラのトラップを表示して次へ進む）を後で足せる。
+- Ctrl-C（案 I）はループを止める（`main` が戻った後でも、ハンドラの実行中でも）。終了コード 130。待っている間はキューを待つ関数が `pps_stop_requested` を見て戻る。
+- `pps upload` の `--exec` の実行（Ctrl-C の送り方も含む）は、同じ `pps` の中で `main` が戻った後の待ちに入るだけで、PC 側は変えない。
+
+**ほかの案**
+
+- 割り込みの中で直接 `pps_call`：キューも要らず一番速いが、VM が走っている最中の割り込みで VM の状態を壊す（再入の検出が `PPS_E_BADMOD` を返して出来事が失われる）。割り込みで走るスクリプトのスタックの深さも読めない。見送り。
+- スクリプトが `next_event(timeout_ms) -> i32` を呼んで自分で待つ（`loop { match next_event(100) { … } }`）：VM を再入させずに済み、割り込みの形が単純。ただし登録が「番号を返すだけ」になり、ハンドラの関数の値を使えない（`match` の分岐を自分で書く）。案 1 の上に薄く足せるので、必要になったら後から足す。
+- 2 つ目の VM（`pps_vm`）を割り込み用に持つ：グローバルを共有できず、RAM が倍になる。見送り。
+- `SUSPEND` のコルーチン（§9 の「後で決めるもの」）：`await` のような書き方ができるが、コンパイラの変換が要る。今回は入れない。
+
+**確認すること**
+
+- 案 1：割り込みはキューに積むだけにして、ハンドラは `main` が戻った後のホストのループが通常の文脈で呼ぶ形でよいか（`main` が戻らずに回し続けるスクリプトはイベントを受けない）。
+- 案 2：`std/event.pico` の API（`on_gpio`・`every_ms`・`after_ms`・`cancel`、ハンドラは `fn(u32)`、同時に 8 個まで）でよいか。
+- 案 3：対象を NuttX（RP2350 の GPIO 割り込みとタイマー）・posix（偽の機器とスレッドなしのタイマー）・プレイグラウンド（ボタンとタイマー）にし、UART などは今回入れない、でよいか。
+- 案 4：あふれたら新しいものを捨てて数える、ハンドラのトラップでループを終える（終了コード 1）、Ctrl-C で止める（130）、でよいか。
+- 実機（RP2350、GPIO 14 の割り込み）での確認は完了条件に含めず、手順を `vm/port/nuttx/README.md` に書く形でよいか。
+
+**完了条件（案）**：`pps_event` のキューに C のテスト（満杯・順番・複数の生産者のスレッド・タイムアウト・停止）がある。`std/event.pico` の e2e が posix の偽の機器で通る（`// requires: hal`。ボタンの割り込みの回数・周期のタイマーの回数・`cancel`・`after_ms`・満杯の数）。NuttX の sim で `pps selftest` にタイマーのイベントを足す。プレイグラウンドのテストに、ボタンとタイマーのイベントを足す。VM の Flash・RAM は増えない（`vm/src` を変えない）ことを `bench/measure_vm.sh` で確かめ、ポートの部品の大きさを `bench/README.md` に書く。`docs/language.md`（イベントの節）・`docs/tutorial.md`（ボタンのサンプルを `examples/` に）・`docs/porting.md`・雛形・`web/vm/` を合わせ、実機の手順を `vm/port/nuttx/README.md` に書く。
