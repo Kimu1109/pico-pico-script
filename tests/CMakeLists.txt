@@ -3,6 +3,11 @@ add_executable(test_api unit/test_api.c)
 target_link_libraries(test_api PRIVATE ppsvm)
 add_test(NAME unit.api COMMAND test_api)
 
+# 署名の検証（vm/port/sign、DESIGN.md §10.12）：RFC 8032 のテストベクタ（Rust 側は compiler/src/ed25519.rs が同じ表を使う）
+add_executable(test_sign sign/sign_test.c ${PROJECT_SOURCE_DIR}/vm/port/sign/pps_sign.c)
+target_include_directories(test_sign PRIVATE ${PROJECT_SOURCE_DIR}/vm/port/sign)
+add_test(NAME sign.vectors COMMAND test_sign ${CMAKE_CURRENT_SOURCE_DIR}/sign/vectors.txt)
+
 # pps_run が起動し、使い方の誤りを終了コード 2 で報告すること
 add_test(NAME posix.usage COMMAND pps_run)
 set_tests_properties(posix.usage PROPERTIES WILL_FAIL ON)
@@ -171,6 +176,26 @@ target_include_directories(pps_nuttx_host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nu
 target_link_libraries(pps_nuttx_host PRIVATE ppsvm)
 set_target_properties(pps_nuttx_host PROPERTIES C_EXTENSIONS ON) # clock_gettime / open
 add_test(NAME nuttx.host_selftest COMMAND pps_nuttx_host selftest)
+# 署名の検証（Kconfig の PPS_SIGN）を入れた形。公開鍵はテスト用の固定の鍵（秘密鍵の seed は 01 を 32 個。tests/tools/sign_nuttx.sh）。
+# _req は署名のない .ppb を拒む（PPS_SIGN_REQUIRED）
+set(PPS_TEST_SIGN_PUBKEY "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c")
+foreach(variant "" "_req")
+    add_executable(pps_nuttx_host_sign${variant}
+        ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_main.c
+        ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_natives.c
+        ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_tests.c
+        ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_recv.c
+        ${PROJECT_SOURCE_DIR}/vm/port/sign/pps_sign.c
+        ${PROJECT_SOURCE_DIR}/vm/port/sign/pps_signed.c)
+    target_include_directories(pps_nuttx_host_sign${variant} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nuttx ${PROJECT_SOURCE_DIR}/vm/port/nuttx
+                               ${PROJECT_SOURCE_DIR}/vm/port/sign)
+    target_compile_definitions(pps_nuttx_host_sign${variant} PRIVATE CONFIG_PPS_SIGN=1 "CONFIG_PPS_SIGN_PUBKEY=\"${PPS_TEST_SIGN_PUBKEY}\"")
+    if(variant STREQUAL "_req")
+        target_compile_definitions(pps_nuttx_host_sign${variant} PRIVATE CONFIG_PPS_SIGN_REQUIRED=1)
+    endif()
+    target_link_libraries(pps_nuttx_host_sign${variant} PRIVATE ppsvm)
+    set_target_properties(pps_nuttx_host_sign${variant} PROPERTIES C_EXTENSIONS ON)
+endforeach()
 # ボードの入出力（Kconfig の PPS_HAL）を入れた形：表は pps_natives_hal.c。PC では周辺機器のドライバがないので、
 # pps_hal_nuttx.c は周辺機器ごとの設定なし（どれも -1 を返す）でビルドする
 add_executable(pps_nuttx_host_hal
@@ -223,6 +248,15 @@ if(PPS_BUILD_TOOLS)
     add_test(NAME tools.pps_run_sigint
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/pps_run_sigint.sh ${PPS_CARGO_DIR}/debug/pps
                      $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/pps_run_sigint ${PROJECT_SOURCE_DIR})
+    # NuttX のポートの署名の検証：署名つき・改ざん・署名なし（REQUIRED の有無）
+    add_test(NAME tools.sign_nuttx
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/sign_nuttx.sh ${PPS_CARGO_DIR}/debug/pps
+                     $<TARGET_FILE:pps_nuttx_host_sign> $<TARGET_FILE:pps_nuttx_host_sign_req> ${CMAKE_BINARY_DIR}/sign_nuttx
+                     ${PROJECT_SOURCE_DIR})
+    # 署名つきの入れ物：pps keygen・pps sign と pps_run --pubkey（DESIGN.md §10.12）
+    add_test(NAME tools.sign
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/sign.sh ${PPS_CARGO_DIR}/debug/pps
+                     $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/sign_tools ${PROJECT_SOURCE_DIR})
     # イベントのループの Ctrl-C：main が戻った後にタイマーを待つスクリプトを止める（DESIGN.md §10.11）
     add_test(NAME tools.event_sigint
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/event_sigint.sh ${PPS_CARGO_DIR}/debug/pps
@@ -307,6 +341,13 @@ pps_fuzz_target(fuzz_replay fuzz/fuzz_load.c fuzz/replay.c)
 set_target_properties(fuzz_replay PROPERTIES C_EXTENSIONS ON) # opendir / stat
 add_test(NAME fuzz.replay COMMAND fuzz_replay ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 
+# 署名の検証（vm/port/sign）。VM は使わない
+add_executable(fuzz_signed_replay fuzz/fuzz_signed.c fuzz/replay.c ${PROJECT_SOURCE_DIR}/vm/port/sign/pps_sign.c
+               ${PROJECT_SOURCE_DIR}/vm/port/sign/pps_signed.c)
+target_include_directories(fuzz_signed_replay PRIVATE ${PROJECT_SOURCE_DIR}/vm/port/sign)
+set_target_properties(fuzz_signed_replay PROPERTIES C_EXTENSIONS ON)
+add_test(NAME fuzz.replay_signed COMMAND fuzz_signed_replay ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_signed)
+
 # libFuzzer 本体（clang のみ）：cmake -DPPS_FUZZ=ON -DCMAKE_C_COMPILER=clang
 if(PPS_FUZZ)
     if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
@@ -315,5 +356,9 @@ if(PPS_FUZZ)
     pps_fuzz_target(fuzz_load fuzz/fuzz_load.c)
     target_compile_options(fuzz_load PRIVATE -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all)
     target_link_options(fuzz_load PRIVATE -fsanitize=fuzzer,address,undefined)
+    add_executable(fuzz_signed fuzz/fuzz_signed.c ${PROJECT_SOURCE_DIR}/vm/port/sign/pps_sign.c ${PROJECT_SOURCE_DIR}/vm/port/sign/pps_signed.c)
+    target_include_directories(fuzz_signed PRIVATE ${PROJECT_SOURCE_DIR}/vm/port/sign)
+    target_compile_options(fuzz_signed PRIVATE -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all)
+    target_link_options(fuzz_signed PRIVATE -fsanitize=fuzzer,address,undefined)
 endif()
 endif()

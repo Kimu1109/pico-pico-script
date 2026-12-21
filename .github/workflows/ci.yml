@@ -77,11 +77,15 @@ jobs:
           echo "clang $v"
           sudo apt-get update -qq && sudo apt-get install -y -qq libclang-rt-$v-dev
       - run: cmake -S . -B build -DCMAKE_C_COMPILER=clang -DPPS_FUZZ=ON -DPPS_BUILD_TOOLS=OFF
-      - run: cmake --build build --target fuzz_load
+      - run: cmake --build build --target fuzz_load fuzz_signed
       - name: fuzz for 5 minutes
         run: |
           mkdir -p fz && cp tests/fuzz/corpus/* fz/
           build/tests/fuzz_load -fork=2 -max_total_time=300 -artifact_prefix=./ fz
+      - name: fuzz the signature check for 1 minute (vm/port/sign)
+        run: |
+          mkdir -p fzs && cp tests/fuzz/corpus_signed/* fzs/
+          build/tests/fuzz_signed -max_total_time=60 -artifact_prefix=./ fzs
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -223,6 +227,9 @@ jobs:
         run: |
           PPS_HAL=1 sh vm/port/nuttx/build.sh rp2350 usbnsh
           cp build-nuttx/nuttx/nuttx.uf2 dist/pps-rp2350-usbnsh-hal.uf2
+      - name: rp2350 (署名の検証 PPS_SIGN=1。ビルドだけ、DESIGN.md §10.12)
+        run: |
+          PPS_SIGN=1 PPS_SIGN_PUBKEY=8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c sh vm/port/nuttx/build.sh rp2350
       - name: VM の大きさ（bench/README.md）
         run: sh bench/check_size.sh
       - name: Lua 5.4 との比較（PC の時間と ARM の Flash、bench/README.md）

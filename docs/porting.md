@@ -235,11 +235,32 @@ for (;;) {
 - 中断のたびに、ローカルを `pps_task` のバッファへ退避し、再開で積み直します（`n_locals` セルぶんのコピー）。値スタックは全部のタスクで共有です。
 - 実装の例：`vm/port/posix/pps_run.c` の `run_tasks`（`--task NAME`・`--rounds N`）。
 
+### 署名つきのモジュール
+
+外から受け取るモジュールを「鍵を持つ人が作ったものだけ」に絞るときは、部品 `vm/port/sign/`（`pps_sign.c`・`pps_signed.c`。VM 本体は変えません）を入れます。
+`pps keygen NAME` で鍵（`NAME.sec` は PC にだけ置く、`NAME.pub` は機器に入れる）、`pps sign prog.ppb --key NAME.sec` で署名つきの入れ物 `prog.ppbs` を作ります。
+
+```c
+#include "pps_sign.h"
+#include "pps_signed.h"
+uint8_t pub[32];                       /* NAME.pub の 16 進を pps_sign_parse_hex で読む（Flash の定数でよい） */
+const uint8_t *body; size_t n;
+int sg = pps_signed_open(data, size, pub, &body, &n);
+if (sg == PPS_SIGNED_OK)         pps_load(&vm, body, (uint32_t)n);   /* body は data の中。4 バイト境界でなければ動かす */
+else if (sg == PPS_SIGNED_NOT_SIGNED) /* 署名のない .ppb。受けるかどうかはポートの方針 */ ;
+else                                  /* PPS_SIGNED_BAD_FORMAT・PPS_SIGNED_BAD_SIG：拒否 */ ;
+```
+
+- 検証のあいだスタックを約 2.5KB 使い、Cortex-M33 で 100 ミリ秒の桁かかる見込みです（PC では 2 ms。ロードのときに 1 回だけ）。Flash は数 KB（`bench/README.md`）。
+- 署名のない `.ppb` も受けるポートでは、署名は何も守りません（署名のない物を送れる相手がいるので）。身元を確かめたいなら、署名のないものを拒否してください（NuttX は `PPS_SIGN_REQUIRED`）。
+- モジュールの新旧（古い署名つきモジュールを送り直されること）と、鍵の失効は扱いません。必要なら、スクリプトの中にバージョンを持たせて確かめてください。
+- 例：posix は `pps_run --pubkey`、NuttX は `pps_main.c` の `check_signature`（Kconfig `PPS_SIGN`）。
+
 ## 7. 安全性
 
 - 検証（`PPS_TRUSTED_BYTECODE` なし）を通ったモジュールは、どう動いてもホストのメモリを壊しません。
   読み書きはすべて範囲を検査し、スタックの深さはロード時に確かめます。検証器とローダは libFuzzer で確かめています（`tests/fuzz/`）。
-- 外から受け取るモジュール（無線での更新など）は、検証を入れたまま動かしてください。署名による検証は v1 にはありません。
+- 外から受け取るモジュール（無線での更新など）は、検証を入れたまま動かしてください。「誰が作ったか」を確かめるには、署名つきの入れ物を使います（上の「署名つきのモジュール」）。
 - `PPS_TRUSTED_BYTECODE` は検証を省くので、壊れたモジュールでホストのメモリを壊すことがあります。
   なお、関数の値の呼び出し（`CALLI`）の検査は、ホストが `export var` に任意の値を書けるため TRUSTED でも行います。
 - 1 回の呼び出しで命令を何個まで実行するかの上限はありません。無限ループするスクリプトから戻すには、

@@ -769,6 +769,7 @@ PC の道具を1つのコマンド `pps`（Rust、クレート `ppsc` のバイ�
 | `pps fmt [--check] <in.pico>... \| -` | 整形して上書き（`--check` は直さず、整形されていなければ終了コード 1。`-` は標準入力から標準出力へ）。字下げ（かっこの深さ × 4）・行末の空白・余分な空行・`=` `==` `&&` などと `,` `{` の空白だけを直し、行の折り返しはしない。整形の前後で字句の並びが同じことを確かめる（`compiler/src/fmt.rs`）。言語サーバーの整形（`textDocument/formatting`）も同じ |
 | `pps run <in.pico>... [--export NAME] [--task NAME]... [--rounds N] [-- オプション...]` | `-g` でコンパイルして（一時ディレクトリに書く）、C の VM のホスト `pps_run` で export fn NAME（既定 `main`）を呼ぶ。`.ppb` を1つ渡せばそのまま実行。`--task`・`--rounds` は `pps_run` にそのまま渡す（§10.13 の 6）。`--` の後ろは `pps_run` のオプション（`--set` など）。終了コードは `pps_run` のもの |
 | `pps upload <in.pico>... \| <module.ppb> [--port PORT \| --exec CMD] [--run [EXPORT]] [--save PATH]` | 実機の NSH に送る（P14、下の「実機への転送」） |
+| `pps keygen <NAME>`・`pps sign <module.ppb> --key NAME.sec [-o out.ppbs]` | 署名の鍵（`NAME.sec`・`NAME.pub`）を作る、署名つきの入れ物 `.ppbs` を作る（P29、§6.6）。`pps upload` は `.ppbs` もそのまま送る |
 | `pps dis`・`pps asm`・`pps bind` | `ppsdis`・`ppsasm`・`ppsbind` と同じ |
 | `pps lsp` | 言語サーバー（LSP、標準入出力） |
 
@@ -1019,6 +1020,34 @@ VM の C API は増やしません（`vm/src` は変えない）。ポート共�
   `fn(...)` の引数を受けられる（`spec/bytecode.md` §6 の sig では `u16` と同じコード。0 は「何も指さない」で、関数 0 は `__init` なので登録を断る）。
 - ループは、登録がなくなってキューが空（`PPS_OK`）、`pps_request_stop`（`PPS_E_STOPPED`）、ハンドラのトラップで戻る。
 
+### 6.6 署名つきの入れ物（P29）
+
+VM の C API は増やしません（`vm/src` は変えない）。ポート共通の部品 `vm/port/sign/` が、署名つきの入れ物 `.ppbs` を確かめます。
+`pps_load` は今までどおり検証済みの `.ppb` だけを受け取るので、ホストが先に署名を確かめ、通った本体だけを渡します。
+
+```
+0   "PPSG"                      12   本体（.ppb）
+4   u8  版（1）                  12+長さ  Ed25519 の署名 64 B（先頭から本体の終わりまでにかける）
+5   u8[3] 0（予約）
+8   u32 本体の長さ（LE）
+```
+
+```c
+/* vm/port/sign/pps_signed.h */
+int pps_signed_open(const uint8_t *data, size_t size, const uint8_t *pub32, const uint8_t **body, size_t *body_len);
+/* PPS_SIGNED_OK(0)・NOT_SIGNED(1：PPSG で始まらない)・BAD_FORMAT(-1)・BAD_SIG(-2) */
+/* vm/port/sign/pps_sign.h */
+int pps_sign_verify(const uint8_t *pub32, const uint8_t *msg, size_t len, const uint8_t *sig64); /* RFC 8032。S >= L は拒否 */
+```
+
+- 実装は C99・malloc なしの Ed25519 の検証だけ（TweetNaCl の構成に倣って自前で書いた。SHA-512 を含む）。スタックを約 2.5KB 使う。
+  署名・鍵の生成は PC の `pps sign`・`pps keygen`（`compiler/src/ed25519.rs`）。どちらも RFC 8032 のテストベクタ（`tests/sign/vectors.txt`）で確かめる。
+- ホストの方針：公開鍵があれば、署名つきの入れ物を検証して本体を取り出す。署名のない `.ppb` は `PPS_SIGN_REQUIRED`（NuttX）・`pps_run --pubkey`（posix。
+  このときは `.ppbs` だけ受ける）で拒む。鍵がない `pps_run` は入れ物を受けない（署名を無視して走らせない）。
+- 守るもの・守らないもの：入れ物は「鍵を持つ人が作ったモジュールだけを実行する」ことを保証する。モジュールの新旧（ロールバック）、鍵の失効、
+  機器そのものの書き換え（Flash を直接書ける攻撃者。公開鍵の差し替えを含む）は扱わない。検証器（§7）は署名があっても働く。
+- 使い方：`docs/porting.md` の「署名つきのモジュール」、NuttX は `vm/port/nuttx/README.md`、形式は `spec/bytecode.md` の付録。
+
 ## 7. 実装上の制約（VM）
 
 - C99。`-std=c99 -Wall -Wextra -Wpedantic -Werror` で警告なしにビルドできること。
@@ -1061,6 +1090,7 @@ VM の C API は増やしません（`vm/src` は変えない）。ポート共�
 | P26 | `Result<T, E>` と `?`（§4.12、§10.13 の 4） | `result` の e2e、型エラー（`?` の置き場所・`E` の不一致）のゴールデン。VM は変えない |
 | P27 | 状態を持つコールバック（§10.13 の 5） | 参照をフィールド・要素に置ける e2e と型エラーのゴールデン。VM は変えない |
 | P28 | スタックなしのタスク（`task`・`yield`、§10.13 の 6） | opcode `YIELD`（0x70）と `pps_opcodes.h`・`spec/bytecode.md` を同じコミットで直し、`tasks` の e2e、`pps_task_init`・`pps_task_run` のテスト、`pps_run --task` がある。VM の Flash は x86-64 で +766 B、ARM（M33、f32 なし）は 5,587 B で §1 の目標内（`bench/README.md`）。NuttX の `pps` コマンドの task 対応は未実装 |
+| P29 | 署名検証と 64bit の時刻（§6.6、§10.12） | `vm/port/sign` に RFC 8032 のベクタ（`sign.vectors`）と拒否の例（壊した署名・本体・公開鍵・`S >= L`・短い入れ物）、Rust の署名が同じベクタで一致する（`cargo test`）、`tools.sign`（`pps keygen`・`pps sign`・`pps_run --pubkey`）、`tools.sign_nuttx`（NuttX ポートのホスト版で `PPS_SIGN`・`PPS_SIGN_REQUIRED`）、ファジング（`fuzz.replay_signed`、CI の `fuzz_signed`）がある。`std/time.pico` の `Time64` に e2e がある。VM 本体は変えない。部品の大きさを `bench/README.md` に記録し、実機の確認の手順を `vm/port/nuttx/README.md` に書く |
 
 P6 は2段階で進め、段階ごとに実機で測ります（測り方と結果は `bench/README.md`）。P5 で、遅い理由が命令の数（レジスタ型の Lua の約2倍）と、`-Os` で振り分けが1か所にまとめられることだと分かったためです。
 
@@ -1252,21 +1282,29 @@ posix の偽の機器で `// expect:` を確かめる）とチュートリアル
     §10.12（K）の 5「コルーチン」の見送りは P28 で置き換える。P23・P24（ジェネリクス、構造体の演算子、`std/collections.pico`）も実装済み（§4.13）。P26 は実装済み（`Result<T, E>`・`Ok`・`Err`・`?`・`is_ok`・`is_err`・`unwrap_or`・`err_or`・
     Result の `match`。`?` は含まれる文の先頭で評価して取っておく。Result はグローバル・フィールド・要素・ネイティブ関数の戻り値にはできない。VM は変えない）。P25 は実装済み。P27 は実装済み（1 セルの参照をフィールド・要素に置く。ローカル由来は不可、参照を含む変数は初期値が必須）。
 
+22. **§9「後で決めるもの」の整理**（2026-12-21）：§10.12（K）の「確認すること」をすべておすすめの案で決めた（P29）。
+    **署名検証をやる**：署名つきの入れ物 `.ppbs`（`"PPSG"`＋版＋本体の長さ＋`.ppb`＋Ed25519 の署名 64 B。署名は先頭から本体の終わりまで）、
+    検証の部品は `vm/port/sign`（VM 本体は変えない）、公開鍵は NuttX の Kconfig `PPS_SIGN_PUBKEY`・`pps_run --pubkey`、PC は `pps keygen`・`pps sign`
+    （外部のクレートなしで自前の Ed25519）。署名のない `.ppb` は `PPS_SIGN_REQUIRED` で拒む（入れないと受ける）。失効・ロールバック対策は入れない。
+    **i64 の型は見送り**、時刻は `std/time.pico` の `Time64` で 49 日を超えて数える。
+    **ネイティブ番号の固定モード・ポインタと `new T`・コルーチン `SUSPEND` は見送り**（コルーチンは 21 の P28 で、スタックなしのタスクとして実装した）。
+    ネイティブ番号の固定モードとポインタは、必要になったら例と実測の数字を添えて案を出し直す。
+    実機の確認は完了条件に含めず、手順だけを書く。
+
 後で決めるもの（v1 では見送る）：
 
 §10 に案をまとめたもの（A〜E）は、A・B は 12、E は 13、C は 14、D は 15 で決めた。
 
 - ネイティブ番号の固定モード（§6.1）
-- コルーチン `SUSPEND`（コンパイラが状態機械に変換し、状態は寿命の長いアリーナに置く）（見送り。かわりにスタックなしのタスクを P28 で実装した。§10.13 の 6）
+- コルーチン `SUSPEND`（コンパイラが状態機械に変換し、状態は寿命の長いアリーナに置く）（かわりにスタックなしのタスクを P28 で実装した。§10.13 の 6）
 - ポインタと `new T`（`ALLOC` を使う）
-- i64（タイムスタンプ用）
-- 外部から受け取るバイトコードの署名検証
+- i64 の型（時刻は `std/time.pico` の `Time64`）
 
-この 5 つの扱い（やる・見送る）は §10.12（案 K）にまとめました。
+署名検証は 22 で「やる」にした（§6.6）。
 
 済んだもの：比較＋分岐の融合命令は P5 で出現頻度を測り、P6 の段階2で入れた（§8）。
 
-## 10. 次の候補（A〜J・L・M は了承済み、K は確認待ち）
+## 10. 次の候補（A〜M は了承済み）
 
 2026-12-18 に、§9 の「後で決めるもの」から次の 5 つ（A〜E）を選び、案をまとめました。**A・B は同じ日にユーザーの了承を得て、§9 の 12・§4.9・§8 の P13 に組み込みました。E は 2026-12-19 に了承を得て、§9 の 13・§5・§8 の P16 に、C も同じ日に了承を得て、§9 の 14・§5.1・§8 の P14 に、D も同じ日に了承を得て、§9 の 15・§4.10・§8 の P15 に組み込みました。**
 この節は、決めたときの案と「確認すること」の記録として残しています（決まった内容は §4・§5・§9 が正です）。新しい案を足すときも、実装を始める前に「確認すること」をユーザーに聞き、決まったら §9 の「決定済み」に移して、§4・§8 と spec/bytecode.md に組み込みます。
@@ -1287,7 +1325,7 @@ posix の偽の機器で `// expect:` を確かめる）とチュートリアル
 | H | 入力・待つ・細かい時間と、ボードの入出力（§10.9） | `std/`・ポート・プレイグラウンド | — |
 | I | 走り続けるスクリプトを止める（§10.10、了承済み） | VM（C の API・トラップコード）・ポート・`pps upload`・`pps_run` | — |
 | J | 割り込み・イベントからスクリプトの関数を呼ぶ（§10.11、了承済み） | `std/`・ポート（イベントのキュー）・`pps_run`・NuttX・プレイグラウンド | — |
-| K | §9「後で決めるもの」の整理：署名検証・64bit の時刻・ほか 3 つの見送り（§10.12、確認待ち） | ポート（署名の部品）・`pps`・`std/` | — |
+| K | §9「後で決めるもの」の整理：署名検証・64bit の時刻・ほか 3 つの見送り（§10.12、了承済み） | ポート（署名の部品）・`pps`・`std/` | — |
 | L | Lua から置き換えるときに足りない機能：ジェネリクス・固定長の Vec/Map・Result と `?`・状態つきコールバック・文字列の追加・コルーチン（§10.13、了承済み。コルーチンはスタックなしのタスクとして P28 で実装済み） | 言語・コンパイラ・`std/`（コルーチンだけ VM） | 3 のまま |
 | M | 構造体を `Vec`・`Map` に入れる（§10.14、了承済み・実装済み） | `std/collections.pico` だけ | 3 のまま |
 
@@ -1828,10 +1866,11 @@ export fn main() {
 
 **完了条件（案）**：`pps_event` のキューに C のテスト（満杯・順番・複数の生産者のスレッド・タイムアウト・停止）がある。`std/event.pico` の e2e が posix の偽の機器で通る（`// requires: hal`。ボタンの割り込みの回数・周期のタイマーの回数・`cancel`・`after_ms`・満杯の数）。NuttX の sim で `pps selftest` にタイマーのイベントを足す。プレイグラウンドのテストに、ボタンとタイマーのイベントを足す。VM の Flash・RAM は増えない（`vm/src` を変えない）ことを `bench/measure_vm.sh` で確かめ、ポートの部品の大きさを `bench/README.md` に書く。`docs/language.md`（イベントの節）・`docs/tutorial.md`（ボタンのサンプルを `examples/` に）・`docs/porting.md`・雛形・`web/vm/` を合わせ、実機の手順を `vm/port/nuttx/README.md` に書く。
 
-### 10.12 K：§9「後で決めるもの」の整理（確認待ち）
+### 10.12 K：§9「後で決めるもの」の整理（了承済み。§9 の 22、P29）
 
 2026-12-21 に、残っている作業の洗い出し（10 番）から選んだものです。§9 の「後で決めるもの」5 つについて、やる・見送るとその理由、やるものの形をまとめました。
-どれも実装は始めていません。下の「確認すること」をユーザーに聞いてから進めます。数字の「見込み」は測る前の見積もりで、実装のときに `bench/measure_vm.sh` などで測り直します。
+同じ日に「確認すること」をすべておすすめの案で了承を得ました（P29 として実装。下の数字の「見込み」はまとめたときのもので、測った値は `bench/README.md`）。
+実装のときの変更点が 2 つあります。(1) 署名は本体だけでなく入れ物のヘッダも含めた先頭から本体の終わりまで全体にかける（版や長さの取り違えを防ぐ）。(2) `std/time.pico` は `elapsed_ms` などがすでにあったので、`Time64`・`time64_update`・`time64_after`・`time64_diff`・`time64_secs` を足した（`time64_since` は `time64_diff` にした）。
 
 | 項目 | おすすめ | 優先 | VM 本体（`vm/src`） | Flash・RAM の見込み |
 | --- | --- | --- | --- | --- |
@@ -1847,7 +1886,7 @@ export fn main() {
 
 **形（おすすめ）**
 
-- 署名つきの入れ物 `.ppbs`：`"PPSG"`(4) + 版(1) + 予約(3) + 本体の長さ u32 + `.ppb` の本体 + Ed25519 の署名 64 B（RFC 8032 の Ed25519 を、本体のバイト列にそのままかける）。`.ppb` の形式（`spec/bytecode.md`）は変えない。
+- 署名つきの入れ物 `.ppbs`：`"PPSG"`(4) + 版(1) + 予約(3) + 本体の長さ u32 + `.ppb` の本体 + Ed25519 の署名 64 B（RFC 8032 の Ed25519 を、先頭から本体の終わりまでのバイト列にそのままかける）。`.ppb` の形式（`spec/bytecode.md`）は変えない。
 - 部品は VM 本体の外：`vm/port/sign/pps_sign.h`（`int pps_sign_verify(const uint8_t *pub32, const uint8_t *msg, uint32_t len, const uint8_t *sig64)`）と、C99 で書いた Ed25519 の検証だけ（署名・鍵の生成は PC 側。TweetNaCl 型の小さな実装を、自前で書く。外部のコードは持ち込まない）。VM の `pps_load` は今までどおり検証済みの `.ppb` だけを受ける。ホストが先に `pps_sign_verify` を呼び、通ったものだけを `pps_load` に渡す。
 - 公開鍵はポートが持つ（NuttX は Kconfig `PPS_SIGN_PUBKEY`（16 進 64 文字）、posix は `pps_run --pubkey FILE`、鍵がなければ今までどおり署名なしを受ける）。`CONFIG_PPS_SIGN_REQUIRED=y` なら署名なしを拒否する。
 - PC 側：`pps keygen`（秘密鍵と公開鍵）・`pps sign prog.ppb --key k.sec -o prog.ppbs`。`ppsc` は外部のクレートを持たない決まりなので、Ed25519 の署名も Rust で自前で書く（RFC 8032 のテストベクタで確かめる）。`pps upload` は `.ppbs` をそのまま送れる。
@@ -1867,7 +1906,7 @@ export fn main() {
 struct Time64 { hi: u32, lo: u32 }       // 起動からのミリ秒（約 5.8 億年）
 fn time64_update(t: &mut Time64, now_ms: u32)   // 呼ぶたびに lo のラップを数えて hi を進める（49 日に 1 回以上呼ぶ）
 fn elapsed_ms(start: u32) -> u32              // ラップしても正しい経過（wrapping_sub）
-fn time64_since(a: &Time64, b: &Time64) -> u32  // 差。差が 49 日以内ならこの形で足りる
+fn time64_diff(a: &Time64, b: &Time64) -> u32   // 差のミリ秒（a が前なら 0、u32 に入らなければ 0xFFFFFFFF）
 ```
 
 使う場面の大半は `elapsed_ms`（ラップしても正しい差）で済む。u64 の足し引き・比較・`f32` への変換が要る場面が出たら、そのとき型を考える（案を出し直す）。

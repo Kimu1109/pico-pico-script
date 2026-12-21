@@ -137,6 +137,29 @@ config PPS_EVENT_GPIO_MAX
 	---help---
 		on_gpio の pin はこの値より小さい番号だけ。開いた fd を覚える表に 4 バイト × この数の RAM を使う。
 
+config PPS_SIGN
+	bool "Verify signed modules (.ppbs, Ed25519)"
+	default n
+	---help---
+		署名つきの入れ物 .ppbs（DESIGN.md §10.12）を、下の公開鍵で確かめてから実行する（pps FILE.ppbs、pps upload の .ppbs）。
+		署名が合わないもの・壊れたものは実行しない。署名のないふつうの .ppb は、PPS_SIGN_REQUIRED を入れなければ今までどおり実行する
+		（入れないと、署名のない .ppb を送れる相手には署名が役に立たない）。検証の部品は vm/port/sign（Flash が数 KB、
+		検証のあいだスタックを約 3KB 使う。pps のタスクの STACKSIZE を 8192 以上にすること）。
+
+config PPS_SIGN_PUBKEY
+	string "Public key (64 hex digits)"
+	default "0000000000000000000000000000000000000000000000000000000000000000"
+	depends on PPS_SIGN
+	---help---
+		`pps keygen NAME` が作る NAME.pub の中身（16 進 64 文字）。秘密鍵（NAME.sec）は機器にも リポジトリにも置かない。
+
+config PPS_SIGN_REQUIRED
+	bool "Reject modules that are not signed"
+	default n
+	depends on PPS_SIGN
+	---help---
+		署名のない .ppb を拒否する。署名で身元を確かめたいときは入れる。
+
 config PPS_TRUSTED_BYTECODE
 	bool "Skip load-time verification (PPS_TRUSTED_BYTECODE)"
 	default n

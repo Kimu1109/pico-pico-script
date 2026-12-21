@@ -55,6 +55,10 @@ if(CONFIG_PICO_PICO_SCRIPT)
     string(APPEND PPS_NATIVES_NAME _event)
     set(PPS_EVENT_SRCS ${PPS_VM}/port/event/pps_event.c pps_events_nuttx.c)
   endif()
+  set(PPS_SIGN_SRCS)
+  if(CONFIG_PPS_SIGN)
+    set(PPS_SIGN_SRCS ${PPS_VM}/port/sign/pps_sign.c ${PPS_VM}/port/sign/pps_signed.c)
+  endif()
   if(CONFIG_PPS_MATH_LIBM)
     string(APPEND PPS_NATIVES_NAME _math)
   endif()
@@ -73,6 +77,7 @@ if(CONFIG_PICO_PICO_SCRIPT)
     ${PPS_NATIVES_SRC}
     ${PPS_HAL_SRCS}
     ${PPS_EVENT_SRCS}
+    ${PPS_SIGN_SRCS}
     pps_tests.c
     pps_recv.c
     ${PPS_VM}/src/interp.c
@@ -85,6 +90,7 @@ if(CONFIG_PICO_PICO_SCRIPT)
     ${PPS_VM}/src
     ${PPS_VM}/port/hal
     ${PPS_VM}/port/event
+    ${PPS_VM}/port/sign
     ${PPS_PORT_DIR}
     ${PPS_BENCH_INCS}
     DEFINITIONS

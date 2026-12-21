@@ -33,7 +33,7 @@ fn usage() -> ExitCode {
 }
 
 fn is_input(s: &str) -> bool {
-    s.ends_with(".pico") || s.ends_with(".ppb")
+    s.ends_with(".pico") || s.ends_with(".ppb") || s.ends_with(".ppbs")
 }
 
 pub fn main(args: &[String]) -> ExitCode {
@@ -106,14 +106,16 @@ pub fn main(args: &[String]) -> ExitCode {
 
 /// 送るモジュールとデバッグ情報
 fn load(inputs: &[String]) -> Result<(Vec<u8>, Option<Ppd>), String> {
-    if inputs.len() == 1 && inputs[0].ends_with(".ppb") {
+    // .ppbs（署名つきの入れ物、DESIGN.md §10.12）はそのまま送る。署名は機器が確かめる
+    if inputs.len() == 1 && (inputs[0].ends_with(".ppb") || inputs[0].ends_with(".ppbs")) {
         let bytes = std::fs::read(&inputs[0]).map_err(|e| format!("{}: {e}", inputs[0]))?;
-        let ppd_path = format!("{}.ppd", inputs[0].strip_suffix(".ppb").unwrap_or(&inputs[0]));
+        let stem = inputs[0].strip_suffix(".ppbs").or_else(|| inputs[0].strip_suffix(".ppb")).unwrap_or(&inputs[0]);
+        let ppd_path = format!("{stem}.ppd");
         let ppd = std::fs::read_to_string(&ppd_path).ok().and_then(|t| Ppd::parse(&t).ok());
         return Ok((bytes, ppd));
     }
     if inputs.iter().any(|i| !i.ends_with(".pico")) {
-        return Err("pps upload: give .pico files or one .ppb".into());
+        return Err("pps upload: give .pico files or one .ppb (.ppbs)".into());
     }
     let all = super::pps::expand_with(inputs)?;
     let mut srcs = Vec::new();

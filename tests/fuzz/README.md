@@ -64,3 +64,17 @@ CI の `compiler-fuzz` は各ターゲットを 1 分ずつ回します。
 | 2026-12-16 | 35分（3並列、x86-64、clang 18、ASan＋UBSan） | 約 5,740 万回 | クラッシュ・タイムアウト・OOM なし。カバレッジ 2282（corpus 912） |
 | 2026-12-19 | 9分（3並列、x86-64、clang 18、ASan＋UBSan、version 3） | 約 3,400 万回 | クラッシュ・タイムアウト・OOM なし。カバレッジ 1532（corpus 1097、merge 後 805） |
 | 2026-12-20 | コンパイラ（compiler/fuzz）：compile・compile_multi・lsp を各 90 秒（x86-64、nightly） | 約 2 万・2,500・1 万 4 千回 | パニックなし |
+
+## 署名の検証（`fuzz_signed.c`）
+
+`vm/port/sign`（署名つきの入れ物 `.ppbs` と Ed25519 の検証、DESIGN.md §10.12）のファジング対象です。VM は使いません。
+入力を `pps_signed_open` に渡し、さらに先頭 32 B を公開鍵・次の 64 B を署名・残りを本文として `pps_sign_verify` に渡して、
+ASan・UBSan で範囲外の読みや未定義動作が出ないことを確かめます。種は `corpus_signed/`（正しい入れ物、1 バイト変えたもの、途中で切れたもの、
+`pps_sign_verify` の形に並べた RFC 8032 のベクタ）で、`ctest` の `fuzz.replay_signed` が全部再生します。
+
+```sh
+cmake -S . -B build-fuzz -DCMAKE_C_COMPILER=clang -DPPS_FUZZ=ON -DPPS_BUILD_TOOLS=OFF
+cmake --build build-fuzz --target fuzz_signed
+mkdir -p /tmp/fzs && cp tests/fuzz/corpus_signed/* /tmp/fzs/
+build-fuzz/tests/fuzz_signed -max_total_time=60 /tmp/fzs
+```

@@ -2,4 +2,5 @@
 pub mod bind;
 pub mod build;
 pub mod pps;
+pub mod sign;
 pub mod upload;

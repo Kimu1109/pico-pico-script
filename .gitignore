@@ -3,3 +3,5 @@
 *.ppb
 !/tests/fuzz/corpus/**
 /web/dist/
+*.ppbs
+*.sec

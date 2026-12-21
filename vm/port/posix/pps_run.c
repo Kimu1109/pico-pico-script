@@ -9,6 +9,7 @@
  *     --task NAME      main の後で、export task NAME を起動してラウンドロビンで動かす（8 個まで。DESIGN.md §10.13 の 6）。
  *                      main がなければ、タスクだけを動かす。すべて終わるか --rounds N 周で止まる
  *     --rounds N       --task の周回の上限（既定 100000。足りなくなっても正常終了）
+ *     --pubkey FILE    署名つきの入れ物 .ppbs（DESIGN.md §10.12）だけを受け、この公開鍵（16 進 64 文字か生の 32 バイト）で署名を確かめる
  *     --ppd FILE       デバッグ情報（spec/debug.md）。省略時は module.ppb の隣の module.ppd があれば読む
  *   トラップしたときは、トラップの位置と呼び出し元（バックトレース）を .ppd でソースの位置にして表示する。
  *   pps_run --features                VM のビルド構成を表示する（例："f32 vm"）
@@ -27,6 +28,8 @@
 #include "events.h"
 #endif
 #include "ppd.h"
+#include "pps_sign.h"
+#include "pps_signed.h"
 #include "pps_vm.h"
 
 #define STACK_CELLS  1024u
@@ -131,6 +134,38 @@ static uint8_t *read_file(const char *path, uint32_t *size)
     fclose(f);
     *size = (uint32_t)len;
     return buf;
+}
+
+/* --pubkey FILE：16 進 64 文字（前後の空白・改行は無視）か、生の 32 バイト。成功で 1 */
+static int read_pubkey(const char *path, uint8_t out[32])
+{
+    uint32_t n = 0;
+    uint8_t *raw = read_file(path, &n);
+    char hex[65];
+    int ok = 0;
+
+    if (raw == NULL) {
+        return 0;
+    }
+    if (n == 32u) {
+        memcpy(out, raw, 32);
+        ok = 1;
+    } else {
+        uint32_t a = 0, b = n;
+        while (a < b && (raw[a] == ' ' || raw[a] == '\n' || raw[a] == '\r' || raw[a] == '\t')) {
+            a++;
+        }
+        while (b > a && (raw[b - 1u] == ' ' || raw[b - 1u] == '\n' || raw[b - 1u] == '\r' || raw[b - 1u] == '\t')) {
+            b--;
+        }
+        if (b - a == 64u) {
+            memcpy(hex, raw + a, 64);
+            hex[64] = '\0';
+            ok = pps_sign_parse_hex(hex, out);
+        }
+    }
+    free(raw);
+    return ok;
 }
 
 /* 10進の非負整数を読む。max を超えたら失敗。 */
@@ -263,6 +298,8 @@ int main(int argc, char **argv)
     const char *ppd_path = NULL;
     char ppd_auto[1024];
     ppd *dbg = NULL;
+    const char *pubkey_path = NULL;
+    uint8_t pubkey[32];
 
     if (argc == 2 && strcmp(argv[1], "--features") == 0) {
 #ifdef PPS_ENABLE_F32
@@ -295,6 +332,9 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--set") == 0 && n_sets < MAX_GVARS) {
             sets[n_sets++] = argv[i + 1];
             ok = 1;
+        } else if (strcmp(argv[i], "--pubkey") == 0) {
+            pubkey_path = argv[i + 1];
+            ok = 1;
         } else if (strcmp(argv[i], "--ppd") == 0) {
             ppd_path = argv[i + 1];
             ok = 1;
@@ -315,7 +355,7 @@ int main(int argc, char **argv)
         }
     }
     if (argc - i < 1 || argc - i > 2) {
-        fprintf(stderr, "usage: %s [--ram N] [--verify-buf N] [--set NAME=V]... [--get NAME]... [--ppd FILE] <module.ppb> [export]\n", argv[0]);
+        fprintf(stderr, "usage: %s [--ram N] [--verify-buf N] [--set NAME=V]... [--get NAME]... [--ppd FILE] [--pubkey FILE] <module.ppb|module.ppbs> [export]\n", argv[0]);
         return 2;
     }
     if (argc - i == 2) {
@@ -325,6 +365,32 @@ int main(int argc, char **argv)
     mod = read_file(argv[i], &size);
     if (mod == NULL) {
         fprintf(stderr, "%s: cannot read file\n", argv[i]);
+        return 2;
+    }
+    /* 署名つきの入れ物：--pubkey があれば署名を確かめて本体を取り出す（署名のないものは受けない）。
+     * なければ入れ物は受けない（鍵なしで署名を無視して走らせない） */
+    if (pubkey_path != NULL) {
+        const uint8_t *body = NULL;
+        size_t body_len = 0;
+        int sg;
+        if (!read_pubkey(pubkey_path, pubkey)) {
+            fprintf(stderr, "%s: bad public key (64 hex digits or 32 raw bytes)\n", pubkey_path);
+            free(mod);
+            return 2;
+        }
+        sg = pps_signed_open(mod, size, pubkey, &body, &body_len);
+        if (sg != PPS_SIGNED_OK) {
+            fprintf(stderr, "%s: %s\n", argv[i],
+                    sg == PPS_SIGNED_NOT_SIGNED ? "not signed (--pubkey needs a .ppbs)"
+                    : sg == PPS_SIGNED_BAD_FORMAT ? "bad signed container" : "bad signature");
+            free(mod);
+            return 1;
+        }
+        memmove(mod, body, body_len);
+        size = (uint32_t)body_len;
+    } else if (pps_signed_is_container(mod, size)) {
+        fprintf(stderr, "%s: signed container; give --pubkey FILE to verify it\n", argv[i]);
+        free(mod);
         return 2;
     }
     if (ppd_path != NULL) {

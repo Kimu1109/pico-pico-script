@@ -18,7 +18,9 @@ if(PPS_USE_COMPUTED_GOTO)
 endif()
 
 # PC 上のテスト用ホスト
-add_executable(pps_run port/posix/pps_run.c port/posix/natives.c port/posix/ppd.c)
+add_executable(pps_run port/posix/pps_run.c port/posix/natives.c port/posix/ppd.c
+               port/sign/pps_sign.c port/sign/pps_signed.c)
+target_include_directories(pps_run PRIVATE port/sign)
 target_link_libraries(pps_run PRIVATE ppsvm)
 # ボードの入出力（std/gpio.pico・i2c・spi・uart・adc・pwm、DESIGN.md §4.8）を試験用の偽の機器につなぐ
 target_sources(pps_run PRIVATE port/posix/hal_fake.c port/hal/pps_hal_bind.c)

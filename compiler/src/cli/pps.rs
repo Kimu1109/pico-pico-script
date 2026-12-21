@@ -6,6 +6,8 @@
 //!   pps run <module.ppb> [--export NAME] [-- pps_run のオプション...]
 //!   pps upload <in.pico|module.ppb>... [--port PORT | --exec CMD] [--run [EXPORT]] [--save PATH]
 //!                                実機の NSH に送る（NuttX の pps recv、DESIGN.md §10.3）
+//!   pps keygen NAME | pps sign M.ppb --key NAME.sec
+//!                                署名の鍵を作る・署名つきの入れ物 .ppbs を作る（DESIGN.md §10.12）
 //!   pps dis | asm | bind ...     ppsdis・ppsasm・ppsbind と同じ
 //!   pps lsp                      言語サーバー（標準入出力）
 //!
@@ -26,6 +28,8 @@ commands:
   upload <in.pico|module.ppb>... [--port PORT | --exec CMD] [--run [EXPORT]] [--save PATH]
                                                     send to NSH on a board (pps recv) and run it,
                                                     or save it with --save (and run it with --run)
+  keygen <NAME>                                     make a signing key pair (NAME.sec, NAME.pub; Ed25519)
+  sign <module.ppb> --key NAME.sec [-o out.ppbs]    sign a module into a .ppbs container (DESIGN.md 10.12)
   dis <module.ppb> [--ppd FILE] [--pc PC]...        disassemble (ppsdis)
   asm <in.ppsa> -o <out.ppb>                        assemble (ppsasm)
   bind DECL.pico... -o OUT.c --table NAME [--header OUT.h]   C bindings (ppsbind)
@@ -45,6 +49,8 @@ pub fn main(prog: &str, args: &[String]) -> ExitCode {
         "fmt" => fmt_files(rest),
         "run" => run(rest),
         "upload" => super::upload::main(rest),
+        "keygen" => super::sign::keygen(rest),
+        "sign" => super::sign::sign(rest),
         "dis" => ppstools::cli::dis::main(&format!("{prog} dis"), rest),
         "asm" => ppstools::cli::asm::main(&format!("{prog} asm"), rest),
         "bind" => super::bind::main(&format!("{prog} bind"), rest),

@@ -8,6 +8,7 @@ pub mod bind;
 pub mod cli;
 pub mod compile;
 pub mod diag;
+pub mod ed25519;
 pub mod emit;
 pub mod fmt;
 pub mod generic;

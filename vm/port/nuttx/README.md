@@ -231,6 +231,31 @@ Kconfig の `PPS_EVENT`（`PPS_HAL` が前提）を有効にすると、`std/eve
 5. 結果を `bench/README.md` に記録してください。ボタンを押しても `presses` が増えないときは、`on_gpio(14, …)` の戻り値（-1 なら `GPIOC_REGISTER` が
    失敗：そのピンが `GPIO_INTERRUPT_PIN` でないか `DEV_GPIO_NSIGNALS` が 0）と `.config` を添えて報告してください。
 
+### 署名つきのモジュール（PPS_SIGN、DESIGN.md §10.12）と、実機で確かめる手順
+
+Kconfig の `PPS_SIGN` を有効にすると、署名つきの入れ物 `.ppbs` を公開鍵 `PPS_SIGN_PUBKEY`（16 進 64 文字）で確かめてから実行します（`pps FILE.ppbs`、
+`pps upload prog.ppbs`）。署名の合わないもの・壊れたものは `rejected: bad signature`（`bad signed container`）を表示して実行せず、終了コードは 1 です。
+署名のない `.ppb` は、`PPS_SIGN_REQUIRED` を有効にしたときだけ `rejected: the module is not signed` で拒みます（**入れないと署名のない `.ppb` を送れる相手には
+署名が役に立ちません**）。検証の部品は `vm/port/sign`（Flash が数 KB、検証のあいだスタックを約 2.5KB 使う）で、`build.sh` は `STACKSIZE` を 8192 にします。
+
+```sh
+cargo run -q -p ppsc --bin pps -- keygen mykey              # mykey.sec（秘密鍵。PC だけに置く）と mykey.pub
+PPS_SIGN=1 PPS_SIGN_PUBKEY=$(cat mykey.pub) PPS_SIGN_REQUIRED=1 sh vm/port/nuttx/build.sh rp2350 usbnsh
+cargo run -q -p ppsc --bin pps -- build examples/hello.pico -o hello.ppb
+cargo run -q -p ppsc --bin pps -- sign hello.ppb --key mykey.sec      # hello.ppbs
+cargo run -q -p ppsc --bin pps -- upload hello.ppbs --run
+```
+
+PC のホスト版（`pps_nuttx_host_sign`・`_sign_req`）で、署名つき・署名なし・改ざん・別の鍵・途中で切れたものの扱いを `ctest` の `tools.sign_nuttx` が確かめます。
+**実機（RP2350）での確認は完了条件に入れていません。** 確かめるときは次のようにします。
+
+1. 上の手順でビルドして UF2 を書き込み、`hello.ppbs` を `pps upload` します。`hello` が表示されること。
+2. `hello.ppb`（署名なし）を `pps upload` すると `rejected: the module is not signed`（`PPS_SIGN_REQUIRED` あり）になること。
+3. `hello.ppbs` の本体の 1 バイトを変えたもの（`printf '\377' | dd of=bad.ppbs bs=1 seek=20 conv=notrunc`）が `rejected: bad signature` になること。
+4. 検証にかかる時間を測ります（`hello.ppbs` を `pps upload` した前後で `time` が見える環境か、ロードの `load_us` に署名の分が含まれないことに注意：署名の確認は `pps_load` の前なので別に測る）。
+   結果と `size nuttx` の text の増え方（`PPS_SIGN` なしとの差）を `bench/README.md` に記録してください。
+5. 秘密鍵 `mykey.sec` が UF2・リポジトリに入っていないことを確かめます（機器に入るのは公開鍵だけ）。
+
 ## 実機で動かす
 
 手元でビルドしなくても、CI（GitHub Actions の `ci` ワークフロー）の各実行の成果物 `pps-rp2350-uf2` に、

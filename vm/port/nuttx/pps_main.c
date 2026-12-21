@@ -39,6 +39,10 @@
 #  include "bench.h"
 #endif
 #include "pps_host.h"
+#ifdef CONFIG_PPS_SIGN
+#  include "pps_sign.h"
+#  include "pps_signed.h"
+#endif
 #ifdef CONFIG_PPS_EVENT
 #  include "pps_event.h"
 #  include "pps_events_nuttx.h"
@@ -389,10 +393,50 @@ static void ensure_tmp(void)
 #endif
 }
 
+#ifdef CONFIG_PPS_SIGN
+/* 署名つきの入れ物 .ppbs（DESIGN.md §10.12）：公開鍵（Kconfig の PPS_SIGN_PUBKEY）で確かめ、本体を g_module の先頭に移す。
+ * 通れば 0（*size は本体の長さ）。署名のない .ppb は、PPS_SIGN_REQUIRED でなければそのまま通す。拒否は 1 */
+static int check_signature(uint32_t *size)
+{
+    static const char pubkey_hex[] = CONFIG_PPS_SIGN_PUBKEY;
+    uint8_t pub[PPS_SIGN_PUBKEY_SIZE];
+    const uint8_t *body = NULL;
+    size_t body_len = 0;
+    int sg;
+
+    if (!pps_sign_parse_hex(pubkey_hex, pub)) {
+        printf("CONFIG_PPS_SIGN_PUBKEY must be 64 hex digits\n");
+        return 1;
+    }
+    sg = pps_signed_open((const uint8_t *)g_module, *size, pub, &body, &body_len);
+    if (sg == PPS_SIGNED_OK) {
+        memmove(g_module, body, body_len);
+        *size = (uint32_t)body_len;
+        return 0;
+    }
+    if (sg == PPS_SIGNED_NOT_SIGNED) {
+#  ifdef CONFIG_PPS_SIGN_REQUIRED
+        printf("rejected: the module is not signed\n");
+        return 1;
+#  else
+        return 0;
+#  endif
+    }
+    printf("rejected: %s\n", sg == PPS_SIGNED_BAD_FORMAT ? "bad signed container" : "bad signature");
+    return 1;
+}
+#endif
+
 /* モジュールを読んで entry を呼び、結果を表示する（トラップなら pc と呼び出し元。PC の pps upload がソースの位置にする） */
 static int run_module(uint32_t size, const char *entry)
 {
-    struct run_result r = run((const uint8_t *)g_module, size, entry);
+    struct run_result r;
+#ifdef CONFIG_PPS_SIGN
+    if (check_signature(&size) != 0) {
+        return 1;
+    }
+#endif
+    r = run((const uint8_t *)g_module, size, entry);
     fflush(stdout);
     if (r.load != PPS_OK) {
         printf("load failed: %s (pc=%" PRIu32 ")\n", status_name(r.load), pps_trap_pc(&g_vm));

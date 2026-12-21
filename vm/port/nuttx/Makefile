@@ -25,6 +25,11 @@ CSRCS  += pps_event.c pps_events_nuttx.c
 VPATH  += $(PPS_VM)/port/event
 CFLAGS += ${INCDIR_PREFIX}$(PPS_VM)/port/event
 endif
+ifeq ($(CONFIG_PPS_SIGN),y)
+CSRCS  += pps_sign.c pps_signed.c
+VPATH  += $(PPS_VM)/port/sign
+CFLAGS += ${INCDIR_PREFIX}$(PPS_VM)/port/sign
+endif
 MAINSRC = pps_main.c
 
 CFLAGS += ${INCDIR_PREFIX}$(PPS_VM)/include ${INCDIR_PREFIX}$(PPS_VM)/src
