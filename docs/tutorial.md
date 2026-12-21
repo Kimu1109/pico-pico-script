@@ -39,6 +39,8 @@ pps run hello.pico        # 1: hello, pico … と 3 行出る
 
 `pps run` は PC の `pps_run` で動かします。`pps_run` には試験用の偽の機器（GPIO・I2C のセンサー・ループバックの UART など）が
 あるので、ボードの入出力を使うサンプルも PC で動きます（光りはしません）。
+`pps_run` が用意するネイティブ関数は、標準の `write_str`・`millis`・`delay_ms`・`micros`、f32 の `write_f32`・`fmt_f32`、
+標準入力から読む `read_byte`、ボードの入出力、テスト用のものです。
 
 ```sh
 pps run examples/blink.pico          # blink done

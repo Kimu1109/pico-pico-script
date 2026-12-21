@@ -47,7 +47,7 @@ VM は `malloc` も `printf` も使いません。
 **文字列**  
 `str` は場所と長さの組です。  
 範囲 `s[4..]`・`==`・`match`・`println(f"t={t}")` が使えます。  
-出力はバッファを使わず、ポートは `write_str` を1つ用意するだけです。決まった大きさのバッファに組み立てる `format` と、`{x:04x}`・`{f:.2}` のような書式も使えます。
+決まった大きさのバッファに組み立てる `format` と、`{x:04x}`・`{f:.2}` のような書式も使えます。
 
 **標準のライブラリ**  
 - 数学ライブラリ: cmath相当・ネイティブ版もあり
@@ -107,9 +107,7 @@ PC の道具は1つのコマンド `pps` にまとまっています。
 `cargo install --path compiler` で入れるか、
 `cargo run -q -p ppsc --bin pps -- ...` で使います。
 
-`pps run` は C の VM で作った PC 用のホスト `pps_run`（上の CMake のビルドで `build/vm/pps_run` にできる）を呼びます。  
-`pps_run` が用意するネイティブ関数は標準の `write_str`・`millis`・`delay_ms`・`micros`、`write_f32`・`fmt_f32`、
-入力の `read_byte`（標準入力から）、ボードの入出力とテスト用のものです。ボードの入出力は `std/gpio.pico` などの宣言で使い、試験用の偽の機器につながります。
+`pps run` は、上の CMake のビルドで `build/vm/pps_run` にできる PC 用のホストを呼びます。ボードの入出力は試験用の偽の機器につながるので、PC でも試せます。詳しくは [チュートリアル](docs/tutorial.md) を見てください。
 
 ```sh
 pps run hello.pico            # -g でコンパイルして、pps_run で export fn main を 1 回呼ぶ
@@ -120,8 +118,7 @@ pps upload hello.pico --run   # USB シリアルで実機（NuttX の NSH）に�
 ```
 
 一緒にコンパイルするファイルは、スクリプトの行頭に `// with: ../std/std.pico` のようにそのファイルからの相対パスで書きます。  
-`print`・`println`・`format` を使うときは `std/std.pico` が必要です。  
-`pps run` は `pps_run` を `$PPS_RUN`、`pps` と同じディレクトリ、`./build/vm/`、`PATH` の順に探します。
+`print`・`println`・`format` を使うときは `std/std.pico` が必要です。
 
 ## 資料
 
@@ -148,11 +145,9 @@ vm/          VM（C99）。include/ が公開ヘッダ、src/ が本体、port/ 
 compiler/    コンパイラ ppsc とバインド生成 ppsbind（Rust）
 tools/       アセンブラ ppsasm、逆アセンブラ ppsdis、テスト用ツール（Rust）
 bind/        ネイティブ関数のバインド（C++ ヘッダ、Rust の pps-native）とサイズ計測
-std/         標準のライブラリ std.pico（write_str・millis・delay_ms・micros と print の書き出し）、std_f32.pico、数学の math.pico・math_f32.pico・math_libm.pico、
-             文字列の str.pico、ビットの bits.pico、CRC の crc.pico、時間の time.pico、入力の io.pico、割り込み・イベントの event.pico、
-             ボードの入出力の gpio.pico・i2c.pico・spi.pico・uart.pico・adc.pico・pwm.pico（エラーの名前は hal.pico）
+std/         標準のライブラリ（数学・文字列・ビット・CRC・時間・入力・ボードの入出力・イベント）
 spec/        バイトコード・デバッグ情報・文法の仕様
-examples/    サンプル（LED・ボタン・シリアルのコマンド・I2C・ADC・PWM・周期の処理・CRC・イベント。ctest の examples.* が PC で動かす）
+examples/    サンプル（ctest の examples.* が PC で動かす）
 docs/        設計書・言語ガイド・チュートリアル・移植の手引き
 tests/       VM・コンパイラ・e2e・バインド・ファジング・数学（C の libm との比較）のテスト
 editors/     VS Code の拡張（editors/vscode）
