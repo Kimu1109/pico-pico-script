@@ -30,7 +30,10 @@ def run(args):
     global buf
     out.flush()
     # 端末と同じに、受け取った文字は実行中の pps の標準入力へ渡す（pps recv は本体をここから読む）。0x03 だけはシグナルにする
-    p = subprocess.Popen(LINEBUF + [host] + args, stdin=subprocess.PIPE, stdout=out.fileno())
+    # stdbuf は LD_PRELOAD を使うので、ASan のビルドは「ランタイムが先頭でない」と起動を断る。その検査だけ外す
+    env = dict(os.environ)
+    env["ASAN_OPTIONS"] = (env.get("ASAN_OPTIONS", "") + ":verify_asan_link_order=0").lstrip(":")
+    p = subprocess.Popen(LINEBUF + [host] + args, stdin=subprocess.PIPE, stdout=out.fileno(), env=env)
     while p.poll() is None:
         r, _, _ = select.select([inp], [], [], 0.05)
         if r:
