@@ -186,7 +186,7 @@ impl<T: Elem> Arg for &[T] {
     unsafe fn from_cells(vm: *mut Vm, a: *const u32) -> Option<Self> {
         let (r, n) = (*a, *a.add(1));
         let p = pps_mem_ro(vm, r, slice_bytes::<T>(n)?);
-        if p.is_null() || (p as usize) % core::mem::align_of::<T>() != 0 {
+        if p.is_null() || !(p as usize).is_multiple_of(core::mem::align_of::<T>()) {
             return None;
         }
         // SAFETY: n * SIZE バイトが読める範囲（VM が検査済み）で、整列している
@@ -205,7 +205,7 @@ impl<T: Elem> Arg for &mut [T] {
     unsafe fn from_cells(vm: *mut Vm, a: *const u32) -> Option<Self> {
         let (r, n) = (*a, *a.add(1));
         let p = pps_mem_rw(vm, r, slice_bytes::<T>(n)?);
-        if p.is_null() || (p as usize) % core::mem::align_of::<T>() != 0 {
+        if p.is_null() || !(p as usize).is_multiple_of(core::mem::align_of::<T>()) {
             return None;
         }
         let bytes = core::slice::from_raw_parts(p, (n * T::SIZE) as usize);
@@ -332,8 +332,12 @@ pub const fn sorted<const N: usize>(mut a: [NativeDef; N]) -> [NativeDef; N] {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __ret_ty {
-    () => { () };
-    ($r:ty) => { $r };
+    () => {
+        ()
+    };
+    ($r:ty) => {
+        $r
+    };
 }
 
 /// 登録表とサンクを作る（クレートの説明を参照）

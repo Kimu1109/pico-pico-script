@@ -14,7 +14,10 @@ pub enum Operand {
     /// LDF32 idx, off
     LocalOff(u8, u8),
     /// TSWITCH：ジャンプ量はどれも表の末尾（＝次の命令の先頭）から
-    Switch { default: i32, cases: Vec<i32> },
+    Switch {
+        default: i32,
+        cases: Vec<i32>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -31,10 +34,9 @@ impl Instr {
         let next = (pc + self.len) as i64;
         match &self.operand {
             Operand::Rel(r) => vec![next + *r as i64],
-            Operand::Switch { default, cases } => std::iter::once(default)
-                .chain(cases.iter())
-                .map(|r| next + *r as i64)
-                .collect(),
+            Operand::Switch { default, cases } => {
+                std::iter::once(default).chain(cases.iter()).map(|r| next + *r as i64).collect()
+            }
             _ => vec![],
         }
     }

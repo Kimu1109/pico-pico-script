@@ -49,9 +49,9 @@ pub fn main(prog: &str, args: &[String]) -> ExitCode {
         }
     }
     // C ファイルからはヘッダをファイル名だけで #include する（同じディレクトリに置く前提）
-    let hname = header.as_ref().map(|h| {
-        std::path::Path::new(h).file_name().map_or(h.clone(), |f| f.to_string_lossy().into_owned())
-    });
+    let hname = header
+        .as_ref()
+        .map(|h| std::path::Path::new(h).file_name().map_or(h.clone(), |f| f.to_string_lossy().into_owned()));
     let g = match generate(&ins, &Options { table, header: hname }) {
         Ok(g) => g,
         Err(e) => {

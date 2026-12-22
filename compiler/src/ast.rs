@@ -170,16 +170,43 @@ pub struct Block {
 
 #[derive(Clone, Debug)]
 pub enum StmtKind {
-    Var { name: String, name_pos: Pos, ty: Option<TypeExpr>, init: Option<Expr> },
-    Assign { target: Expr, op: Option<BinOp>, value: Expr },
+    Var {
+        name: String,
+        name_pos: Pos,
+        ty: Option<TypeExpr>,
+        init: Option<Expr>,
+    },
+    Assign {
+        target: Expr,
+        op: Option<BinOp>,
+        value: Expr,
+    },
     Expr(Expr),
-    If { cond: Expr, then: Block, els: Option<Box<Stmt>> },
-    While { cond: Expr, body: Block },
+    If {
+        cond: Expr,
+        then: Block,
+        els: Option<Box<Stmt>>,
+    },
+    While {
+        cond: Expr,
+        body: Block,
+    },
     /// for VAR in START..END / START..=END
-    For { var: String, var_pos: Pos, start: Expr, end: Expr, inclusive: bool, body: Block },
+    For {
+        var: String,
+        var_pos: Pos,
+        start: Expr,
+        end: Expr,
+        inclusive: bool,
+        body: Block,
+    },
     Loop(Block),
     /// match SUBJECT { arms }（else の腕は最後に 1 つまで）
-    Match { subject: Expr, arms: Vec<Arm>, els: Option<Block> },
+    Match {
+        subject: Expr,
+        arms: Vec<Arm>,
+        els: Option<Block>,
+    },
     /// break・break LABEL
     Break(Option<(String, Pos)>),
     /// continue・continue LABEL
@@ -220,13 +247,34 @@ pub struct Param {
 
 #[derive(Clone, Debug)]
 pub enum DeclKind {
-    Const { ty: Option<TypeExpr>, init: Expr },
-    Var { ty: Option<TypeExpr>, init: Option<Expr>, export: bool },
-    Struct { fields: Vec<Param> },
+    Const {
+        ty: Option<TypeExpr>,
+        init: Expr,
+    },
+    Var {
+        ty: Option<TypeExpr>,
+        init: Option<Expr>,
+        export: bool,
+    },
+    Struct {
+        fields: Vec<Param>,
+    },
     /// enum NAME[: REPR] { A, B = expr, ... }
-    Enum { repr: Option<TypeExpr>, variants: Vec<(String, Pos, Option<Expr>)> },
-    Extern { params: Vec<Param>, ret: Option<TypeExpr> },
-    Fn { params: Vec<Param>, ret: Option<TypeExpr>, body: Block, export: bool, task: bool },
+    Enum {
+        repr: Option<TypeExpr>,
+        variants: Vec<(String, Pos, Option<Expr>)>,
+    },
+    Extern {
+        params: Vec<Param>,
+        ret: Option<TypeExpr>,
+    },
+    Fn {
+        params: Vec<Param>,
+        ret: Option<TypeExpr>,
+        body: Block,
+        export: bool,
+        task: bool,
+    },
 }
 
 #[derive(Clone, Debug)]

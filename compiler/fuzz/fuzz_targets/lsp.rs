@@ -8,7 +8,12 @@ use ppsc::lsp::Server;
 const URI: &str = "file:///fuzz/main.pico";
 
 fn req(id: i64, method: &str, params: Json) -> Json {
-    Json::obj([("jsonrpc", Json::str("2.0")), ("id", Json::num(id as f64)), ("method", Json::str(method)), ("params", params)])
+    Json::obj([
+        ("jsonrpc", Json::str("2.0")),
+        ("id", Json::num(id as f64)),
+        ("method", Json::str(method)),
+        ("params", params),
+    ])
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -17,7 +22,10 @@ fuzz_target!(|data: &[u8]| {
     let open = Json::obj([
         ("jsonrpc", Json::str("2.0")),
         ("method", Json::str("textDocument/didOpen")),
-        ("params", Json::obj([("textDocument", Json::obj([("uri", Json::str(URI)), ("text", Json::str(text.clone()))]))])),
+        (
+            "params",
+            Json::obj([("textDocument", Json::obj([("uri", Json::str(URI)), ("text", Json::str(text.clone()))]))]),
+        ),
     ]);
     s.handle(&open);
     // 位置：各行（16 行まで）の、入力から決めた列（行の外も含む）
@@ -33,7 +41,7 @@ fuzz_target!(|data: &[u8]| {
         let refs = Json::obj([
             ("textDocument", doc.clone()),
             ("position", pos.clone()),
-            ("context", Json::obj([("includeDeclaration", Json::Bool(pick % 2 == 0))])),
+            ("context", Json::obj([("includeDeclaration", Json::Bool(pick.is_multiple_of(2)))])),
         ]);
         let rename = Json::obj([("textDocument", doc.clone()), ("position", pos), ("newName", Json::str("renamed_x"))]);
         let method = match pick % 7 {

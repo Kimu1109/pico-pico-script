@@ -183,12 +183,7 @@ impl Module {
         let n_gexports = rd16(b, 14) as usize;
         let rom_size = rd32(b, 20) as usize;
         let code_size = rd32(b, 24) as usize;
-        let mut m = Module {
-            version: rd16(b, 4),
-            flags: rd16(b, 6),
-            globals_size: rd32(b, 16),
-            ..Default::default()
-        };
+        let mut m = Module { version: rd16(b, 4), flags: rd16(b, 6), globals_size: rd32(b, 16), ..Default::default() };
         let need = HEADER_SIZE
             + ENTRY_SIZE * (n_natives + n_exports)
             + GEXP_SIZE * n_gexports
@@ -232,13 +227,8 @@ impl Module {
     /// 関数 i のコード範囲（spec §6 手順5：code_off が次に大きい関数の手前まで）
     pub fn func_range(&self, i: usize) -> (usize, usize) {
         let start = self.funcs[i].code_off as usize;
-        let end = self
-            .funcs
-            .iter()
-            .map(|f| f.code_off as usize)
-            .filter(|&o| o > start)
-            .min()
-            .unwrap_or(self.code.len());
+        let end =
+            self.funcs.iter().map(|f| f.code_off as usize).filter(|&o| o > start).min().unwrap_or(self.code.len());
         (start, end.min(self.code.len()))
     }
 }
@@ -271,7 +261,15 @@ mod tests {
             natives: vec![Native { name_hash: 1, n_args: 2, n_ret: 1, sig: 0x1234 }],
             exports: vec![Export { name_hash: 7, func: 0 }],
             gexports: vec![GExport { name_hash: 9, off: 0x12345, size: 0x10004 }],
-            funcs: vec![Func { code_off: 0, n_args: 0, n_locals: 1, max_stack: 2, n_ret: 0, frame_size: 0x1234, task: false }],
+            funcs: vec![Func {
+                code_off: 0,
+                n_args: 0,
+                n_locals: 1,
+                max_stack: 2,
+                n_ret: 0,
+                frame_size: 0x1234,
+                task: false,
+            }],
             rom: vec![1, 0, b'x', 0],
             code: vec![0x4A],
             ..Default::default()

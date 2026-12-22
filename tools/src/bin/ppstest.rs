@@ -60,7 +60,20 @@ fn parse_spec(src: &str) -> Result<Spec, String> {
         let rest = rest.trim_start();
         let Some((key, val)) = rest.split_once(':') else { continue };
         let key = key.trim();
-        if !matches!(key, "requires" | "entry" | "expect" | "trap" | "trap-at" | "trap-arg" | "backtrace" | "load" | "patch" | "truncate" | "vm-args") {
+        if !matches!(
+            key,
+            "requires"
+                | "entry"
+                | "expect"
+                | "trap"
+                | "trap-at"
+                | "trap-arg"
+                | "backtrace"
+                | "load"
+                | "patch"
+                | "truncate"
+                | "vm-args"
+        ) {
             continue;
         }
         // expect は先頭の空白 1 個だけを取り除き、残りはそのまま比べる
@@ -269,7 +282,9 @@ fn run(pps_run: &Path, work: &Path, file: &Path) -> Result<bool, String> {
                 for label in bt {
                     match asm.labels.get(label) {
                         Some(Some(off)) => want_bt.push(format!("  called from pc={off}")),
-                        Some(None) => return Err(format!("backtrace: label `{label}` is used in more than one function")),
+                        Some(None) => {
+                            return Err(format!("backtrace: label `{label}` is used in more than one function"))
+                        }
                         None => return Err(format!("backtrace: no label `{label}`")),
                     }
                 }
@@ -279,8 +294,10 @@ fn run(pps_run: &Path, work: &Path, file: &Path) -> Result<bool, String> {
                 }
             }
             if code != Some(1) || !pc_ok || !arg_ok {
-                problems.push(format!("expected `{want}`{}, got exit {code:?}, stderr {stderr:?}",
-                    c.trap_arg.as_ref().map(|a| format!(" arg={a}")).unwrap_or_default()));
+                problems.push(format!(
+                    "expected `{want}`{}, got exit {code:?}, stderr {stderr:?}",
+                    c.trap_arg.as_ref().map(|a| format!(" arg={a}")).unwrap_or_default()
+                ));
             }
         } else if code != Some(0) {
             problems.push(format!("expected success, got exit {code:?}, stderr {stderr:?}"));
@@ -318,8 +335,14 @@ fn coverage(dir: &Path) -> Result<(), String> {
     }
     let missing_ops: Vec<&str> = OPCODES.iter().filter(|o| !ops.contains(&o.code)).map(|o| o.name).collect();
     let missing_st: Vec<&str> = STATUSES.iter().copied().filter(|s| !statuses.contains(*s)).collect();
-    println!("{} file(s), {}/{} opcodes, {}/{} statuses", files.len(), ops.len(), OPCODES.len(),
-        statuses.len(), STATUSES.len());
+    println!(
+        "{} file(s), {}/{} opcodes, {}/{} statuses",
+        files.len(),
+        ops.len(),
+        OPCODES.len(),
+        statuses.len(),
+        STATUSES.len()
+    );
     if missing_ops.is_empty() && missing_st.is_empty() {
         Ok(())
     } else {

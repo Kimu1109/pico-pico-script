@@ -188,7 +188,12 @@ pub fn generate(inputs: &[Input], opt: &Options) -> Result<Generated, String> {
     }
     for b in &binds {
         let e = &b.ext;
-        let _ = write!(c, "\n/* {} */\nstatic pps_status ppsb_{t}_{}(pps_vm *vm, const uint32_t *args, uint32_t *ret)\n{{\n", sig_text(e), e.name);
+        let _ = write!(
+            c,
+            "\n/* {} */\nstatic pps_status ppsb_{t}_{}(pps_vm *vm, const uint32_t *args, uint32_t *ret)\n{{\n",
+            sig_text(e),
+            e.name
+        );
         let uses_vm = e.params.iter().any(|p| matches!(p, Ty::Slice(..)));
         if !uses_vm {
             c += "    (void)vm;\n";
@@ -212,7 +217,8 @@ pub fn generate(inputs: &[Input], opt: &Options) -> Result<Generated, String> {
                 }
                 Ty::Slice(el, m) => {
                     let size = el.repr().scalar_size();
-                    let (cty, f) = if *m { ("uint8_t", "pps_arg_slice_mut") } else { ("const uint8_t", "pps_arg_slice") };
+                    let (cty, f) =
+                        if *m { ("uint8_t", "pps_arg_slice_mut") } else { ("const uint8_t", "pps_arg_slice") };
                     let _ = writeln!(c, "    {cty} *p{i} = {f}(vm, args[{k}], args[{}], {size}u);", k + 1);
                     let _ = writeln!(c, "    if (p{i} == NULL) {{\n        return PPS_E_MEM;\n    }}");
                     args.push(format!("p{i}"));
@@ -256,10 +262,8 @@ pub fn generate(inputs: &[Input], opt: &Options) -> Result<Generated, String> {
     let _ = writeln!(c, "}};\nconst uint16_t {t}_count = {}u;", binds.len());
 
     let h = opt.header.as_ref().map(|hname| {
-        let guard: String = hname
-            .chars()
-            .map(|ch| if ch.is_ascii_alphanumeric() { ch.to_ascii_uppercase() } else { '_' })
-            .collect();
+        let guard: String =
+            hname.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch.to_ascii_uppercase() } else { '_' }).collect();
         let mut h = banner.clone();
         let _ = write!(
             h,

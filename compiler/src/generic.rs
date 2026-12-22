@@ -179,9 +179,12 @@ fn expr(e: &mut Expr, m: &Map) {
             expr(x, m);
             ty(t, m);
         }
-        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Paren(x) | ExprKind::Ref(x, _) | ExprKind::Deref(x) | ExprKind::Try(x) => {
-            expr(x, m)
-        }
+        ExprKind::Unary(_, x)
+        | ExprKind::Field(x, _)
+        | ExprKind::Paren(x)
+        | ExprKind::Ref(x, _)
+        | ExprKind::Deref(x)
+        | ExprKind::Try(x) => expr(x, m),
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) | ExprKind::ArrayRep(a, b) => {
             expr(a, m);
             expr(b, m);

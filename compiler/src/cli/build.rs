@@ -79,7 +79,7 @@ pub fn compile_files(inputs: &[String], output: Option<&str>, dis: bool, debug: 
         eprintln!("{}", w.render_warning(inputs));
     }
     if let Some(o) = output {
-        if let Err(e) = std::fs::write(&o, out.module.to_bytes()) {
+        if let Err(e) = std::fs::write(o, out.module.to_bytes()) {
             eprintln!("{o}: {e}");
             return ExitCode::from(1);
         }

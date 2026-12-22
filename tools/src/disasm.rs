@@ -70,11 +70,8 @@ pub fn disassemble_with(m: &Module, names: &Names, func_names: &[String]) -> Str
         let (start, end) = m.func_range(i);
         let exported: Vec<String> =
             m.exports.iter().filter(|e| e.func as usize == i).map(|e| names.show(e.name_hash)).collect();
-        let _ = write!(
-            s,
-            "\n.func {i} args={} locals={} max_stack={} ret={}",
-            f.n_args, f.n_locals, f.max_stack, f.n_ret
-        );
+        let _ =
+            write!(s, "\n.func {i} args={} locals={} max_stack={} ret={}", f.n_args, f.n_locals, f.max_stack, f.n_ret);
         if f.frame_size != 0 {
             let _ = write!(s, " frame={}", f.frame_size);
         }
@@ -144,14 +141,21 @@ fn format_instr(m: &Module, names: &Names, func_names: &[String], pc: usize, ins
                 None => format!("{name} {v}"),
             },
             // 直後に長さの定数を積んでいれば、str として中身を添える
-            op::PUSH_ROM => match push_const_at(m, next as usize).and_then(|n| rom_str(&m.rom, *v as usize, n as usize)) {
-                Some(txt) => format!("{name} {v}    ; {txt:?}"),
-                None => format!("{name} {v}"),
-            },
+            op::PUSH_ROM => {
+                match push_const_at(m, next as usize).and_then(|n| rom_str(&m.rom, *v as usize, n as usize)) {
+                    Some(txt) => format!("{name} {v}    ; {txt:?}"),
+                    None => format!("{name} {v}"),
+                }
+            }
             op::PUSH_I32 => {
                 let bits = *v as u32;
                 let f = f32::from_bits(bits);
-                if m.flags & crate::module::FLAG_F32 != 0 && f.is_finite() && f != 0.0 && f.fract() != 0.0 && f.abs() < 1e9 {
+                if m.flags & crate::module::FLAG_F32 != 0
+                    && f.is_finite()
+                    && f != 0.0
+                    && f.fract() != 0.0
+                    && f.abs() < 1e9
+                {
                     format!("{name} {v}    ; {f:?}f")
                 } else {
                     format!("{name} {v}")

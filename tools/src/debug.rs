@@ -91,7 +91,12 @@ impl Ppd {
                     let f: Vec<&str> = rest.split(' ').collect();
                     let parsed = match f.as_slice() {
                         [pc, file, line, col] => (|| {
-                            Some(Line { pc: hex(pc)?, file: file.parse().ok()?, line: line.parse().ok()?, col: col.parse().ok()? })
+                            Some(Line {
+                                pc: hex(pc)?,
+                                file: file.parse().ok()?,
+                                line: line.parse().ok()?,
+                                col: col.parse().ok()?,
+                            })
                         })(),
                         _ => None,
                     };

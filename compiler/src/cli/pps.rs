@@ -175,7 +175,8 @@ pub fn find_pps_run() -> Option<PathBuf> {
 }
 
 fn run(args: &[String]) -> ExitCode {
-    const U: &str = "run <in.pico>... | <module.ppb> [--export NAME] [--task NAME]... [--rounds N] [-- pps_run options...]";
+    const U: &str =
+        "run <in.pico>... | <module.ppb> [--export NAME] [--task NAME]... [--rounds N] [-- pps_run options...]";
     let (mut inputs, mut export, mut opts) = (Vec::new(), None::<String>, Vec::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -225,7 +226,13 @@ fn run(args: &[String]) -> ExitCode {
         let stem = Path::new(&inputs[0]).file_stem().map_or("out".into(), |s| s.to_string_lossy().into_owned());
         let out = tmp.join(format!("{stem}.ppb"));
         // .ppd のファイル名は入力のとおり（カレントディレクトリからの相対）なので、pps_run はソースの行を引ける
-        let code = super::build::compile_files(&all, Some(&out.to_string_lossy()), false, true, crate::diag::DEFAULT_MAX_ERRORS);
+        let code = super::build::compile_files(
+            &all,
+            Some(&out.to_string_lossy()),
+            false,
+            true,
+            crate::diag::DEFAULT_MAX_ERRORS,
+        );
         if code != ExitCode::SUCCESS {
             let _ = std::fs::remove_dir_all(&tmp);
             return code;

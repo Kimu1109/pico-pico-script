@@ -24,7 +24,8 @@ use ppstools::debug::Ppd;
 
 use crate::upload::{session, Options};
 
-const U: &str = "upload <in.pico>... | <module.ppb> [--port PORT | --exec CMD] [--run [EXPORT]] [--save PATH] [--timeout SECS]";
+const U: &str =
+    "upload <in.pico>... | <module.ppb> [--port PORT | --exec CMD] [--run [EXPORT]] [--save PATH] [--timeout SECS]";
 
 fn usage() -> ExitCode {
     eprintln!("usage: pps {U}");
@@ -131,9 +132,7 @@ fn via_command(cmd: &str, module: &[u8], ppd: Option<&Ppd>, opts: &Options) -> R
     // 端末の Ctrl-C は前面のプロセスグループ全体に届く。子（NuttX の sim など）は別のグループにして、止めるのは pps upload の役目にする
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let mut child = command
-        .spawn()
-        .map_err(|e| format!("{cmd}: {e}"))?;
+    let mut child = command.spawn().map_err(|e| format!("{cmd}: {e}"))?;
     let stdout = child.stdout.take().expect("piped stdout");
     let mut stdin = child.stdin.take().expect("piped stdin");
     let r = session(stdout, &mut stdin, module, ppd, opts, &mut std::io::stdout());

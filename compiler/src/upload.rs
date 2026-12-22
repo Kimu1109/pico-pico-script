@@ -213,7 +213,9 @@ fn wait_prompt<W: Write>(lines: &mut Lines, w: &mut W, timeout: Duration) -> Res
             match lines.next(Some(deadline)) {
                 Got::Prompt => {
                     // 続けて届いたプロンプト（送った改行の数だけ出る）を読み捨てる
-                    while let Got::Prompt | Got::Line(_) = lines.next(Some(Instant::now() + Duration::from_millis(200))) {}
+                    while let Got::Prompt | Got::Line(_) = lines.next(Some(Instant::now() + Duration::from_millis(200)))
+                    {
+                    }
                     return Ok(());
                 }
                 Got::Line(_) => {}

@@ -3,8 +3,8 @@
 //! 改行は文の区切りなので `Tok::Newline` として返す。ただし `(` `[` の内側の改行と、
 //! 二項演算子・`,`・代入演算子などで終わる行の後の改行は捨てる。
 
-use crate::diag::{Diag, Pos};
 use crate::ast::FmtSpec;
+use crate::diag::{Diag, Pos};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
@@ -75,14 +75,15 @@ pub const KEYWORDS: &[(&str, Kw)] = &[
 
 /// 長いものから順に並べる（最長一致）
 const PUNCTS: &[&str] = &[
-    "<<=", ">>=", "..=", "->", "=>", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
-    "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "<", ">", "=", "(", ")", "[", "]", "{", "}", ",", ":",
-    ";", ".", "?",
+    "<<=", ">>=", "..=", "->", "=>", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=",
+    "%=", "&=", "|=", "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "<", ">", "=", "(", ")", "[", "]", "{",
+    "}", ",", ":", ";", ".", "?",
 ];
 
 /// この記号で行が終わったら、次の改行は文の区切りにしない
 const CONTINUES: &[&str] = &[
-    "<<=", ">>=", "..=", "->", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+    "<<=", ">>=", "..=", "->", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=",
+    "&=", "|=",
     // ">" は入れない：`var v: Vec<i32, 4>` のように型の引数を閉じる `>` で行が終わるため（比較は `>` の後で改行しない）
     "^=", "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "<", "=", ",", ":", ".",
 ];
@@ -261,7 +262,9 @@ fn lex_number(chars: &[char], i: &mut usize, pos: Pos) -> Result<Tok, Diag> {
     let word: String = chars[start..end].iter().collect();
 
     // 浮動小数：数字 . 数字 [e[+-]数字]
-    if !word.starts_with("0x") && !word.starts_with("0b") && chars.get(end) == Some(&'.')
+    if !word.starts_with("0x")
+        && !word.starts_with("0b")
+        && chars.get(end) == Some(&'.')
         && chars.get(end + 1).is_some_and(|c| c.is_ascii_digit())
     {
         let mut j = end + 1;
@@ -338,8 +341,8 @@ fn lex_escape(chars: &[char], i: &mut usize, pos: Pos, what: &str) -> Result<u8,
         Some('0') => 0,
         Some('x') => {
             let h: String = chars.get(*i..*i + 2).map(|h| h.iter().collect()).unwrap_or_default();
-            let v = u8::from_str_radix(&h, 16)
-                .map_err(|_| Diag::new(pos, format!("bad \\x escape in {what}: \\x{h}")))?;
+            let v =
+                u8::from_str_radix(&h, 16).map_err(|_| Diag::new(pos, format!("bad \\x escape in {what}: \\x{h}")))?;
             *i += 2;
             v
         }

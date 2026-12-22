@@ -56,17 +56,8 @@ pub struct Emitter {
 fn is_push(o: u8) -> bool {
     matches!(
         o,
-        op::PUSH_0
-            | op::PUSH_1
-            | op::PUSH_I8
-            | op::PUSH_I16
-            | op::PUSH_I32
-            | op::PUSH_ROM
-            | op::LDL
-            | op::LDL0..=op::LDL3
-            | op::LDG
-            | op::GADDR
-            | op::LADDR
+        op::PUSH_0 | op::PUSH_1 | op::PUSH_I8 | op::PUSH_I16 | op::PUSH_I32 | op::PUSH_ROM | op::LDL | op::LDL0
+            ..=op::LDL3 | op::LDG | op::GADDR | op::LADDR
     )
 }
 
@@ -397,6 +388,7 @@ impl Emitter {
     }
 
     /// バイト列と、pc（関数の先頭から）→ ソースの位置の表（pc の昇順、同じ pc は後の記録を使う）
+    #[allow(clippy::type_complexity)] // (コード, (コードの位置, ソースの位置) の表)
     pub fn encode_lines(&self) -> Result<(Vec<u8>, Vec<(u32, Pos)>), String> {
         let items = self.threaded();
         let n = items.len();
@@ -565,10 +557,7 @@ mod tests {
         e.place(l); // ラベルをはさむとまとめない
         e.imm(op::LD32, 0);
         e.op(op::RET1);
-        assert_eq!(
-            e.encode().unwrap(),
-            vec![op::LDF32, 3, 8, op::LDF32, 9, 4, op::LDL0, op::LD32, 0, op::RET1]
-        );
+        assert_eq!(e.encode().unwrap(), vec![op::LDF32, 3, 8, op::LDF32, 9, 4, op::LDL0, op::LD32, 0, op::RET1]);
     }
 
     #[test]

@@ -127,7 +127,7 @@ pub fn configure(file: &std::fs::File) -> Result<(), String> {
     dcb.byte_size = 8;
     dcb.parity = 0; // NOPARITY
     dcb.stop_bits = 0; // ONESTOPBIT
-    // SAFETY: 同上
+                       // SAFETY: 同上
     if unsafe { SetCommState(h, &dcb) } == 0 {
         return Err(last("SetCommState"));
     }
@@ -162,7 +162,9 @@ mod tests {
         let out = "\r\nHKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM\r\n    \\Device\\USBSER001    REG_SZ    COM10\r\n    \\Device\\Serial0    REG_SZ    COM1\r\n    \\Device\\USBSER000    REG_SZ    COM9\r\n\r\n";
         assert_eq!(parse_serialcomm(out), ["COM1", "COM9", "COM10"]);
         assert!(parse_serialcomm("").is_empty());
-        assert!(parse_serialcomm("ERROR: The system was unable to find the specified registry key or value.").is_empty());
+        assert!(
+            parse_serialcomm("ERROR: The system was unable to find the specified registry key or value.").is_empty()
+        );
     }
 
     #[test]
@@ -196,7 +198,13 @@ mod tests {
                 }
             }
         }
-        let mut r = RetryZero(Chunks(vec![Ok(vec![]), Ok(vec![]), Ok(b"ab".to_vec()), Ok(vec![]), Err(io::ErrorKind::BrokenPipe.into())]));
+        let mut r = RetryZero(Chunks(vec![
+            Ok(vec![]),
+            Ok(vec![]),
+            Ok(b"ab".to_vec()),
+            Ok(vec![]),
+            Err(io::ErrorKind::BrokenPipe.into()),
+        ]));
         let mut b = [0u8; 8];
         assert_eq!(r.read(&mut b).unwrap(), 2);
         assert_eq!(&b[..2], b"ab");

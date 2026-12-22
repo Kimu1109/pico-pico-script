@@ -125,9 +125,12 @@ fn expr(e: &Expr, used: &mut HashSet<String>) {
         ExprKind::Ident(n) => {
             used.insert(n.clone());
         }
-        ExprKind::Unary(_, a) | ExprKind::Cast(a, _) | ExprKind::Paren(a) | ExprKind::Ref(a, _) | ExprKind::Deref(a) | ExprKind::Try(a) => {
-            expr(a, used)
-        }
+        ExprKind::Unary(_, a)
+        | ExprKind::Cast(a, _)
+        | ExprKind::Paren(a)
+        | ExprKind::Ref(a, _)
+        | ExprKind::Deref(a)
+        | ExprKind::Try(a) => expr(a, used),
         ExprKind::Field(a, _) => expr(a, used),
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) | ExprKind::ArrayRep(a, b) => {
             expr(a, used);

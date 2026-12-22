@@ -139,7 +139,10 @@ fn find(text: &str, needle: &str) -> (usize, usize) {
 
 fn diags_for<'a>(msgs: &'a [Json], uri: &str) -> &'a [Json] {
     msgs.iter()
-        .find(|m| m.get("method").as_str() == Some("textDocument/publishDiagnostics") && m.at("params.uri").as_str() == Some(uri))
+        .find(|m| {
+            m.get("method").as_str() == Some("textDocument/publishDiagnostics")
+                && m.at("params.uri").as_str() == Some(uri)
+        })
         .map(|m| m.at("params.diagnostics").as_arr())
         .expect("no diagnostics for the uri")
 }
@@ -238,7 +241,11 @@ fn missing_with_file() {
 #[test]
 fn error_in_other_file() {
     let mut f = Fixture::new("other");
-    std::fs::write(f.dir.join("lib.pico"), "extern fn print_i32(v: i32)\nextern fn print_str(s: str)\nfn get(i: i32) -> i32 {\n    return true\n}\n").unwrap();
+    std::fs::write(
+        f.dir.join("lib.pico"),
+        "extern fn print_i32(v: i32)\nextern fn print_str(s: str)\nfn get(i: i32) -> i32 {\n    return true\n}\n",
+    )
+    .unwrap();
     let out = f.open("main.pico", MAIN);
     let d = diags_for(&out, &f.uri("main.pico"));
     assert_eq!(d.len(), 1);
@@ -455,7 +462,10 @@ fn references_and_rename() {
     assert_eq!(f.refs("get(p.x)", 0, true), vec![s("lib.pico", 3, 3), s("main.pico", 15, 12)]);
     assert_eq!(f.refs("get(p.x)", 1, false), vec![s("main.pico", 15, 12)]);
     // ローカル変数、構造体のフィールド（宣言・構造体の値・p.x）
-    assert_eq!(f.refs("print_i32(k)", 10, true), vec![s("main.pico", 15, 8), s("main.pico", 16, 32), s("main.pico", 17, 15)]);
+    assert_eq!(
+        f.refs("print_i32(k)", 10, true),
+        vec![s("main.pico", 15, 8), s("main.pico", 16, 32), s("main.pico", 17, 15)]
+    );
     assert_eq!(f.refs("x: i32", 0, true), vec![s("main.pico", 2, 4), s("main.pico", 10, 28), s("main.pico", 15, 18)]);
     // 名前でないところは空
     assert_eq!(f.refs("export fn", 1, true), vec![]);

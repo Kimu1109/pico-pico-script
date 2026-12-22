@@ -324,7 +324,8 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
             }
             d if d.starts_with('.') => return err(ln, format!("unknown directive {d}")),
             m => {
-                let info = opcodes::by_name(m).ok_or(AsmError { line: ln, msg: format!("unknown instruction `{m}`") })?;
+                let info =
+                    opcodes::by_name(m).ok_or(AsmError { line: ln, msg: format!("unknown instruction `{m}`") })?;
                 let Some(f) = funcs.last_mut() else { return err(ln, "instruction outside of a function") };
                 f.items.push((ln, Item::Instr { info, args: args.to_vec() }));
             }
@@ -372,10 +373,7 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                     if labels.insert(name, pc).is_some() {
                         return err(*ln, format!("label `{name}` defined twice in `{}`", f.name));
                     }
-                    all_labels
-                        .entry(name.clone())
-                        .and_modify(|v| *v = None)
-                        .or_insert(Some(pc as u32));
+                    all_labels.entry(name.clone()).and_modify(|v| *v = None).or_insert(Some(pc as u32));
                 }
                 Item::Instr { info, args } => pc += instr_len(info, args),
                 Item::Bytes(b) => pc += b.len(),
@@ -395,7 +393,9 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                         let v = match parse_int(w) {
                             Some(v) => v,
                             None => {
-                                let to = labels.get(w).ok_or(AsmError { line: ln, msg: format!("undefined label `{w}`") })?;
+                                let to = labels
+                                    .get(w)
+                                    .ok_or(AsmError { line: ln, msg: format!("undefined label `{w}`") })?;
                                 *to as i64 - next as i64
                             }
                         };
@@ -404,13 +404,14 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                         }
                         Ok(v)
                     };
-                    let name_or_int = |t: &Tok, map: &dyn Fn(&str) -> Option<i64>, hi: i64, what: &str| -> Result<i64, AsmError> {
-                        let w = word(t, ln)?;
-                        match parse_int(w) {
-                            Some(_) => int_in(t, ln, 0, hi, what),
-                            None => map(w).ok_or(AsmError { line: ln, msg: format!("undefined {what} `{w}`") }),
-                        }
-                    };
+                    let name_or_int =
+                        |t: &Tok, map: &dyn Fn(&str) -> Option<i64>, hi: i64, what: &str| -> Result<i64, AsmError> {
+                            let w = word(t, ln)?;
+                            match parse_int(w) {
+                                Some(_) => int_in(t, ln, 0, hi, what),
+                                None => map(w).ok_or(AsmError { line: ln, msg: format!("undefined {what} `{w}`") }),
+                            }
+                        };
                     let want = |n: usize| -> Result<(), AsmError> {
                         if args.len() != n {
                             err(ln, format!("{} takes {n} operand(s), found {}", info.name, args.len()))
@@ -438,17 +439,27 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                         OperandKind::U16 => {
                             want(1)?;
                             let v = match info.code {
-                                op::CALL => name_or_int(&args[0], &|w| func_index.get(w).map(|&i| i as i64), 0xFFFF, "function")?,
-                                op::PUSH_ROM => {
-                                    name_or_int(&args[0], &|w| rom_labels.get(w).map(|&o| o as i64), 0xFFFF, "ROM label")?
-                                }
+                                op::CALL => name_or_int(
+                                    &args[0],
+                                    &|w| func_index.get(w).map(|&i| i as i64),
+                                    0xFFFF,
+                                    "function",
+                                )?,
+                                op::PUSH_ROM => name_or_int(
+                                    &args[0],
+                                    &|w| rom_labels.get(w).map(|&o| o as i64),
+                                    0xFFFF,
+                                    "ROM label",
+                                )?,
                                 _ => int_in(&args[0], ln, 0, 0xFFFF, info.name)?,
                             };
                             code.extend_from_slice(&(v as u16).to_le_bytes());
                         }
                         OperandKind::I16 => {
                             want(1)?;
-                            code.extend_from_slice(&(int_in(&args[0], ln, -32768, 32767, info.name)? as i16).to_le_bytes());
+                            code.extend_from_slice(
+                                &(int_in(&args[0], ln, -32768, 32767, info.name)? as i16).to_le_bytes(),
+                            );
                         }
                         OperandKind::I32 => {
                             want(1)?;
@@ -457,7 +468,10 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                                 Some(_) => int_in(&args[0], ln, i32::MIN as i64, u32::MAX as i64, info.name)? as u32,
                                 None => w
                                     .parse::<f32>()
-                                    .map_err(|_| AsmError { line: ln, msg: format!("expected an integer or a float, found `{w}`") })?
+                                    .map_err(|_| AsmError {
+                                        line: ln,
+                                        msg: format!("expected an integer or a float, found `{w}`"),
+                                    })?
                                     .to_bits(),
                             };
                             code.extend_from_slice(&bits.to_le_bytes());
@@ -477,7 +491,8 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                         }
                         OperandKind::U8U8 => {
                             want(2)?;
-                            let (a0, a1) = if info.code == op::CALLI { ("n_args", "n_ret") } else { ("local index", "offset") };
+                            let (a0, a1) =
+                                if info.code == op::CALLI { ("n_args", "n_ret") } else { ("local index", "offset") };
                             code.push(int_in(&args[0], ln, 0, 255, a0)? as u8);
                             code.push(int_in(&args[1], ln, 0, 255, a1)? as u8);
                         }
@@ -518,7 +533,8 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
 
     let mut mexports = Vec::new();
     for (name, func, ln) in &exports {
-        let &fi = func_index.get(func.as_str()).ok_or(AsmError { line: *ln, msg: format!("undefined function `{func}`") })?;
+        let &fi =
+            func_index.get(func.as_str()).ok_or(AsmError { line: *ln, msg: format!("undefined function `{func}`") })?;
         mexports.push(Export { name_hash: fnv1a(name), func: fi as u16 });
     }
 

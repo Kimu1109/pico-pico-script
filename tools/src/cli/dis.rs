@@ -60,8 +60,7 @@ fn source_line<'a>(cache: &'a mut HashMap<String, Option<Vec<String>>>, file: &s
 
 /// `args` はプログラム名を除いた引数。`prog` は使い方の表示に使う名前（`ppsasm` や `pps asm`）
 pub fn main(prog: &str, args: &[String]) -> ExitCode {
-    let mut names =
-        Names::new(["print_i32", "print_u32", "print_str", "millis", "check", "test_add", "main"]);
+    let mut names = Names::new(["print_i32", "print_u32", "print_str", "millis", "check", "test_add", "main"]);
     let (mut input, mut ppd_path, mut pcs) = (None, None, Vec::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -141,7 +140,8 @@ pub fn main(prog: &str, args: &[String]) -> ExitCode {
         return if ok { ExitCode::SUCCESS } else { ExitCode::from(1) };
     }
 
-    let func_names: Vec<String> = ppd.as_ref().map(|d| d.funcs.iter().map(|(_, n)| n.clone()).collect()).unwrap_or_default();
+    let func_names: Vec<String> =
+        ppd.as_ref().map(|d| d.funcs.iter().map(|(_, n)| n.clone()).collect()).unwrap_or_default();
     let text = disassemble_with(&m, &names, &func_names);
     let Some(d) = &ppd else {
         print!("{text}");

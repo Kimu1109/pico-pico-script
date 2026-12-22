@@ -1,0 +1,3 @@
+# cargo fmt の設定。今の書き方（1 行 120 字、短いものは 1 行にまとめる）に合わせる
+max_width = 120
+use_small_heuristics = "Max"

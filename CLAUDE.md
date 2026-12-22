@@ -67,6 +67,7 @@ Rust（ルートの Cargo workspace：`tools/`、`compiler/`、`bind/rust/`、`t
 
 ```sh
 cargo build && cargo test
+cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings   # CI の rust-lint（設定は rustfmt.toml）
 cargo run -q -p ppsc --bin pps -- build|check|run|upload|dis|asm|bind|lsp ...   # まとめたコマンド（DESIGN.md §5.1、// with: を読む）
 cargo run -q -p ppstools --bin ppsasm -- in.ppsa -o out.ppb
 cargo run -q -p ppstools --bin ppsdis -- out.ppb [--pc PC]   # 隣に .ppd があればソースの行も
@@ -118,4 +119,4 @@ build-fuzz/tests/fuzz_load -max_total_time=60 tests/fuzz/corpus
 sh compiler/fuzz/seed.sh && cargo +nightly fuzz run --fuzz-dir compiler/fuzz -O compile -- -max_total_time=60
 ```
 
-CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（VM 5分、コンパイラ 3 ターゲット各 1 分）、Rust、バインドのサイズ計測（ARM）、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）、VS Code の拡張（文法のテストと .vsix）、プレイグラウンド（wasm のビルドと Node のテスト）を回します。RP2350 の UF2 と .vsix は成果物として残ります。
+CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（VM 5分、コンパイラ 3 ターゲット各 1 分）、Rust、バインドのサイズ計測（ARM）、Rust の整形と clippy、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）、VS Code の拡張（文法のテストと .vsix）、プレイグラウンド（wasm のビルドと Node のテスト）を回します。RP2350 の UF2 と .vsix は成果物として残ります。

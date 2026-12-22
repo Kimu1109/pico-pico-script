@@ -16,7 +16,17 @@ pub fn parse(toks: Vec<Token>) -> Res<Vec<Decl>> {
 /// 構文解析する。エラーがあれば区切りまで読み飛ばして続け、`max` 個まで集める（DESIGN.md §5）。
 /// エラーがあったときの構文木は、読み飛ばした部分を除いたもの（言語サーバーの解析に使う）
 pub fn parse_recover(toks: Vec<Token>, max: usize) -> (Vec<Decl>, Vec<Diag>) {
-    let mut p = Parser { toks, i: 0, depth: 0, no_struct: false, errors: Vec::new(), max, stopped: false, result_match: 0, no_generic: false };
+    let mut p = Parser {
+        toks,
+        i: 0,
+        depth: 0,
+        no_struct: false,
+        errors: Vec::new(),
+        max,
+        stopped: false,
+        result_match: 0,
+        no_generic: false,
+    };
     let mut decls = Vec::new();
     loop {
         p.skip_newlines();
@@ -221,7 +231,13 @@ impl Parser {
             Tok::Kw(Kw::Var) => {
                 self.next();
                 let (name, pos, ty, init) = self.var_rest()?;
-                Ok(Decl { name, pos, kind: DeclKind::Var { ty, init, export: false }, generics: Vec::new(), inst: None })
+                Ok(Decl {
+                    name,
+                    pos,
+                    kind: DeclKind::Var { ty, init, export: false },
+                    generics: Vec::new(),
+                    inst: None,
+                })
             }
             Tok::Kw(Kw::Struct) => {
                 self.next();
@@ -281,7 +297,13 @@ impl Parser {
                     if self.is_kw(Kw::Var) {
                         self.next();
                         let (name, pos, ty, init) = self.var_rest()?;
-                        return Ok(Decl { name, pos, kind: DeclKind::Var { ty, init, export: true }, generics: Vec::new(), inst: None });
+                        return Ok(Decl {
+                            name,
+                            pos,
+                            kind: DeclKind::Var { ty, init, export: true },
+                            generics: Vec::new(),
+                            inst: None,
+                        });
                     }
                     if !self.is_kw(Kw::Fn) && !self.is_kw(Kw::Task) {
                         return self.unexpected("'fn', 'task' or 'var'");
@@ -508,7 +530,12 @@ impl Parser {
         // 他の言語の癖で `let x = ...`・`int x`・`auto x` と書いたときは、`var` を案内する
         if let Tok::Ident(w) = self.peek() {
             if matches!(w.as_str(), "let" | "auto" | "int") && matches!(self.peek_at(1), Tok::Ident(_)) {
-                return err(pos, format!("'{w}' is not a keyword in pico-pico-script: declare a variable with 'var' (var name = value)"));
+                return err(
+                    pos,
+                    format!(
+                        "'{w}' is not a keyword in pico-pico-script: declare a variable with 'var' (var name = value)"
+                    ),
+                );
             }
         }
         let kind = match self.peek() {
@@ -798,7 +825,8 @@ impl Parser {
         let id = |s: &str| Expr { kind: ExprKind::Ident(s.to_string()), pos };
         let call = |f: &str, x: &str| Expr { kind: ExprKind::Call(f.to_string(), vec![id(x)]), pos };
         let branch = |f: &str, (name, npos, mut body): (String, Pos, Block)| {
-            let bind = Stmt { kind: StmtKind::Var { name, name_pos: npos, ty: None, init: Some(call(f, &m)) }, pos: npos };
+            let bind =
+                Stmt { kind: StmtKind::Var { name, name_pos: npos, ty: None, init: Some(call(f, &m)) }, pos: npos };
             body.stmts.insert(0, bind);
             body
         };
@@ -807,7 +835,10 @@ impl Parser {
         let els = branch("$err_val", er);
         let end = els.end;
         let cond = call("is_ok", &m);
-        let ifs = Stmt { kind: StmtKind::If { cond, then, els: Some(Box::new(Stmt { kind: StmtKind::Block(els), pos })) }, pos };
+        let ifs = Stmt {
+            kind: StmtKind::If { cond, then, els: Some(Box::new(Stmt { kind: StmtKind::Block(els), pos })) },
+            pos,
+        };
         Ok(Stmt { kind: StmtKind::Block(Block { stmts: vec![decl, ifs], end }), pos })
     }
 
@@ -1002,7 +1033,17 @@ impl Parser {
                     match part {
                         FPart::Lit(s) => out.push(FPartE::Lit(s)),
                         FPart::Expr(toks, spec) => {
-                            let mut p = Parser { toks, i: 0, depth: self.depth, no_struct: false, errors: Vec::new(), max: 1, stopped: false, result_match: 0, no_generic: false };
+                            let mut p = Parser {
+                                toks,
+                                i: 0,
+                                depth: self.depth,
+                                no_struct: false,
+                                errors: Vec::new(),
+                                max: 1,
+                                stopped: false,
+                                result_match: 0,
+                                no_generic: false,
+                            };
                             let e = p.expr()?;
                             p.skip_newlines();
                             if p.peek() != &Tok::Eof {
@@ -1021,19 +1062,17 @@ impl Parser {
                 self.next();
                 let saved = std::mem::replace(&mut self.no_struct, false);
                 let mut fields = Vec::new();
-                let r = (|| {
-                    loop {
-                        self.skip_newlines();
-                        if self.eat_p("}") {
-                            return Ok(());
-                        }
-                        let (f, fpos) = self.ident()?;
-                        self.expect_p(":")?;
-                        fields.push((f, fpos, self.expr()?));
-                        self.skip_newlines();
-                        if !self.eat_p(",") && !self.is_p("}") {
-                            return self.unexpected("',' or '}'");
-                        }
+                let r = (|| loop {
+                    self.skip_newlines();
+                    if self.eat_p("}") {
+                        return Ok(());
+                    }
+                    let (f, fpos) = self.ident()?;
+                    self.expect_p(":")?;
+                    fields.push((f, fpos, self.expr()?));
+                    self.skip_newlines();
+                    if !self.eat_p(",") && !self.is_p("}") {
+                        return self.unexpected("',' or '}'");
                     }
                 })();
                 self.no_struct = saved;

@@ -76,7 +76,10 @@ fn e2e(pps_run: &Path, work: &Path, pico: &Path) -> Result<E2e, String> {
     std::fs::write(&ppd, ppsc::debug_info(&out, &names).to_text()).map_err(|e| format!("{}: {e}", ppd.display()))?;
 
     let entry = directives(&src, "entry").pop().unwrap_or_else(|| "main".into());
-    let args: Vec<String> = directives(&src, "args").iter().flat_map(|a| a.split_whitespace().map(String::from).collect::<Vec<_>>()).collect();
+    let args: Vec<String> = directives(&src, "args")
+        .iter()
+        .flat_map(|a| a.split_whitespace().map(String::from).collect::<Vec<_>>())
+        .collect();
     let mut cmd = Command::new(pps_run);
     cmd.args(&args).arg(&ppb).arg(&entry);
     if let Some(input) = stdin_text(&src) {
@@ -123,7 +126,11 @@ fn e2e(pps_run: &Path, work: &Path, pico: &Path) -> Result<E2e, String> {
             .map(str::trim)
             .collect();
         if got != wheres {
-            errs.push(format!("backtrace differs\n--- want ---\n{}\n--- got ---\n{}", wheres.join("\n"), got.join("\n")));
+            errs.push(format!(
+                "backtrace differs\n--- want ---\n{}\n--- got ---\n{}",
+                wheres.join("\n"),
+                got.join("\n")
+            ));
         }
     }
     if errs.is_empty() {

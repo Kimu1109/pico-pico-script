@@ -33,13 +33,19 @@ pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
     // 関数の末尾を素通りしないこと（最後の命令が RET/RET1/RET2/JMP*/TRAP）
     let (last_pc, last) = instrs.last().unwrap();
     if !matches!(last.info.code, op::RET | op::RET1 | op::RET2 | op::JMP | op::JMP_S | op::TRAP) {
-        return Err(format!("{last_pc:#06x}: function must end with RET, RET1, RET2, JMP, JMP_S or TRAP (found {})", last.info.name));
+        return Err(format!(
+            "{last_pc:#06x}: function must end with RET, RET1, RET2, JMP, JMP_S or TRAP (found {})",
+            last.info.name
+        ));
     }
 
     for (pc, ins) in &instrs {
         for t in ins.targets(*pc) {
             if t < start as i64 || t >= end as i64 || !is_start[t as usize - start] {
-                return Err(format!("{pc:#06x}: {} target {t:#06x} is not an instruction in this function", ins.info.name));
+                return Err(format!(
+                    "{pc:#06x}: {} target {t:#06x} is not an instruction in this function",
+                    ins.info.name
+                ));
             }
         }
         match ins.operand {
@@ -123,7 +129,10 @@ pub fn max_stack(m: &Module, fi: usize) -> Result<u8, String> {
                     return Err(format!("{pc:#06x}: {} with stack depth {d} (must be {want})", ins.info.name));
                 }
                 if f.n_ret as i32 != want {
-                    return Err(format!("{pc:#06x}: {} in a function that returns {} value(s)", ins.info.name, f.n_ret));
+                    return Err(format!(
+                        "{pc:#06x}: {} in a function that returns {} value(s)",
+                        ins.info.name, f.n_ret
+                    ));
                 }
             }
             op::TRAP => {}

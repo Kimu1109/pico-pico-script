@@ -6,10 +6,10 @@
 pub mod ast;
 pub mod bind;
 pub mod cli;
-pub mod generic;
 pub mod compile;
 pub mod diag;
 pub mod emit;
+pub mod generic;
 pub mod interrupt;
 pub mod json;
 pub mod lexer;
@@ -78,7 +78,10 @@ fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T 
 
 /// 字句・構文のエラーはファイルごとに集め（字句のエラーはファイルごとに最初の1つ）、あれば意味のエラーは出さない。
 /// 意味のエラーは宣言・文ごとに続けて集める（DESIGN.md §5）
-fn analyze_on_this_thread<S: AsRef<str>>(srcs: &[S], max_errors: usize) -> (Result<Output, Vec<Diag>>, compile::Analysis) {
+fn analyze_on_this_thread<S: AsRef<str>>(
+    srcs: &[S],
+    max_errors: usize,
+) -> (Result<Output, Vec<Diag>>, compile::Analysis) {
     let max = max_errors.max(1);
     if srcs.len() > u16::MAX as usize {
         return (Err(vec![Diag::new(diag::Pos::default(), "too many input files")]), Default::default());

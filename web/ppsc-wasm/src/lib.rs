@@ -127,7 +127,9 @@ mod tests {
     fn req(files: &[(&str, &str)]) -> String {
         Json::obj([(
             "files",
-            Json::Arr(files.iter().map(|(n, s)| Json::obj([("name", Json::str(*n)), ("src", Json::str(*s))])).collect()),
+            Json::Arr(
+                files.iter().map(|(n, s)| Json::obj([("name", Json::str(*n)), ("src", Json::str(*s))])).collect(),
+            ),
         )])
         .to_string()
     }
@@ -147,7 +149,8 @@ mod tests {
         assert!(r.get("ppd").as_str().unwrap().contains("file 0 main.pico"));
         assert!(r.get("disasm").as_str().unwrap().contains("write_i32"));
 
-        let r = Json::parse(&compile_json(&req(&[("a.pico", "export fn main() {\n    var x: bool = 1\n}\n")]))).unwrap();
+        let r =
+            Json::parse(&compile_json(&req(&[("a.pico", "export fn main() {\n    var x: bool = 1\n}\n")]))).unwrap();
         assert_eq!(r.get("ok"), &Json::Bool(false));
         assert_eq!(r.at("error.file").as_str(), Some("a.pico"));
         assert_eq!(r.at("error.line").as_i64(), Some(2));

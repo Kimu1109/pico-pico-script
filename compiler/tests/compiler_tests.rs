@@ -20,7 +20,10 @@ fn root() -> PathBuf {
 fn golden() {
     let files = picos(&root());
     assert!(!files.is_empty());
-    let fails: Vec<String> = files.iter().filter_map(|p| ppsc::testing::check_golden(p, std::env::var_os("PPS_BLESS").is_some()).err()).collect();
+    let fails: Vec<String> = files
+        .iter()
+        .filter_map(|p| ppsc::testing::check_golden(p, std::env::var_os("PPS_BLESS").is_some()).err())
+        .collect();
     assert!(fails.is_empty(), "{}", fails.join("\n\n"));
 }
 

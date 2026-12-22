@@ -173,7 +173,13 @@ impl Server {
             _ if !id.is_null() => out.push(Json::obj([
                 ("jsonrpc", Json::str("2.0")),
                 ("id", id.clone()),
-                ("error", Json::obj([("code", Json::num(-32601)), ("message", Json::str(format!("unknown method {method}")))])),
+                (
+                    "error",
+                    Json::obj([
+                        ("code", Json::num(-32601)),
+                        ("message", Json::str(format!("unknown method {method}"))),
+                    ]),
+                ),
             ])),
             _ => {}
         }
@@ -257,10 +263,14 @@ impl Server {
                     (d.pos, d.msg.clone())
                 } else {
                     let dir = p.parent().unwrap_or(Path::new(""));
-                    let other = g.files.get(d.pos.file as usize).map_or("?".into(), |f| {
-                        f.strip_prefix(dir).unwrap_or(f).display().to_string()
-                    });
-                    (Pos { file: me as u16, line: 1, col: 1 }, format!("{other}:{}:{}: {}", d.pos.line, d.pos.col, d.msg))
+                    let other = g
+                        .files
+                        .get(d.pos.file as usize)
+                        .map_or("?".into(), |f| f.strip_prefix(dir).unwrap_or(f).display().to_string());
+                    (
+                        Pos { file: me as u16, line: 1, col: 1 },
+                        format!("{other}:{}:{}: {}", d.pos.line, d.pos.col, d.msg),
+                    )
                 };
                 let src = &g.srcs[me];
                 let len = name_len_at(src, pos).max(1);
@@ -298,7 +308,12 @@ impl Server {
             .analysis
             .refs
             .iter()
-            .find(|r| r.pos.file as usize == me && r.pos.line as usize == line + 1 && r.pos.col <= col && col < r.pos.col + r.len)?
+            .find(|r| {
+                r.pos.file as usize == me
+                    && r.pos.line as usize == line + 1
+                    && r.pos.col <= col
+                    && col < r.pos.col + r.len
+            })?
             .clone();
         Some((g, me, r))
     }
@@ -336,14 +351,16 @@ impl Server {
             let base: String = before[j..k - 1].iter().collect();
             // enum の名前ならその値、変数なら型（ホバーの説明の `: T`）の構造体のフィールド
             let me = g.files.iter().position(|f| *f == p);
-            let ty_name = names.iter().find(|n| n.name == base && n.kind == "enum").map(|n| n.name.clone()).or_else(|| {
-                let me = me? as u16;
-                let r = g.analysis.refs.iter().find(|r| {
-                    r.pos.file == me && r.pos.line as usize == line + 1 && r.pos.col as usize == j + 1
-                })?;
-                let t = r.info.rsplit(": ").next()?.trim_start_matches("&mut ").trim_start_matches('&');
-                Some(t.to_string())
-            });
+            let ty_name =
+                names.iter().find(|n| n.name == base && n.kind == "enum").map(|n| n.name.clone()).or_else(|| {
+                    let me = me? as u16;
+                    let r =
+                        g.analysis.refs.iter().find(|r| {
+                            r.pos.file == me && r.pos.line as usize == line + 1 && r.pos.col as usize == j + 1
+                        })?;
+                    let t = r.info.rsplit(": ").next()?.trim_start_matches("&mut ").trim_start_matches('&');
+                    Some(t.to_string())
+                });
             if let Some(t) = ty_name {
                 if let Some(n) = names.iter().find(|n| n.name == t) {
                     for (m, info, _) in &n.members {
@@ -399,7 +416,7 @@ impl Server {
             return Err("this name cannot be renamed".into());
         }
         let mut occ: Vec<(Pos, u32)> = same_symbol(&g, &r).map(|x| name_span(&g, x)).collect();
-        occ.sort_by(|a, b| b.0.cmp(&a.0));
+        occ.sort_by_key(|b| std::cmp::Reverse(b.0));
         // 書き換えた後のソースで、エラーが増えないことを確かめる
         let mut srcs = g.srcs.clone();
         for &(pos, len) in &occ {
@@ -468,7 +485,8 @@ impl Server {
                     "enum" => (10, 22),
                     _ => (13, 0),
                 };
-                let children = n.members.iter().map(|(m, info, pos)| sym(m, info, child_kind, *pos, Vec::new())).collect();
+                let children =
+                    n.members.iter().map(|(m, info, pos)| sym(m, info, child_kind, *pos, Vec::new())).collect();
                 sym(&n.name, &n.info, kind, n.pos, children)
             })
             .collect();
@@ -489,11 +507,15 @@ impl Server {
         // 呼ぶ名前の記録（ローカルの fn 型の変数も）、なければトップレベルの名前、組み込み関数
         let info = me
             .and_then(|me| {
-                g.analysis.refs.iter().find(|r| r.pos.file as usize == me && r.pos == Pos { file: me as u16, ..callee.1 })
+                g.analysis
+                    .refs
+                    .iter()
+                    .find(|r| r.pos.file as usize == me && r.pos == Pos { file: me as u16, ..callee.1 })
             })
             .map(|r| r.info.clone())
             .or_else(|| {
-                let names = if g.analysis.names.is_empty() { self.last_names.get(&root) } else { Some(&g.analysis.names) };
+                let names =
+                    if g.analysis.names.is_empty() { self.last_names.get(&root) } else { Some(&g.analysis.names) };
                 names?.iter().find(|n| n.name == callee.0).map(|n| n.info.clone())
             })
             .or_else(|| BUILTIN_SIGS.iter().find(|(n, _)| *n == callee.0).map(|(_, s)| s.to_string()));
@@ -510,7 +532,10 @@ impl Server {
         let n = parameters.len();
         let act = if variadic || n == 0 { active.min(n.saturating_sub(1)) } else { active.min(n - 1) };
         Json::obj([
-            ("signatures", Json::Arr(vec![Json::obj([("label", Json::str(label)), ("parameters", Json::Arr(parameters))])])),
+            (
+                "signatures",
+                Json::Arr(vec![Json::obj([("label", Json::str(label)), ("parameters", Json::Arr(parameters))])]),
+            ),
             ("activeSignature", Json::num(0)),
             ("activeParameter", Json::num(act as f64)),
         ])

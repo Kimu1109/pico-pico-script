@@ -20,6 +20,9 @@ jobs:
         goto: [ON, OFF]
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> build/cargo"
       - name: configure
         run: cmake -S . -B build -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cc == 'gcc' && 'g++' || 'clang++' }} -DPPS_ENABLE_F32=${{ matrix.f32 }} -DPPS_USE_COMPUTED_GOTO=${{ matrix.goto }}
       - name: build
@@ -35,6 +38,9 @@ jobs:
         cc: [gcc, clang]
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> build/cargo"
       - run: cmake -S . -B build -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cc == 'gcc' && 'g++' || 'clang++' }} -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
@@ -43,6 +49,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> build/cargo"
       - run: cmake -S . -B build -DPPS_SANITIZE=ON
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
@@ -51,6 +60,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> build/cargo"
       - run: cmake -S . -B build -DPPS_TRUSTED_BYTECODE=ON
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
@@ -85,6 +97,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "compiler/fuzz -> target"
       - run: rustup toolchain install nightly --profile minimal
       - run: cargo install cargo-fuzz --locked
       - run: sh compiler/fuzz/seed.sh
@@ -100,10 +115,22 @@ jobs:
           name: compiler-fuzz-crashes
           path: compiler/fuzz/artifacts/
 
+  # Rust の整形と clippy（rustfmt.toml の設定。compiler/fuzz は別の workspace なので整形だけ別に確かめる）
+  rust-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add rustfmt clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo fmt --manifest-path compiler/fuzz/Cargo.toml --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
   rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked --workspace
       - run: cargo test --locked --workspace
 
@@ -113,6 +140,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked -p ppsc --bins
       - run: cargo test --locked -p ppsc --lib
 
@@ -140,6 +168,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -153,6 +182,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - run: rustup target add thumbv8m.main-none-eabi
       - run: sh bind/size/measure.sh
 

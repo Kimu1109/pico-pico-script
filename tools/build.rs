@@ -57,7 +57,12 @@ fn main() {
         let pushes: i8 = p[4].parse().expect("bad pushes");
         table.push_str(&format!(
             "    OpInfo {{ name: \"{}\", code: 0x{:02X}, operand: OperandKind::{}, pops: {}, pushes: {}, f32: {} }},\n",
-            p[0], code, operand_kind(p[2]), pops, pushes, is_f32
+            p[0],
+            code,
+            operand_kind(p[2]),
+            pops,
+            pushes,
+            is_f32
         ));
         consts.push_str(&format!("    pub const {}: u8 = 0x{:02X};\n", p[0], code));
         count += 1;
