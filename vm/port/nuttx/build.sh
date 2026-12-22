@@ -157,8 +157,8 @@ sim)
     # 2 つ目の pps は断る（flat ビルドは静的な領域を共有する）、Ctrl-C で全部止まる。モジュールは hostfs で渡す
     if command -v cargo >/dev/null 2>&1; then
         (cd "$root" && cargo build -q -p ppsc --bin pps)
-        multi="$WORK/multi"
-        mkdir -p "$multi"
+        # NSH の 1 行は 80 文字まで（NSH_LINELEN）なので、mount に渡すディレクトリは短い場所に作る
+        multi=$(mktemp -d /tmp/ppsm.XXXXXX)
         for f in "$root"/tests/tools/multi/a.pico "$root"/tests/tools/multi/b.pico "$root"/tests/tools/spin.pico; do
             "$root/target/debug/pps" build "$f" -o "$multi/$(basename "$f" .pico).ppb"
         done
@@ -171,6 +171,7 @@ sim)
         for want in 'a 4 end' 'b 4 end' '/host/spin.ppb: trap: STOPPED at pc=' 'exit=130' 'pps: already running'; do
             printf '%s\n' "$out" | grep -qF "$want" || { printf 'pps multi: no "%s"\n%s\n' "$want" "$out" >&2; exit 1; }
         done
+        rm -rf "$multi"
         echo "OK: pps multi (2+1 scripts / Ctrl-C / already running)"
     fi
     # PC の pps upload から NSH の pps recv へ送る（DESIGN.md §8 P14）。sim の標準入出力を機器の代わりにする
