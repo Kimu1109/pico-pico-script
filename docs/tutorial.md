@@ -107,26 +107,81 @@ bye
 
 ## 8. いくつかの仕事を同時に回す
 
-[`examples/multitask.pico`](../examples/multitask.pico) は、周期の違う仕事を `std/time.pico` の `Ticker` で 1 つのループに
-まとめます。`delay_ms` で長く待つと、その間はほかの仕事が止まるので、短く待って `tick` で調べます。
+やり方は 3 つあります。迷ったら、まず 1 つ目を使ってください。
 
-割り込みやタイマーで関数を呼ぶ書き方もあります（`std/event.pico`）。[`examples/events.pico`](../examples/events.pico) は、
-`main` でハンドラを登録して戻り、250 ms ごとのタイマーとボタンの割り込みを数えます。待つ処理を `loop` ではなくハンドラで書くので、
-待っている間にほかの出来事を取りこぼしません（言語ガイドの「割り込み・イベント」）。
+| やり方 | 向いている場面 | 書き方 | 使える場所 |
+| --- | --- | --- | --- |
+| `Ticker`（`std/time.pico`） | 周期の違う仕事が数個で、どれもすぐ終わる | `main` の 1 つの `loop` で `tick` を調べる | どこでも |
+| イベント（`std/event.pico`） | ボタンの割り込みやタイマーに反応する。待つ間に取りこぼしたくない | `main` でハンドラを登録して戻る | `pps_run`、NuttX（`PPS_EVENT`）、プレイグラウンド |
+| タスク（`task`・`yield`） | 「待って、次へ進む」を順に書きたい仕事がいくつかある | `export task` の中で `yield` する | `pps_run`、C のホスト（NuttX の `pps` とプレイグラウンドは未対応） |
 
-## 9. 失敗を値で返す・固定長のテーブル・タスク
+### 1 つのループで回す（Ticker）
 
-Lua から移るときに困りやすいところ向けの機能です。書き方は [言語ガイド](language.md) の §14 にあります。
+[`examples/multitask.pico`](../examples/multitask.pico) は、周期の違う仕事を `Ticker` で 1 つのループにまとめます。
+`delay_ms` で長く待つと、その間はほかの仕事が止まるので、短く待って `tick` で調べます。
 
-- **`Result<T, E>` と `?`**：センサーの読み取りのように失敗してよい処理は、トラップではなく `Ok(値)`・`Err(理由)` で返します。
-  呼び出し側は `read_temp(addr)?` と書けば、失敗をそのまま呼び出し元へ返せます。
-- **`Vec<T, N>`・`Map<K, V, N>`**（`std/collections.pico`、`// with:` で入れる）：大きさを型に書く固定長の配列と辞書です。満杯のときは `false` か `Err` が返ります。
-- **ジェネリクス**：`fn larger<T>(a: T, b: T) -> T` のように型の引数を付けられます（コンパイラが使われる型ごとに関数を作ります）。
-- **タスク**：`export task blink() { ... while millis() - t0 < 500 { yield } }` のように、`yield` でいったん止まって続きから再開する関数です。
-  PC では `pps_run` の `--task blink`（`main` を呼んだあとで回します。`--rounds N` で周回の上限）、C のホストでは `pps_task_run`（[移植の手引き](porting.md)）で回します。
-  NuttX の `pps` コマンドはまだ task に対応していません。
+### 割り込み・タイマーで呼ぶ（イベント）
 
-## 10. トラップを読む
+[`examples/events.pico`](../examples/events.pico) は、`main` でハンドラを登録して戻り、250 ms ごとのタイマーとボタンの割り込みを数えます。
+待つ処理を `loop` ではなくハンドラで書くので、待っている間にほかの出来事を取りこぼしません（言語ガイドの「割り込み・イベント」）。
+ハンドラは 1 つずつ最後まで走るので、ハンドラの中で長く待たないでください。
+
+### 途中で止まって続きから（タスク）
+
+`task` は、`yield` でいったん止まり、次に呼ばれると続きから走る関数です。ローカル変数は保たれます。
+
+```pico
+export task blink() {
+    var on = false
+    loop {
+        on = !on
+        println("led ", on)
+        var t0 = millis()
+        while millis() - t0 < 500 { yield }
+    }
+}
+```
+
+PC では `pps run x.pico --task blink`（`main` はなくてもよい。`--rounds N` で周回の上限）で、C のホストでは `pps_task_run`（[移植の手引き](porting.md)）で回します。
+`yield` は task の本体の中にしか書けないので、「500 ms 待つ」のような関数は作れません。上のように `while` で書きます。
+例は [`examples/tasks.pico`](../examples/tasks.pico) です。
+
+## 9. 失敗を値で返す（`Result`）
+
+Lua の `pcall` のような場面では、`Result<T, E>` を使います。センサーの読み取りのように失敗してよい処理は、トラップではなく `Ok(値)`・`Err(理由)` で返します。
+`?` を付けると、失敗をそのまま呼び出し元へ返せます。
+
+```pico
+enum Fault: u8 { NoDevice }
+
+fn read_raw(addr: i32) -> Result<i32, Fault> {
+    if addr == 0 { return Err(Fault.NoDevice) }
+    return Ok(addr * 10)
+}
+
+fn read_twice(addr: i32) -> Result<i32, Fault> {
+    var a = read_raw(addr)?          // Err なら、ここで return する
+    return Ok(a + read_raw(addr)?)
+}
+
+export fn main() {
+    match read_twice(1) {
+        Ok(v) => println("value ", v)
+        Err(_e) => println("no device")
+    }
+}
+```
+
+例は [`examples/result.pico`](../examples/result.pico) です。
+
+## 10. 固定長のテーブル（`Vec`・`Map`）とジェネリクス
+
+Lua のテーブルにあたるのは、大きさを型に書く固定長の `Vec<T, N>`・`Map<K, V, N>`（`std/collections.pico`、`// with:` で入れる）です。
+満杯のときや範囲外は、トラップせず `false` か `Err` が返ります。構造体を要素にするときは、`vec_push_ref`・`vec_at` のような参照で受け渡す関数を使います。
+型の引数の付いた関数は、`fn larger<T>(a: T, b: T) -> T` のように書きます（コンパイラが使われる型ごとに関数を作ります）。
+例は [`examples/generics_vec.pico`](../examples/generics_vec.pico) で、書き方は [言語ガイド](language.md) の §14 にあります。
+
+## 11. トラップを読む
 
 範囲外の添字や 0 での割り算は**トラップ**になり、スクリプトだけが止まります。`pps upload` は手元のデバッグ情報（`.ppd`）で、
 止まった場所と呼び出し元をソースの行で表示します。
