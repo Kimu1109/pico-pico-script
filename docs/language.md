@@ -884,6 +884,10 @@ fn table_demo() {
 - `Vec`：`vec_push`・`vec_pop`・`vec_get`・`vec_set`・`vec_insert`・`vec_remove_at`・`vec_clear`・`vec_len`・`vec_as_slice`・`vec_as_mut_slice`。
 - `Map`：`map_set`・`map_get`・`map_has`・`map_remove`・`map_find`・`map_len`・`map_clear`。線形探索なので、`N` は 32 くらいまでを目安にしてください。
   ハッシュは入れていません。`str` のキーは、`fnv1a`（`std/crc.pico`）などの数にして使います（`str` の引数はフィールドに入れられないため）。
+- **構造体・配列の要素**：構造体や配列は値で渡せないので、参照で受け渡す版を使います。`vec_push_ref(&mut v, &x)`・`vec_set_ref`・`vec_insert_ref`（`*x` をコピーして入れる）、
+  `vec_at(&v, i)`・`vec_at_mut(&mut v, i)`（`Result<&T, CollErr>`。要素への参照）、`vec_pop_into(&mut v, &mut out)`、`map_set_ref(&mut m, k, &x)`・`map_at`・`map_at_mut`。
+  `vec_remove_at`・`vec_clear`・`map_remove`・`map_find` などは、そのまま構造体の要素で使えます。返した参照は `Vec`・`Map` の領域の中を指すので、そのあとで追加・取り除きをすると、
+  同じ位置に別の要素が来ます（古い参照になります）。`Map` のキーは 1 セルの型です。構造体を値で返す `Result<Pt, E>` は書けないので、`Result<&Pt, E>` か出力用の `&mut Pt` の引数を使います。
 - Lua のテーブルと違い、配列と辞書を 1 つで兼ねることや、上限を超えて増やすことはできません。
 
 ### 失敗を値で返す（`Result`）

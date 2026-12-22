@@ -86,6 +86,69 @@ fn vec_insert<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32, _x: T) -> bool {
     return true
 }
 
+// ---- 構造体などの要素（値で渡せない型）のための、参照で受け渡す版（DESIGN.md §10.14） ----
+// 返した参照は Vec・Map の領域の中を指す。そのあとで追加・取り除きをすると、同じ位置に別の要素が来る（古い参照になる）。
+
+// 末尾へ *x をコピーして足す。満杯なら false
+fn vec_push_ref<T, const N: u32>(_v: &mut Vec<T, N>, _x: &T) -> bool {
+    if _v.len >= N {
+        return false
+    }
+    _v.data[_v.len] = *_x
+    _v.len += 1
+    return true
+}
+
+// i 番目を *x に置き換える（0 <= i < len）。範囲外なら false
+fn vec_set_ref<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32, _x: &T) -> bool {
+    if _i < 0 || _i >= _v.len {
+        return false
+    }
+    _v.data[_i] = *_x
+    return true
+}
+
+// i 番目に *x を差し込み、後ろをずらす（0 <= i <= len）。満杯か範囲外なら false
+fn vec_insert_ref<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32, _x: &T) -> bool {
+    if _i < 0 || _i > _v.len || _v.len >= N {
+        return false
+    }
+    var _k = _v.len
+    while _k > _i {
+        _v.data[_k] = _v.data[_k - 1]
+        _k -= 1
+    }
+    _v.data[_i] = *_x
+    _v.len += 1
+    return true
+}
+
+// i 番目への参照（読むだけ）。範囲外なら Err(CollErr.OutOfRange)
+fn vec_at<T, const N: u32>(_v: &Vec<T, N>, _i: i32) -> Result<&T, CollErr> {
+    if _i < 0 || _i >= _v.len {
+        return Err(CollErr.OutOfRange)
+    }
+    return Ok(&_v.data[_i])
+}
+
+// i 番目への参照（書ける）
+fn vec_at_mut<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32) -> Result<&mut T, CollErr> {
+    if _i < 0 || _i >= _v.len {
+        return Err(CollErr.OutOfRange)
+    }
+    return Ok(&mut _v.data[_i])
+}
+
+// 末尾を取り出して *out にコピーする。空なら false
+fn vec_pop_into<T, const N: u32>(_v: &mut Vec<T, N>, _out: &mut T) -> bool {
+    if _v.len == 0 {
+        return false
+    }
+    _v.len -= 1
+    *_out = _v.data[_v.len]
+    return true
+}
+
 // 入っている要素（0 から len の手前まで）のスライス。コピーしない
 fn vec_as_slice<T, const N: u32>(_v: &Vec<T, N>) -> &[T] {
     return _v.data[0.._v.len]
@@ -160,4 +223,40 @@ fn map_remove<K, V, const N: u32>(_m: &mut Map<K, V, N>, _k: K) -> bool {
     _m.keys[_i] = _m.keys[_m.len]
     _m.vals[_i] = _m.vals[_m.len]
     return true
+}
+
+// ---- 構造体などの値（値で渡せない型）のための、参照で受け渡す版（DESIGN.md §10.14） ----
+
+// 値 *x を入れる（キーがあれば置き換える）。新しいキーで満杯なら false
+fn map_set_ref<K, V, const N: u32>(_m: &mut Map<K, V, N>, _k: K, _x: &V) -> bool {
+    var _i = map_find(_m, _k)
+    if _i >= 0 {
+        _m.vals[_i] = *_x
+        return true
+    }
+    if _m.len >= N {
+        return false
+    }
+    _m.keys[_m.len] = _k
+    _m.vals[_m.len] = *_x
+    _m.len += 1
+    return true
+}
+
+// 値への参照（読むだけ）。なければ Err(CollErr.NotFound)
+fn map_at<K, V, const N: u32>(_m: &Map<K, V, N>, _k: K) -> Result<&V, CollErr> {
+    var _i = map_find(_m, _k)
+    if _i < 0 {
+        return Err(CollErr.NotFound)
+    }
+    return Ok(&_m.vals[_i])
+}
+
+// 値への参照（書ける）
+fn map_at_mut<K, V, const N: u32>(_m: &mut Map<K, V, N>, _k: K) -> Result<&mut V, CollErr> {
+    var _i = map_find(_m, _k)
+    if _i < 0 {
+        return Err(CollErr.NotFound)
+    }
+    return Ok(&mut _m.vals[_i])
 }

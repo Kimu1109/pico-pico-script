@@ -6,6 +6,9 @@
 // expect: bad index: -1
 // expect: key 7 -> 100
 // expect: larger: 9
+// expect: point 3,4 (len 1)
+struct Point { x: i32, y: i32 }
+var points: Vec<Point, 4>
 var items: Vec<i32, 3>
 var table: Map<u32, i32, 4>
 
@@ -26,4 +29,11 @@ export fn main() {
     map_set(&mut table, 7, 100)
     println("key 7 -> ", unwrap_or(map_get(&table, 7), 0))
     println("larger: ", larger(9, 3))
+    // 構造体は値で渡せないので、参照で渡す版を使う（vec_push_ref・vec_at）
+    var pt: Point = Point { x: 3, y: 4 }
+    vec_push_ref(&mut points, &pt)
+    match vec_at(&points, 0) {
+        Ok(q) => println("point ", q.x, ",", q.y, " (len ", points.len, ")")
+        Err(e) => println("no point")
+    }
 }

@@ -1,0 +1,92 @@
+// 案 M（DESIGN.md §10.14）：構造体の要素を Vec・Map に入れる（参照で受け渡す版）
+// with: ../../std/std.pico
+// with: ../../std/collections.pico
+// expect: push true true true false len 3
+// expect: sum_x 11 y0 99
+// expect: set true false false
+// expect: insert true 0:5 1:1 2:7
+// expect: at err oor err oor
+// expect: pop true 7 true false
+// expect: map true true false x 3 y 9
+// expect: map missing err
+// expect: arrays 1 9 2
+
+struct Pt { x: i32, y: i32 }
+
+var v: Vec<Pt, 3>
+var m: Map<u8, Pt, 2>
+
+fn sum_x(_v: &Vec<Pt, 3>) -> i32 {
+    var _s = 0
+    for _i in 0.._v.len {
+        match vec_at(_v, _i) {
+            Ok(p) => _s += p.x
+            Err(e) => {}
+        }
+    }
+    return _s
+}
+
+export fn main() {
+    var p: Pt = Pt { x: 1, y: 2 }
+    var a = vec_push_ref(&mut v, &p)
+    p.x = 7
+    var b = vec_push_ref(&mut v, &p)
+    p.x = 3
+    var c = vec_push_ref(&mut v, &p)
+    var d = vec_push_ref(&mut v, &p)
+    println("push ", a, " ", b, " ", c, " ", d, " len ", v.len)
+    // 書き込みが Vec に反映される
+    match vec_at_mut(&mut v, 0) {
+        Ok(q) => q.y = 99
+        Err(e) => {}
+    }
+    println("sum_x ", sum_x(&v), " y0 ", v.data[0].y)
+    // set・範囲外・負の添字
+    var q2: Pt = Pt { x: 5, y: 0 }
+    println("set ", vec_set_ref(&mut v, 1, &q2), " ", vec_set_ref(&mut v, 3, &q2), " ", vec_set_ref(&mut v, -1, &q2))
+    // 取り除いてから差し込む
+    vec_remove_at(&mut v, 2)
+    var q3: Pt = Pt { x: 7, y: 0 }
+    var ins = vec_insert_ref(&mut v, 0, &q2)
+    vec_set_ref(&mut v, 2, &q3)
+    print("insert ", ins)
+    for i in 0..v.len { print(" ", i, ":", v.data[i].x) }
+    println("")
+    match vec_at(&v, 9) {
+        Ok(r) => println("at ok")
+        Err(e) => print("at err oor")
+    }
+    match vec_at(&v, -1) {
+        Ok(r) => println(" at ok")
+        Err(e) => println(" err oor")
+    }
+    var out: Pt
+    var o1 = vec_pop_into(&mut v, &mut out)
+    println("pop ", o1, " ", out.x, " ", vec_pop_into(&mut v, &mut out), " ", vec_len(&v) == 0 && !vec_pop_into(&mut v, &mut out))
+    // Map
+    var mv: Pt = Pt { x: 3, y: 9 }
+    var s1 = map_set_ref(&mut m, 4, &mv)
+    var s2 = map_set_ref(&mut m, 4, &mv)
+    var s3 = map_set_ref(&mut m, 5, &mv) && map_set_ref(&mut m, 6, &mv)
+    print("map ", s1, " ", s2, " ", s3)
+    match map_at(&m, 4) {
+        Ok(r) => println(" x ", r.x, " y ", r.y)
+        Err(e) => println(" err")
+    }
+    match map_at_mut(&mut m, 4) {
+        Ok(r) => r.x = 1
+        Err(e) => {}
+    }
+    match map_at(&m, 8) {
+        Ok(r) => println("map missing ok")
+        Err(e) => println("map missing err")
+    }
+    // 要素が配列でも使える
+    var row: [i32; 2] = [1, 2]
+    var rows: Vec<[i32; 2], 2>
+    vec_push_ref(&mut rows, &row)
+    row[0] = 9
+    vec_push_ref(&mut rows, &row)
+    println("arrays ", rows.data[0][0], " ", rows.data[1][0], " ", rows.len)
+}
