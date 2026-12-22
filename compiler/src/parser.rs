@@ -164,6 +164,11 @@ impl Parser {
         top_kw(self.peek()) && self.pos().col == 1
     }
 
+    /// 波かっこの中で、閉じ忘れとみなす予約語。`var` は文としても書けるので、1 桁目でもローカル変数とする
+    fn at_unclosed_kw(&self) -> bool {
+        self.at_top_kw() && !self.is_kw(Kw::Var)
+    }
+
     /// 文のエラーの後：その文で開いた波かっこを閉じた後の、次の文の区切り（改行・`;`）か閉じ波かっこまで読み飛ばす
     fn sync_stmt(&mut self, start: usize) {
         let mut d = self.open_braces(start);
@@ -174,7 +179,8 @@ impl Parser {
                 Tok::P("}") if d <= 0 => return,
                 Tok::P("{") => d += 1,
                 Tok::P("}") => d -= 1,
-                _ if self.at_top_kw() => return,
+                // その文で開いた波かっこがなければ、1 桁目の `var` からも文を読み直す
+                _ if self.at_unclosed_kw() || (d <= 0 && self.at_top_kw()) => return,
                 _ => {}
             }
             self.next();
@@ -505,8 +511,8 @@ impl Parser {
                 let end = self.next().pos;
                 return Ok(Block { stmts, end });
             }
-            // 1 桁目のトップレベルの予約語は、閉じ波かっこを忘れたものとする
-            if self.peek() == &Tok::Eof || self.at_top_kw() {
+            // 1 桁目のトップレベルの予約語（`var` を除く）は、閉じ波かっこを忘れたものとする
+            if self.peek() == &Tok::Eof || self.at_unclosed_kw() {
                 return self.unexpected("'}'");
             }
             let (start, depth, no_struct) = (self.i, self.depth, self.no_struct);
@@ -1110,5 +1116,28 @@ impl Parser {
             _ => unreachable!(),
         };
         Ok(Expr { kind, pos })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn errors(src: &str) -> Vec<String> {
+        let toks = crate::lexer::lex(src).unwrap();
+        parse_recover(toks, 20).1.into_iter().map(|e| format!("{}:{}: {}", e.pos.line, e.pos.col, e.msg)).collect()
+    }
+
+    #[test]
+    fn var_at_column_1_is_a_local_statement() {
+        assert_eq!(errors("fn f() {\nvar x = 1\nif x > 0 {\nvar y = x\n}\n}\n"), Vec::<String>::new());
+        // 直前の文のエラーの後も、1 桁目の `var` から読み直す
+        assert_eq!(errors("fn f() {\n    x = 1 -\nvar y = 2\n}\n"), ["3:1: expected an expression, found 'var'"]);
+    }
+
+    #[test]
+    fn missing_brace_is_still_reported() {
+        assert_eq!(errors("fn f() {\n    g()\n\nfn h() {}\n"), ["4:1: expected '}', found 'fn'"]);
+        assert_eq!(errors("fn f() {\n    g()\n\nvar n = 0\n"), ["5:1: expected '}', found end of file"]);
     }
 }
