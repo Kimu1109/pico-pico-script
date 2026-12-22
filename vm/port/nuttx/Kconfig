@@ -177,6 +177,15 @@ config PPS_INTERP_O2
 		interp.c だけを -O2 にすると振り分けが各命令の末尾に複製され、速くなる（M33 で約 +170 B）。
 		bench/README.md の P6 を参照。
 
+config PPS_INSTANCES
+	int "Scripts that pps multi can run at once"
+	default 4
+	range 1 8
+	---help---
+		pps multi で同時に動かせる本数（DESIGN.md §10.15）。pps_vm と、下の値スタック・呼び出しスタック・RAM 領域・
+		スロット・モジュールのバッファをこの数だけ静的に持つ（検証用のバッファは 1 つ）。既定の大きさでは 1 本あたり
+		約 26 KB。スレッドの C のスタックは PPS_STACKSIZE をヒープから本ごとに取る。
+
 config PPS_STACK_CELLS
 	int "Value stack (cells, 4 bytes each)"
 	default 256

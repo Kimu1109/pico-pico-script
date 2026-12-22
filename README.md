@@ -99,7 +99,8 @@ C・C++・Rust の関数を、表を引くだけの仕組みでつなげます�
 
 `pps`（build・check・fmt・run・upload・dis・asm・bind）での統合されたCLI  
 言語サーバー `pps lsp` と VS Code の拡張、整形 `pps fmt`  
-`pps upload` で、書き込み済みの実機（NuttX）に、スクリプトだけを USB シリアルで送って実行できます。UF2 を作り直す必要はありません。
+`pps upload` で、書き込み済みの実機（NuttX）に、スクリプトだけを USB シリアルで送って実行できます。UF2 を作り直す必要はありません。  
+実機の `pps multi` で、複数のスクリプトを同時に動かせます（既定 4 本まで。`vm/port/nuttx/README.md`）。
 
 ### Lua 5.4 との比較
 
@@ -113,7 +114,7 @@ RAM は PC での計測で、ループ・ネイティブ呼び出しとも pps �
 ### 実機での動作
 
 Pico 2 W では、セルフテスト・`pps upload`・GPIO・UART1 を開く・ADC が動くことを確かめています。  
-Windows での `pps upload`、SPI・UART・I2C を配線しての動作、PWM の波形、Ctrl-C での停止、割り込み・イベント（GPIO の割り込み）、署名の検証は、まだ実機で確かめていません。Cortex-M0+ はビルドだけで、実機では確かめていません。
+Windows での `pps upload`、SPI・UART・I2C を配線しての動作、PWM の波形、Ctrl-C での停止、割り込み・イベント（GPIO の割り込み）、署名の検証、`pps multi`（複数のスクリプトの同時実行）は、まだ実機で確かめていません。Cortex-M0+ はビルドだけで、実機では確かめていません。
 
 ## 版と互換性
 

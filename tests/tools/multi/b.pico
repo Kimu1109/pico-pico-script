@@ -1,0 +1,12 @@
+// with: ../../../std/std.pico
+// with: ../../../std/io.pico
+// tools.multi_nuttx：a.pico と同時に動かす。2 番目の本は入力を読めない（-1）
+export fn main() {
+    var i = 0
+    while i < 5 {
+        println("b ", i, " end")
+        delay_ms(40)
+        i += 1
+    }
+    println("b read ", read_byte())
+}

@@ -9,6 +9,7 @@ nsh> pps                      # = pps selftest：埋め込んだ e2e テスト�
 nsh> pps selftest NAME        # 1件だけ
 nsh> pps info                 # VM の構成と RAM の使用量
 nsh> pps /data/prog.ppb main  # ファイルのモジュールを読んで export fn main を呼ぶ
+nsh> pps multi /tmp/a.ppb /tmp/b.ppb:step  # 複数のモジュールを同時に動かす（下の節）
 nsh> pps bench [REPEAT]       # Lua 5.4 との比較（PPS_BENCH=1 でビルドしたときだけ。bench/README.md）
 nsh> pps recv - [EXPORT]      # 標準入力からモジュールを受け取って実行する（PC の pps upload が使う）
 nsh> pps recv /tmp/prog.ppb   # 受け取ってファイルに書く
@@ -103,6 +104,41 @@ pps upload prog.pico --port COM5                   # Windows
 - `--exec CMD` を付けると、シリアルポートの代わりに `sh -c CMD`（Windows では `cmd /C CMD`）の標準入出力と話します。NuttX の sim に送るには
   `pps upload prog.pico --exec 'cd build-nuttx/nuttx && exec ./nuttx'` です（`build.sh sim` はこれで確かめます）。
 - うまくいかないときは、環境変数 `PPS_UPLOAD_TRACE=1` でやりとりを標準エラーに出せます。
+
+### 複数のスクリプトを同時に動かす（pps multi。DESIGN.md §10.15）
+
+```sh
+pps upload blink.pico std/std.pico --save /tmp/blink.ppb     # PC から 1 本ずつ /tmp に置く
+pps upload sensor.pico std/std.pico --save /tmp/sensor.ppb
+```
+
+```
+nsh> pps multi /tmp/blink.ppb /tmp/sensor.ppb      # FILE:EXPORT で呼ぶ関数を選べる（省略は main）
+```
+
+- 全部をロードしてから、ファイルごとに 1 本のスレッドを立て、全部が終わると戻ります。1 つでもロードできなければ、どれも走らせません。
+- 本数は Kconfig の `PPS_INSTANCES`（既定 4、最大 8）まで。値スタック・呼び出しスタック・RAM 領域などの大きさは `PPS_*` の設定が本ごとに使われ、
+  既定では 1 本あたり約 26 KB の静的な RAM（`pps info` の `instances:`）と、ヒープから `PPS_STACKSIZE` のスレッドのスタックを使います。
+- スレッドは同じ優先度で、`CONFIG_RR_INTERVAL`（`build.sh` は 10 ms）の時間切れでも切り替わるので、待たずに回り続けるスクリプトがあっても
+  ほかが動きます。自分で構成するときは `RR_INTERVAL` を 0 にしないでください。
+- 出力は行ごとにまとめて出し（1 行 128 バイトを超えると分けます）、行の途中で混ざりません。改行のない出力は、改行・`read_byte`・終了まで出ません。
+  トラップの表示には `/tmp/blink.ppb: ` のようにファイル名が付きます。
+- `read_byte` と、割り込み・タイマー（`std/event.pico`）を使えるのは 1 番目のファイルだけです。ほかでは `-1` になります。
+- Ctrl-C で全部が止まります（終了コード 130）。1 本がトラップしてもほかは走り続け、そのときの終了コードは 1 です。
+- ボードの入出力は 1 回の呼び出し（SPI の 1 転送など）は混ざりませんが、同じ周辺機器を複数の本が使うと呼び出しの間には割り込まれ、
+  ピンや速さの設定は後から設定した本のものになります。
+- 実行中にもう 1 つ `pps` を起こすと `pps: already running` で断ります（flat ビルドでは静的な領域を共有するため。`pps info` は使えます）。
+
+#### 実機で pps multi を確かめる手順
+
+実機での確認はまだです（NuttX の sim と PC のホスト版で確かめています）。
+
+1. `sh vm/port/nuttx/build.sh rp2350 usbnsh` の UF2 を書き込み、`nsh> pps info` の `instances: 4` を確かめます。
+2. PC で `pps upload tests/tools/spin.pico --save /tmp/spin.ppb`、`pps upload tests/tools/multi/a.pico --save /tmp/a.ppb`、
+   `pps upload tests/tools/multi/b.pico --save /tmp/b.ppb` を実行します。
+3. 端末で `nsh> pps multi /tmp/spin.ppb /tmp/a.ppb /tmp/b.ppb` を実行します。`spinning` と、`a N end`・`b N end`（N は 0〜4）の行が
+   行の途中で混ざらずに出ることを確かめ、Ctrl-C で `trap: STOPPED` が出て `nsh>` に戻ることを確かめます（`echo $?` で 130）。
+4. 結果を `bench/README.md` の「実機での確認」に記録してください。
 
 ### 走り続けるスクリプトを止める（Ctrl-C。DESIGN.md §10.10）
 

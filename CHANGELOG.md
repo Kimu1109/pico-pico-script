@@ -12,8 +12,9 @@
 - 道具：`pps`（build・check・fmt・run・upload・dis・asm・bind・lsp・keygen・sign）、VS Code の拡張、ブラウザのプレイグラウンド
 - ポート：posix（PC）、NuttX（RP2350）、移植の雛形。C・C++・Rust のバインド
 - 署名つきのモジュール `.ppbs`（Ed25519、任意の部品）
+- 複数のスクリプトの同時実行：NuttX の `pps multi`（本ごとのスレッド、既定 4 本・最大 8 本）
 
 まだ実機で確かめていないことと、未対応のこと：
 
-- Windows での `pps upload`、SPI・UART・I2C の配線、PWM の波形、Ctrl-C での停止、割り込み・イベント、署名の検証、Cortex-M0+
+- Windows での `pps upload`、SPI・UART・I2C の配線、PWM の波形、Ctrl-C での停止、割り込み・イベント、署名の検証、`pps multi`、Cortex-M0+
 - NuttX の `pps` コマンドとプレイグラウンドは `task` に未対応

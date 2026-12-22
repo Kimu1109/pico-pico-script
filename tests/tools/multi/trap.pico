@@ -1,0 +1,9 @@
+// with: ../../../std/std.pico
+// tools.multi_nuttx：1 本がトラップしても、ほかは走り続ける
+var buf: [u8; 4]
+
+export fn main() {
+    var i: u32 = 4
+    print("partial")
+    buf[i] = 1
+}

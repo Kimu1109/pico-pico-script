@@ -36,6 +36,9 @@ typedef struct {
 
 /* 状態を初期化する（登録・キュー・捨てた数を消す）。port はループを抜けるまで有効でなければならない */
 void pps_event_init(const pps_event_port *port);
+/* 登録と取り消しを受け付けるかを、呼び出した側の文脈で決める（NULL なら常に受け付ける）。0 を返すと on_gpio・every_ms・after_ms は
+ * HAL_E_ERROR、cancel は何もしない。pps_event_init で NULL に戻る（NuttX の pps multi は 1 番目の本だけを通す） */
+void pps_event_set_filter(int (*allowed)(void));
 
 /* std/event.pico のネイティブの本体（ppsbind が生成するグルーから呼ばれる）。戻り値は登録の番号か負のエラー */
 int32_t  pps_event_on_gpio(uint8_t pin, uint8_t edge, uint16_t handler);

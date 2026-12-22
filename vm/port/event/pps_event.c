@@ -34,6 +34,7 @@ static reg_t    g_reg[PPS_EVENT_MAX_REGS];
 static ev_t     g_q[PPS_EVENT_QUEUE];
 static uint32_t g_head, g_tail; /* 取る位置・積む位置（増え続ける。長さは 2 のべき） */
 static uint32_t g_dropped;
+static int    (*g_allowed)(void); /* pps_event_set_filter */
 
 static void lock(void)
 {
@@ -53,6 +54,7 @@ void pps_event_init(const pps_event_port *port)
 {
     uint32_t i;
     g_port = port;
+    g_allowed = NULL;
     for (i = 0; i < PPS_EVENT_MAX_REGS; i++) {
         g_reg[i].kind = KIND_FREE;
         g_reg[i].gen = 0u;
@@ -94,10 +96,20 @@ static int32_t alloc_reg(uint8_t kind, uint16_t func)
     return HAL_E_ERROR;
 }
 
+void pps_event_set_filter(int (*allowed)(void))
+{
+    g_allowed = allowed;
+}
+
+static int refused(void)
+{
+    return g_allowed != NULL && !g_allowed();
+}
+
 int32_t pps_event_on_gpio(uint8_t pin, uint8_t edge, uint16_t handler)
 {
     int32_t id;
-    if (g_port == NULL || g_port->gpio_watch == NULL) {
+    if (g_port == NULL || g_port->gpio_watch == NULL || refused()) {
         return HAL_E_ERROR;
     }
     if (edge < PPS_EVENT_EDGE_RISING || edge > PPS_EVENT_EDGE_BOTH || handler == 0u) {
@@ -123,7 +135,7 @@ int32_t pps_event_on_gpio(uint8_t pin, uint8_t edge, uint16_t handler)
 static int32_t add_timer(uint8_t kind, uint32_t ms, uint16_t handler)
 {
     int32_t id;
-    if (g_port == NULL) {
+    if (g_port == NULL || refused()) {
         return HAL_E_ERROR;
     }
     if (ms == 0u || handler == 0u) {
@@ -154,7 +166,7 @@ void pps_event_cancel(int32_t id)
     uint8_t pin = 0u;
     int was_gpio = 0, still = 0;
     uint32_t i;
-    if (id < 0 || (uint32_t)id >= PPS_EVENT_MAX_REGS) {
+    if (id < 0 || (uint32_t)id >= PPS_EVENT_MAX_REGS || refused()) {
         return;
     }
     lock();

@@ -85,6 +85,8 @@ configure() { # configure BOARD:CONFIG
     kconfig-tweak --enable FS_TMPFS
     # コンソールの Ctrl-C（0x03）を前面のタスクの SIGINT にする。pps は SIGINT でスクリプトを止める（DESIGN.md §10.10）
     kconfig-tweak --enable TTY_SIGINT
+    # pps multi のスレッドを時間切れでも切り替える（待たずに回り続けるスクリプトがあっても、ほかが動く）
+    kconfig-tweak --set-val RR_INTERVAL 10
     if [ "${PPS_BENCH:-0}" = 1 ]; then
         kconfig-tweak --enable PPS_BENCH_LUA
         kconfig-tweak --set-val PPS_STACKSIZE 16384
@@ -150,6 +152,26 @@ sim)
     if [ -n "$bench_cmd" ]; then
         printf '%s\n' "$out" | grep -q '^bench ok' || { echo "pps bench failed" >&2; exit 1; }
         echo "OK: pps bench"
+    fi
+    # pps multi（DESIGN.md §10.15）：2 本を同時に動かす。回り続けるスクリプトがあってもほかが動く、走っている間の
+    # 2 つ目の pps は断る（flat ビルドは静的な領域を共有する）、Ctrl-C で全部止まる。モジュールは hostfs で渡す
+    if command -v cargo >/dev/null 2>&1; then
+        (cd "$root" && cargo build -q -p ppsc --bin pps)
+        multi="$WORK/multi"
+        mkdir -p "$multi"
+        for f in "$root"/tests/tools/multi/a.pico "$root"/tests/tools/multi/b.pico "$root"/tests/tools/spin.pico; do
+            "$root/target/debug/pps" build "$f" -o "$multi/$(basename "$f" .pico).ppb"
+        done
+        out=$( (sleep 2; printf 'mount -t hostfs -o fs=%s /host\n' "$multi"; sleep 1
+                printf 'pps multi /host/spin.ppb /host/a.ppb /host/b.ppb\n'; sleep 3
+                printf '\003'; sleep 2; printf 'echo exit=$?\n'; sleep 1
+                printf 'pps multi /host/spin.ppb &\n'; sleep 1; printf 'pps /host/a.ppb\n'; sleep 1
+                printf 'poweroff\n'; sleep 1) |
+            timeout 60 ./nuttx 2>&1 | tr -d '\r' ) || true
+        for want in 'a 4 end' 'b 4 end' '/host/spin.ppb: trap: STOPPED at pc=' 'exit=130' 'pps: already running'; do
+            printf '%s\n' "$out" | grep -qF "$want" || { printf 'pps multi: no "%s"\n%s\n' "$want" "$out" >&2; exit 1; }
+        done
+        echo "OK: pps multi (2+1 scripts / Ctrl-C / already running)"
     fi
     # PC の pps upload から NSH の pps recv へ送る（DESIGN.md §8 P14）。sim の標準入出力を機器の代わりにする
     if command -v cargo >/dev/null 2>&1; then

@@ -167,13 +167,14 @@ endif()
 
 # NuttX ポート（vm/port/nuttx、DESIGN.md §8 P4）のホスト側のコードを PC でビルドし、埋め込んだ e2e テストを
 # 走らせる（nuttx/config.h は tests/nuttx の代わりを使う）。実機・NuttX の sim でのビルドは vm/port/nuttx/build.sh
+find_package(Threads REQUIRED) # pps multi（DESIGN.md §10.15）
 add_executable(pps_nuttx_host
     ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_main.c
     ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_natives.c
     ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_tests.c
     ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_recv.c)
 target_include_directories(pps_nuttx_host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nuttx ${PROJECT_SOURCE_DIR}/vm/port/nuttx)
-target_link_libraries(pps_nuttx_host PRIVATE ppsvm)
+target_link_libraries(pps_nuttx_host PRIVATE ppsvm Threads::Threads)
 set_target_properties(pps_nuttx_host PROPERTIES C_EXTENSIONS ON) # clock_gettime / open
 add_test(NAME nuttx.host_selftest COMMAND pps_nuttx_host selftest)
 # 署名の検証（Kconfig の PPS_SIGN）を入れた形。公開鍵はテスト用の固定の鍵（秘密鍵の seed は 01 を 32 個。tests/tools/sign_nuttx.sh）。
@@ -193,7 +194,7 @@ foreach(variant "" "_req")
     if(variant STREQUAL "_req")
         target_compile_definitions(pps_nuttx_host_sign${variant} PRIVATE CONFIG_PPS_SIGN_REQUIRED=1)
     endif()
-    target_link_libraries(pps_nuttx_host_sign${variant} PRIVATE ppsvm)
+    target_link_libraries(pps_nuttx_host_sign${variant} PRIVATE ppsvm Threads::Threads)
     set_target_properties(pps_nuttx_host_sign${variant} PROPERTIES C_EXTENSIONS ON)
 endforeach()
 # ボードの入出力（Kconfig の PPS_HAL）を入れた形：表は pps_natives_hal.c。PC では周辺機器のドライバがないので、
@@ -207,7 +208,7 @@ add_executable(pps_nuttx_host_hal
 target_include_directories(pps_nuttx_host_hal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nuttx ${PROJECT_SOURCE_DIR}/vm/port/nuttx
                            ${PROJECT_SOURCE_DIR}/vm/port/hal)
 target_compile_definitions(pps_nuttx_host_hal PRIVATE CONFIG_PPS_HAL=1)
-target_link_libraries(pps_nuttx_host_hal PRIVATE ppsvm)
+target_link_libraries(pps_nuttx_host_hal PRIVATE ppsvm Threads::Threads)
 set_target_properties(pps_nuttx_host_hal PROPERTIES C_EXTENSIONS ON)
 add_test(NAME nuttx.host_selftest_hal COMMAND pps_nuttx_host_hal selftest)
 # 割り込み・イベント（Kconfig の PPS_EVENT）を入れた形：表は pps_natives_hal_event.c。PC では GPIO のドライバがないので、
@@ -223,7 +224,7 @@ add_executable(pps_nuttx_host_event
 target_include_directories(pps_nuttx_host_event PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nuttx ${PROJECT_SOURCE_DIR}/vm/port/nuttx
                            ${PROJECT_SOURCE_DIR}/vm/port/hal ${PROJECT_SOURCE_DIR}/vm/port/event)
 target_compile_definitions(pps_nuttx_host_event PRIVATE CONFIG_PPS_HAL=1 CONFIG_PPS_EVENT=1)
-target_link_libraries(pps_nuttx_host_event PRIVATE ppsvm)
+target_link_libraries(pps_nuttx_host_event PRIVATE ppsvm Threads::Threads)
 set_target_properties(pps_nuttx_host_event PROPERTIES C_EXTENSIONS ON)
 add_test(NAME nuttx.host_selftest_event COMMAND pps_nuttx_host_event selftest)
 if(PPS_ENABLE_F32)
@@ -235,7 +236,7 @@ if(PPS_ENABLE_F32)
         ${PROJECT_SOURCE_DIR}/vm/port/nuttx/pps_recv.c)
     target_include_directories(pps_nuttx_host_libm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/nuttx ${PROJECT_SOURCE_DIR}/vm/port/nuttx)
     target_compile_definitions(pps_nuttx_host_libm PRIVATE CONFIG_PPS_MATH_LIBM=1)
-    target_link_libraries(pps_nuttx_host_libm PRIVATE ppsvm m)
+    target_link_libraries(pps_nuttx_host_libm PRIVATE ppsvm m Threads::Threads)
     set_target_properties(pps_nuttx_host_libm PROPERTIES C_EXTENSIONS ON)
     add_test(NAME nuttx.host_selftest_libm COMMAND pps_nuttx_host_libm selftest)
 endif()
@@ -248,6 +249,11 @@ if(PPS_BUILD_TOOLS)
     add_test(NAME tools.pps_run_sigint
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/pps_run_sigint.sh ${PPS_CARGO_DIR}/debug/pps
                      $<TARGET_FILE:pps_run> ${CMAKE_BINARY_DIR}/pps_run_sigint ${PROJECT_SOURCE_DIR})
+    # pps multi：本ごとのスレッドで同時に動かす（DESIGN.md §10.15）
+    add_test(NAME tools.multi_nuttx
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/multi_nuttx.sh ${PPS_CARGO_DIR}/debug/pps
+                     $<TARGET_FILE:pps_nuttx_host> $<TARGET_FILE:pps_nuttx_host_event> ${CMAKE_BINARY_DIR}/multi_nuttx
+                     ${PROJECT_SOURCE_DIR})
     # NuttX のポートの署名の検証：署名つき・改ざん・署名なし（REQUIRED の有無）
     add_test(NAME tools.sign_nuttx
              COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/sign_nuttx.sh ${PPS_CARGO_DIR}/debug/pps

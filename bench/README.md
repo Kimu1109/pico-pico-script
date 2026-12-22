@@ -705,6 +705,13 @@ M33 f32 なし 5,587 B（interp 3,166、loader 1,100、verify 1,141、mem 180。
 表の 4,955 B（P13 の後）からの +632 B は、その間の P21（止める要求）・P28 などの合計で、段階ごとには測っていません。
 Lua との比較の表（Flash）は `sh bench/measure_lua.sh` で測り直し、pps（f32 なし）を 5,583 B（リンク後 5,508 B）、f32 あり 5,847 B（5,772 B）にしました。PC での時間・RAM の表は P6 のときの値です。
 
+## 複数のスクリプトの同時実行（pps multi、P30、2026-12-22）
+
+`PPS_HAL=1 PPS_EVENT=1 sh vm/port/nuttx/build.sh rp2350 usbnsh` の `nuttx` 全体を、直前の版（d9e08fc）と比べた値です（`arm-none-eabi-size`）。
+text 307,528 → 309,560（+2,032 B）、bss 42,528 → 121,632（+79,104 B。`PPS_INSTANCES` 4 本の、増えた 3 本分のバッファ）。
+実行中はこのほかに、本ごとのスレッドのスタック（`PPS_STACKSIZE`、既定 4 KB）をヒープから取ります。1 本分の静的な領域は 26 KB ほど
+（`pps info` の `instances:`。sim では 26,336 B）。VM（`vm/src`）は変えていないので、VM の Flash・RAM は変わりません。実機の速さは測っていません。
+
 ## VM の速さの点検（2026-12-22）
 
 P7（実機で Lua と同等以上）より後の変更で遅くなっていないかを、PC の命令数（`valgrind --tool=callgrind`、x86-64、gcc -O2、computed goto）で調べました。

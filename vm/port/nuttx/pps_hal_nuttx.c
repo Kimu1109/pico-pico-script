@@ -12,11 +12,14 @@
  *   PWM   ch   → /dev/pwmN の出力（CONFIG_PWM_NCHANNELS が 2 なら ch = N * 2 + 出力）
  * 周辺機器ごとの Kconfig（PPS_HAL_GPIO など）が無いものは、何もせずに -1 を返す（GPIO の読み出しは false）。
  * デバイスは最初に使うときに開き、開いたままにする（pps コマンドが終わると OS が閉じる）。
+ * pps multi では複数のスレッドが呼ぶので、fd の表は g_fd_lock、SPI・ADC・PWM の共有する状態と一連の操作は g_io_lock で守る
+ * （DESIGN.md §10.15）。
  */
 #include <nuttx/config.h>
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -29,9 +32,15 @@
 #  define PPS_HAL_ANY 1
 #endif
 
+#if defined(CONFIG_PPS_HAL_SPI) || defined(CONFIG_PPS_HAL_ADC) || defined(CONFIG_PPS_HAL_PWM)
+static pthread_mutex_t g_io_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
 #ifdef PPS_HAL_ANY
+static pthread_mutex_t g_fd_lock = PTHREAD_MUTEX_INITIALIZER;
+
 /* fds[n] に /dev/<name><n> を開いておく（0 はまだ開いていない印。開いた fd は 0 より大きい）。失敗なら負の値 */
-static int dev_open(int *fds, unsigned max, const char *name, unsigned n, int flags)
+static int dev_open_locked(int *fds, unsigned max, const char *name, unsigned n, int flags)
 {
     char path[24];
     int fd;
@@ -47,6 +56,15 @@ static int dev_open(int *fds, unsigned max, const char *name, unsigned n, int fl
         return errno == ENOENT ? PPS_HAL_E_RANGE : PPS_HAL_E_ERROR;
     }
     fds[n] = fd;
+    return fd;
+}
+
+static int dev_open(int *fds, unsigned max, const char *name, unsigned n, int flags)
+{
+    int fd;
+    pthread_mutex_lock(&g_fd_lock);
+    fd = dev_open_locked(fds, max, name, n, flags);
+    pthread_mutex_unlock(&g_fd_lock);
     return fd;
 }
 
@@ -197,12 +215,14 @@ int32_t pps_hal_spi_config(uint8_t bus, uint32_t hz, uint8_t mode)
     if (bus >= SPI_MAX || mode > 3u || hz == 0u) {
         return PPS_HAL_E_RANGE;
     }
+    pthread_mutex_lock(&g_io_lock);
     g_spi_hz[bus] = hz;
     g_spi_mode[bus] = mode;
+    pthread_mutex_unlock(&g_io_lock);
     return 0;
 }
 
-int32_t pps_hal_spi_transfer(uint8_t bus, uint8_t cs, const uint8_t *tx, uint32_t txn, uint8_t *rx, uint32_t rxn)
+static int32_t spi_transfer_locked(uint8_t bus, uint8_t cs, const uint8_t *tx, uint32_t txn, uint8_t *rx, uint32_t rxn)
 {
     struct spi_trans_s trans;
     struct spi_sequence_s seq;
@@ -235,6 +255,15 @@ int32_t pps_hal_spi_transfer(uint8_t bus, uint8_t cs, const uint8_t *tx, uint32_
     }
     memcpy(rx, g_spi_rx, rxn);
     return (int32_t)n;
+}
+
+int32_t pps_hal_spi_transfer(uint8_t bus, uint8_t cs, const uint8_t *tx, uint32_t txn, uint8_t *rx, uint32_t rxn)
+{
+    int32_t r;
+    pthread_mutex_lock(&g_io_lock);
+    r = spi_transfer_locked(bus, cs, tx, txn, rx, rxn);
+    pthread_mutex_unlock(&g_io_lock);
+    return r;
 }
 #else
 int32_t pps_hal_spi_config(uint8_t bus, uint32_t hz, uint8_t mode)
@@ -349,7 +378,7 @@ int32_t pps_hal_uart_read(uint8_t port, uint8_t *buf, uint32_t n)
 #  include <nuttx/analog/ioctl.h>
 static int g_adc[1];
 
-int32_t pps_hal_adc_read(uint8_t ch)
+static int32_t adc_read_locked(uint8_t ch)
 {
     struct adc_msg_s msgs[8];
     int tries;
@@ -383,6 +412,15 @@ int32_t pps_hal_adc_read(uint8_t ch)
     }
     return PPS_HAL_E_RANGE; /* そのチャンネルは有効になっていない */
 }
+
+int32_t pps_hal_adc_read(uint8_t ch)
+{
+    int32_t r;
+    pthread_mutex_lock(&g_io_lock);
+    r = adc_read_locked(ch);
+    pthread_mutex_unlock(&g_io_lock);
+    return r;
+}
 #else
 int32_t pps_hal_adc_read(uint8_t ch)
 {
@@ -399,7 +437,7 @@ static int      g_pwm[PWM_DEVS];
 static uint16_t g_pwm_duty[PWM_DEVS][CONFIG_PWM_NCHANNELS]; /* 同じデバイスのほかの出力の duty を覚えておく */
 static bool     g_pwm_on[PWM_DEVS];
 
-int32_t pps_hal_pwm_set(uint8_t ch, uint32_t hz, uint16_t duty)
+static int32_t pwm_set_locked(uint8_t ch, uint32_t hz, uint16_t duty)
 {
     struct pwm_info_s info;
     unsigned dev = ch / CONFIG_PWM_NCHANNELS, out = ch % CONFIG_PWM_NCHANNELS, i;
@@ -436,6 +474,15 @@ int32_t pps_hal_pwm_set(uint8_t ch, uint32_t hz, uint16_t duty)
         g_pwm_on[dev] = true;
     }
     return 0;
+}
+
+int32_t pps_hal_pwm_set(uint8_t ch, uint32_t hz, uint16_t duty)
+{
+    int32_t r;
+    pthread_mutex_lock(&g_io_lock);
+    r = pwm_set_locked(ch, hz, duty);
+    pthread_mutex_unlock(&g_io_lock);
+    return r;
 }
 #else
 int32_t pps_hal_pwm_set(uint8_t ch, uint32_t hz, uint16_t duty)

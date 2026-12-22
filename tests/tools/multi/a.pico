@@ -1,0 +1,14 @@
+// with: ../../../std/std.pico
+// tools.multi_nuttx：b.pico と同時に動かす。1 行を何回かの write_str で出して、行が混ざらないことを見る
+export fn main() {
+    var i = 0
+    while i < 5 {
+        println("a ", i, " end")
+        delay_ms(40)
+        i += 1
+    }
+}
+
+export fn step() {
+    println("a step")
+}

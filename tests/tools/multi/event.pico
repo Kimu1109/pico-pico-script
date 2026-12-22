@@ -1,0 +1,17 @@
+// with: ../../../std/std.pico
+// with: ../../../std/gpio.pico
+// with: ../../../std/event.pico
+// tools.multi_nuttx：タイマーを登録できるのは 1 番目の本だけ
+var n: i32
+var id: i32
+
+fn on_tick(c: u32) {
+    n += 1
+    println("tick ", n)
+    if n == 3 { cancel(id) }
+}
+
+export fn main() {
+    id = every_ms(10, on_tick)
+    println("id ", id)
+}
