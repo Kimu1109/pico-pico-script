@@ -1,7 +1,7 @@
 /*
  * fuzz_load.c — ローダ・検証器・インタプリタのファジング対象（libFuzzer）
  *
- * 入力をモジュールとして pps_load し、通ったら全関数を引数0で呼ぶ。
+ * 入力をモジュールとして pps_load し、通ったら全関数を引数0で呼ぶ。task の関数は pps_task_init・pps_task_run で数回動かす。
  * 検証を通ったモジュールは、どう動いてもホストのメモリを壊してはいけない（DESIGN.md §1）ので、
  * ASan・UBSan で何も検出されないことを確かめる。
  * VM は PPS_STEP_LIMIT 付きでビルドする（無限ループで止まらないように）。
@@ -129,6 +129,21 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         uint8_t n_args = vm.funcs[(uint32_t)f * 8u + 4u];
         (void)pps_call(&vm, f, zeros, n_args, &ret, 1);
         pps_arena_reset(&vm);
+    }
+    /* task の関数（関数表の reserved の bit 0）を yield ごとに数回動かす。task でなければ pps_task_init が断る */
+    for (f = 0; f < vm.n_funcs; f++) {
+        static uint32_t task_locals[256];
+        pps_task t;
+        unsigned round;
+        if (pps_task_init(&vm, &t, f, task_locals, 256u) != PPS_OK) {
+            continue;
+        }
+        for (round = 0; round < 8u && t.state != PPS_TASK_DONE; round++) {
+            if (pps_task_run(&vm, &t) != PPS_OK) {
+                break;
+            }
+            pps_arena_reset(&vm);
+        }
     }
     (void)pps_find_export(&vm, "main");
     return 0;

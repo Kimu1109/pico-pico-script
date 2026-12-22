@@ -949,6 +949,7 @@ export task blink() {
 - `yield` は **task の本体の中**（`if`・ループの中はよい）にだけ書けます。task から呼ぶ普通の関数の中では書けません。待つ関数（`wait_ms`）は作れないので、`while millis() - t0 < ms { yield }` と書きます。
 - task は関数として呼べず、関数の値にもできません。ローカルの配列・構造体は持てません（グローバルに置く）。
 - 動かすのはホストです：`pps_run --task blink --task other`（PC。ラウンドロビン）、C なら `pps_task_init`・`pps_task_run`（`docs/porting.md`）。
+- プレイグラウンドと NuttX の `pps` コマンドは、まだ task を動かせません（プレイグラウンドは、task があると画面に知らせます）。
 
 ## 15. ないもの
 

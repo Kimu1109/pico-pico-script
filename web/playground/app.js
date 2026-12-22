@@ -88,6 +88,10 @@ function setRunState(text, cls) {
 }
 
 // ---- コンパイル ----
+// task（docs/language.md §14）は、ホストが pps_task_run で動かす関数。ここでは main しか呼ばないので、動かせないことを知らせる
+const TASK_RE = /^\s*(?:export\s+)?task\s+[A-Za-z_]/m;
+const TASK_NOTE = 'このプレイグラウンドは task を動かせません（main だけを呼びます）';
+
 function compileNow() {
     if (!compiler) return null;
     const t = performance.now();
@@ -100,9 +104,10 @@ function compileNow() {
     const ms = (performance.now() - t).toFixed(1);
     last = r;
     if (r.ok) {
-        ui.status.textContent = `OK：${r.size} バイト（${ms} ms）`;
+        const hasTask = TASK_RE.test(editor.value);
+        ui.status.textContent = `OK：${r.size} バイト（${ms} ms）` + (hasTask ? `　※${TASK_NOTE}` : '');
         ui.status.className = 'status ok';
-        ui.status.title = '';
+        ui.status.title = hasTask ? TASK_NOTE : '';
         ui.dis.textContent = r.disasm;
         editor.markErrors([]);
     } else {
@@ -146,6 +151,7 @@ function run() {
         for (const e of r.errors) printWhere(`${e.file}:${e.line}:${e.col}: error: ${e.message}`, 'out-trap');
         return;
     }
+    if (TASK_RE.test(editor.value)) print(`— ${TASK_NOTE}`, 'out-sys');
     worker = new Worker('worker.js', { type: 'module' });
     worker.onmessage = (ev) => {
         const m = ev.data;

@@ -7,6 +7,8 @@
  *   <base64 の行>...        （RFC 4648 の base64。行の長さは自由、最後だけ = で埋める）
  *   end
  *
+ * エラーのあとは、送り手の残りの行がシェルに渡らないよう "end" の行まで読み捨ててから戻る。
+ *
  * こちらは始めに "pps recv: ready"、終わりに "pps recv: ok N bytes" か "pps recv: error: 理由" を 1 行で返す。
  * CRC32 は zlib・PNG と同じもの（多項式 0xEDB88320、初期値と最後の反転は 0xFFFFFFFF）。
  */

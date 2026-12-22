@@ -104,6 +104,21 @@ static int fail(FILE *out, struct sink *s, const char *why)
     return 1;
 }
 
+/* エラーのあと、送り手が続けて送ってくる行を "end" まで読み捨てる（NSH にコマンドとして渡さないため） */
+static void drain(FILE *in)
+{
+    char l[LINE_MAX_LEN];
+    while (fgets(l, sizeof(l), in) != NULL) {
+        size_t n = strlen(l);
+        while (n > 0 && (l[n - 1] == '\n' || l[n - 1] == '\r')) {
+            l[--n] = '\0';
+        }
+        if (strcmp(l, "end") == 0) {
+            break;
+        }
+    }
+}
+
 /* 行末の CR・LF を取る */
 static void chomp(char *l)
 {
@@ -139,21 +154,22 @@ int pps_recv(FILE *in, FILE *out, const char *path, uint8_t *buf, uint32_t cap, 
         chomp(line);
     } while (line[0] == '\0');
     if (strncmp(line, "PPB ", 4) != 0) {
-        return fail(out, &s, "bad header");
+        { int r_ = fail(out, &s, "bad header"); drain(in); return r_; }
     }
     len_ul = strtoul(line + 4, &end, 10);
     if (end == line + 4 || *end != ' ') {
-        return fail(out, &s, "bad header");
+        { int r_ = fail(out, &s, "bad header"); drain(in); return r_; }
     }
     crc_ul = strtoul(end + 1, &end, 16);
     if (*end != '\0' || len_ul > 0xFFFFFFFFul || crc_ul > 0xFFFFFFFFul) {
-        return fail(out, &s, "bad header");
+        { int r_ = fail(out, &s, "bad header"); drain(in); return r_; }
     }
     s.len = (uint32_t)len_ul;
     want_crc = (uint32_t)crc_ul;
     if (path == NULL && s.len > cap) {
         fprintf(out, "pps recv: error: %" PRIu32 " bytes is larger than the buffer (%" PRIu32 ")\n", s.len, cap);
         fflush(out);
+        drain(in);
         return 1;
     }
     if (path != NULL) {
@@ -161,6 +177,7 @@ int pps_recv(FILE *in, FILE *out, const char *path, uint8_t *buf, uint32_t cap, 
         if (s.fd < 0) {
             fprintf(out, "pps recv: error: cannot create %s\n", path);
             fflush(out);
+            drain(in);
             return 1;
         }
     }
@@ -181,14 +198,14 @@ int pps_recv(FILE *in, FILE *out, const char *path, uint8_t *buf, uint32_t cap, 
             }
             if (*p == '=') {
                 if (n_quad < 2) {
-                    return fail(out, &s, "bad base64");
+                    { int r_ = fail(out, &s, "bad base64"); drain(in); return r_; }
                 }
                 n_pad++;
                 v = 0;
             } else {
                 v = b64_value((unsigned char)*p);
                 if (v < 0 || n_pad > 0) {
-                    return fail(out, &s, "bad base64");
+                    { int r_ = fail(out, &s, "bad base64"); drain(in); return r_; }
                 }
             }
             quad = (quad << 6) | (uint32_t)v;
@@ -196,7 +213,7 @@ int pps_recv(FILE *in, FILE *out, const char *path, uint8_t *buf, uint32_t cap, 
                 uint32_t k, n_bytes = 3u - n_pad;
                 for (k = 0; k < n_bytes; k++) {
                     if (!put_byte(&s, (uint8_t)(quad >> (16u - 8u * k)))) {
-                        return fail(out, &s, s.got >= s.len ? "more data than the header says" : "write failed");
+                        { int r_ = fail(out, &s, s.got >= s.len ? "more data than the header says" : "write failed"); drain(in); return r_; }
                     }
                 }
                 quad = 0;

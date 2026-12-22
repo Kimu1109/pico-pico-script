@@ -65,6 +65,13 @@ check_bad "bad base64" 3 "$crc" 'Zm9=v'
 printf 'hello\n' | "$HOST" recv "$W/bad.bin" | grep -qx 'pps recv: error: bad header' || fail "bad header"
 printf 'PPB 99999999 0\n' | "$HOST" recv - | grep -q 'pps recv: error: 99999999 bytes is larger than the buffer' || fail "too large"
 printf 'PPB 3 %s\nZm9v\n' "$crc" | "$HOST" recv - | grep -qx 'pps recv: error: unexpected end of input' || fail "eof"
+# エラーのあとも "end" まで読み捨てる（送り手の残りの行が NSH にコマンドとして渡らない）。
+# 読み捨てずに先に終わると、あとから書く送り手が SIGPIPE で死に、done が出ない
+for hdr in 'PPB 99999999 0' "PPB 2 $crc"; do
+    rm -f "$W/drain.done"
+    { sh -c "printf '%s\n' '$hdr'; sleep 0.3; printf 'Zm9v\nZm9v\nend\n'; echo done >'$W/drain.done'" | "$HOST" recv - >/dev/null; } 2>/dev/null || true
+    [ -e "$W/drain.done" ] || fail "recv did not read to the end after an error ($hdr)"
+done
 
 # pps recv のない機器、プロンプトの出ない機器
 out=$("$PPS" upload std.pico --exec "sh '$SRC/tests/tools/fake_nsh.sh' /bin/false" --timeout 1 2>&1) && fail "no recv: exit code"
