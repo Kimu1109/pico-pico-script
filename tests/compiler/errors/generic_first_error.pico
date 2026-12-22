@@ -1,0 +1,10 @@
+// ジェネリクスの具体化で見つかるエラーは、後の宣言のエラーより先に出る（エラーの上限を変えても同じ）
+// error: 4:18: unknown type 'Tb'
+fn id<T>(a: T) -> T { return a }
+fn f<T>(a: T, b: Tb) -> T { return a }
+
+var bad: i53 = 0
+
+export fn main() {
+    var x = id(1) + f(2, 3)
+}

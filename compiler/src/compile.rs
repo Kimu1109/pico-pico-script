@@ -724,6 +724,20 @@ pub struct Analysis {
 
 /// コンパイルして、言語サーバー用の解析結果も返す。エラーは `max_errors` 個まで集める（見つけた順、1 つ以上）
 pub fn compile_analyze(decls: &[Decl], max_errors: usize) -> (Result<Output, Vec<Diag>>, Analysis) {
+    // ジェネリクスがあるとき、上限で早く止まると、具体化した後に見つかるはずの（順の早い）エラーを逃す。
+    // 多めに集めてから切り詰め、上限を変えても最初のエラーが変わらないようにする
+    if decls.iter().any(|d| !d.generics.is_empty()) {
+        let (r, a) = compile_expanding(decls, max_errors.max(1000));
+        let r = r.map_err(|mut e| {
+            e.truncate(max_errors.max(1));
+            e
+        });
+        return (r, a);
+    }
+    compile_expanding(decls, max_errors)
+}
+
+fn compile_expanding(decls: &[Decl], max_errors: usize) -> (Result<Output, Vec<Diag>>, Analysis) {
     // ジェネリクス：足りない具体化があれば、宣言を足して最初からやり直す（DESIGN.md §10.13）
     let mut owned: Option<Vec<Decl>> = None;
     for _ in 0..64 {
