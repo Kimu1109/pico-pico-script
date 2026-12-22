@@ -85,6 +85,9 @@ configure() { # configure BOARD:CONFIG
     kconfig-tweak --enable FS_TMPFS
     # コンソールの Ctrl-C（0x03）を前面のタスクの SIGINT にする。pps は SIGINT でスクリプトを止める（DESIGN.md §10.10）
     kconfig-tweak --enable TTY_SIGINT
+    # 割り込みの文字は 0x03（Ctrl-C）にする。NuttX の既定は SERIAL_CONSOLE が無いと 0x04（Ctrl-D）で、
+    # usbnsh（CDC/ACM のコンソール）では Ctrl-C が効かず、PC の pps upload が送る 0x03 も無視された（実機で確認）
+    kconfig-tweak --set-val TTY_SIGINT_CHAR 0x03
     # pps multi のスレッドを時間切れでも切り替える（待たずに回り続けるスクリプトがあっても、ほかが動く）
     kconfig-tweak --set-val RR_INTERVAL 10
     if [ "${PPS_BENCH:-0}" = 1 ]; then
