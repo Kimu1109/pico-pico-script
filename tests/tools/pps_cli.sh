@@ -88,6 +88,21 @@ EOT
 "$PPS" check "$W/warn.pico" 2> "$W/warn.txt" || fail "check with warnings must succeed"
 grep -q "warn.pico:2:9: warning: unused variable 'unused'" "$W/warn.txt" || fail "warning: unused: $(cat "$W/warn.txt")"
 grep -q "warn.pico:4:5: warning: unreachable code" "$W/warn.txt" || fail "warning: unreachable: $(cat "$W/warn.txt")"
+# match r { Ok(v) => ... } の v・e は、使わなくても警告しない
+cat > "$W/bind.pico" <<EOT
+fn f(a: i32) -> Result<i32, u8> {
+    if a < 0 { return Err(1) }
+    return Ok(a)
+}
+export fn main() {
+    match f(1) {
+        Ok(v) => {}
+        Err(e) => {}
+    }
+}
+EOT
+"$PPS" check "$W/bind.pico" 2> "$W/bind.txt" || fail "check match binders"
+[ ! -s "$W/bind.txt" ] || fail "match binders must not warn: $(cat "$W/bind.txt")"
 sed -i 's/unused/_unused/' "$W/warn.pico"; "$PPS" check "$W/warn.pico" 2>&1 | grep -q "unused variable '_unused'" && fail "underscore must silence the warning"
 PPS_RUN=$PPS_RUN "$PPS" run export_var.pico -- --set speed=7 --set gain=-3 --set table=1000 --get speed | tail -1 \
     | grep -q '^speed: 08 00 00 00$' || fail "run -- options"

@@ -48,7 +48,11 @@ fn block(b: &Block, vars: &mut Vec<(String, Pos)>, used: &mut HashSet<String>, o
 fn stmt(s: &Stmt, vars: &mut Vec<(String, Pos)>, used: &mut HashSet<String>, out: &mut Vec<Diag>) {
     match &s.kind {
         StmtKind::Var { name, name_pos, init, .. } => {
-            vars.push((name.clone(), *name_pos));
+            // `match r { Ok(v) => ... }` の v・e はパーサーが `var v = $ok_val(..)` に書き換えたもの。使わなくても名前は要るので警告しない
+            let binder = matches!(init, Some(Expr { kind: ExprKind::Call(f, _), .. }) if f.starts_with('$'));
+            if !binder {
+                vars.push((name.clone(), *name_pos));
+            }
             if let Some(e) = init {
                 expr(e, used);
             }
