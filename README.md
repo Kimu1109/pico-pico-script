@@ -171,3 +171,7 @@ editors/     VS Code の拡張（editors/vscode）
 web/         プレイグラウンド（wasm のコンパイラと VM、ページ）
 bench/       Flash・RAM・速さの計測と Lua との比較
 ```
+
+## ライセンス
+
+MIT ライセンスです（[LICENSE](LICENSE)）。

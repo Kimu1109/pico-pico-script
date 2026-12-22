@@ -948,8 +948,12 @@ export task blink() {
 - `task NAME() { ... }`（`export task` も）。引数も戻り値もありません。`return` で終わります。
 - `yield` は **task の本体の中**（`if`・ループの中はよい）にだけ書けます。task から呼ぶ普通の関数の中では書けません。待つ関数（`wait_ms`）は作れないので、`while millis() - t0 < ms { yield }` と書きます。
 - task は関数として呼べず、関数の値にもできません。ローカルの配列・構造体は持てません（グローバルに置く）。
-- 動かすのはホストです：`pps_run --task blink --task other`（PC。ラウンドロビン）、C なら `pps_task_init`・`pps_task_run`（`docs/porting.md`）。
+- 動かすのはホストです：`pps run x.pico --task blink --task other`（PC。ラウンドロビン。`main` はなくてもよい。`--rounds N` で周回の上限）、C なら `pps_task_init`・`pps_task_run`（`docs/porting.md`）。
 - プレイグラウンドと NuttX の `pps` コマンドは、まだ task を動かせません（プレイグラウンドは、task があると画面に知らせます）。
+
+### 警告
+
+`pps build`・`pps check`・`pps run` は、エラーがなければ、使われないローカル変数（`var` のあと、同じ関数で名前が一度も出てこないもの）と、`return`・`break`・`continue`・`trap(..)` の直後の文（到達しない）に警告を出します。警告は標準エラーに `file:line:col: warning: ...` と出るだけで、コンパイルは成功します。使わない変数は、名前を `_` で始めると警告されません。
 
 ## 15. ないもの
 

@@ -62,6 +62,33 @@ set -e
 grep -q '^  at get (inc/backtrace_lib.pico:5:5)$' "$W/bt.txt" || fail "run: backtrace: $(cat "$W/bt.txt")"
 grep -q '^  called from main (trap_backtrace.pico:26:9)$' "$W/bt.txt" || fail "run: backtrace main"
 PPS_RUN=$PPS_RUN "$PPS" run "$W/s.ppb" | cmp - "$W/out.txt" || fail "run .ppb"
+# タスク：--task・--rounds を -- の後ろに書かずに渡せる（main がなくてもよい）
+cat > "$W/tk.pico" <<EOT
+// with: $SRC/std/std.pico
+export task a() {
+    for i in 0..2 {
+        println("a ", i)
+        yield
+    }
+}
+export task b() {
+    println("b")
+}
+EOT
+got=$(PPS_RUN=$PPS_RUN "$PPS" run "$W/tk.pico" --task a --task b) || fail "run --task"
+[ "$got" = "$(printf 'a 0\nb\na 1')" ] || fail "run --task: $got"
+# 警告：使われない変数と到達しない文は標準エラーに出すが、成功する（終了コード 0）
+cat > "$W/warn.pico" <<EOT
+export fn main() {
+    var unused = 1
+    return
+    var after = 2
+}
+EOT
+"$PPS" check "$W/warn.pico" 2> "$W/warn.txt" || fail "check with warnings must succeed"
+grep -q "warn.pico:2:9: warning: unused variable 'unused'" "$W/warn.txt" || fail "warning: unused: $(cat "$W/warn.txt")"
+grep -q "warn.pico:4:5: warning: unreachable code" "$W/warn.txt" || fail "warning: unreachable: $(cat "$W/warn.txt")"
+sed -i 's/unused/_unused/' "$W/warn.pico"; "$PPS" check "$W/warn.pico" 2>&1 | grep -q "unused variable '_unused'" && fail "underscore must silence the warning"
 PPS_RUN=$PPS_RUN "$PPS" run export_var.pico -- --set speed=7 --set gain=-3 --set table=1000 --get speed | tail -1 \
     | grep -q '^speed: 08 00 00 00$' || fail "run -- options"
 printf 'export fn other() {\n    println(42)\n}\n// with: %s\n' "$SRC/std/std.pico" > "$W/exp.pico"

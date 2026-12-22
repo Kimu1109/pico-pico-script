@@ -43,7 +43,7 @@ bench/       Flash・RAM・速さの計測と Lua との比較
 - `pps run` は PC 用ホスト `pps_run`（CMake のビルドで `build/vm/pps_run`）を呼ぶ。探す順は `$PPS_RUN`、`pps` と同じディレクトリ、`./build/vm/`、`PATH`。`-g` でコンパイルし、`export fn main` を 1 回呼ぶ。
 - `pps_run` のネイティブ関数：`write_str`・`millis`・`delay_ms`・`micros`・`write_f32`・`fmt_f32`、入力 `read_byte`（標準入力）、ボードの入出力（偽の機器）、テスト用のもの。
 - `print`・`println`・`format` を使うスクリプトは `// with: ../std/std.pico` が要る（自動では入らない）。`// with:` はそのファイルからの相対パス。
-- `pps check` はエラーを既定で 20 個まで出す（`--max-errors N`）。`pps upload x.pico --run` は USB シリアルで実機（NuttX の NSH）へ送って実行する（`vm/port/nuttx/README.md`）。
+- `pps check` はエラーを既定で 20 個まで出す（`--max-errors N`）。エラーがなければ、使われない変数・到達しない文の警告（`warning:`）を標準エラーに出す（`compiler/src/lint.rs`、終了コードは変わらない）。`pps run x.pico --task a --task b` でタスクを動かせる。`pps upload x.pico --run` は USB シリアルで実機（NuttX の NSH）へ送って実行する（`vm/port/nuttx/README.md`）。
 
 ## 状態
 

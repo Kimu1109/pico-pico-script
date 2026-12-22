@@ -194,7 +194,7 @@ jobs:
           PPS_HAL=1 sh vm/port/nuttx/build.sh rp2350 usbnsh
           cp build-nuttx/nuttx/nuttx.uf2 dist/pps-rp2350-usbnsh-hal.uf2
       - name: VM の大きさ（bench/README.md）
-        run: sh bench/measure_vm.sh
+        run: sh bench/check_size.sh
       - name: Lua 5.4 との比較（PC の時間と ARM の Flash、bench/README.md）
         run: sh bench/measure_lua.sh
       # Pico 2 に書き込める UF2（usbnsh は USB の NSH で pps bench 入り、nsh は UART0 の NSH、usbnsh-hal はボードの入出力入り）

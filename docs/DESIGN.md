@@ -742,6 +742,8 @@ P3〜P15 の実装で決め、`compiler/README.md` に書いていた規則の�
 エラーメッセージは `file:line:col: error: ...` の形式です。エラーがあっても続けて解析し、見つけた順に既定で 20 個まで出します
 （`--max-errors N`、0 は上限なし。上限に達したら、その旨を 1 行出す）。エラーが 1 つでもあれば `.ppb`・`.ppd` は書かず、終了コードは 1 です（P16）。
 
+警告（2026-12-22）：`pps build`・`pps check`・`pps run` は、エラーがないときに限り、使われないローカル変数（`var` のあと同じ関数で名前が一度も現れない。`_` で始まる名前は除く）と、`return`・`break`・`continue`・`trap(..)` の直後の到達しない文を `file:line:col: warning: ...` と標準エラーに出します。警告は終了コードも出力も変えません（構文だけを見る単純な検査で、`compiler/src/lint.rs`）。エラーの `unknown name`・`unknown function` には、綴りの近い名前があれば `(did you mean 'x'?)` を添えます。
+
 - **字句解析**：ファイルごとに最初のエラーで止めます。そのファイルは構文解析せず、ほかのファイルは続けます。
 - **構文解析**：エラーが起きたら、文の中なら次の文の区切り（改行・`;`）か閉じ波かっこまで、宣言の中なら次のトップレベルの予約語
   （`fn`・`var`・`const`・`struct`・`enum`・`extern`・`export`）まで読み飛ばして続けます。その文・宣言で開いた波かっこは閉じるまで読み飛ばします。
@@ -763,7 +765,7 @@ PC の道具を1つのコマンド `pps`（Rust、クレート `ppsc` のバイ�
 | --- | --- |
 | `pps build <in.pico>... [-o out.ppb] [-g] [--disasm] [--max-errors N]` | コンパイル（`ppsc` と同じ）。`-o` を省くと、最初の入力の拡張子を `.ppb` にしたファイル |
 | `pps check <in.pico>... [--max-errors N]` | 型検査だけ（何も書かない） |
-| `pps run <in.pico>... [--export NAME] [-- オプション...]` | `-g` でコンパイルして（一時ディレクトリに書く）、C の VM のホスト `pps_run` で export fn NAME（既定 `main`）を呼ぶ。`.ppb` を1つ渡せばそのまま実行。`--` の後ろは `pps_run` のオプション（`--set` など）。終了コードは `pps_run` のもの |
+| `pps run <in.pico>... [--export NAME] [--task NAME]... [--rounds N] [-- オプション...]` | `-g` でコンパイルして（一時ディレクトリに書く）、C の VM のホスト `pps_run` で export fn NAME（既定 `main`）を呼ぶ。`.ppb` を1つ渡せばそのまま実行。`--task`・`--rounds` は `pps_run` にそのまま渡す（§10.13 の 6）。`--` の後ろは `pps_run` のオプション（`--set` など）。終了コードは `pps_run` のもの |
 | `pps upload <in.pico>... \| <module.ppb> [--port PORT \| --exec CMD] [--run [EXPORT]] [--save PATH]` | 実機の NSH に送る（P14、下の「実機への転送」） |
 | `pps dis`・`pps asm`・`pps bind` | `ppsdis`・`ppsasm`・`ppsbind` と同じ |
 | `pps lsp` | 言語サーバー（LSP、標準入出力） |

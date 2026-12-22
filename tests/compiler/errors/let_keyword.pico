@@ -1,0 +1,5 @@
+// 他の言語の癖で let を書いたときは var を案内する
+// error: 4:5: 'let' is not a keyword in pico-pico-script: declare a variable with 'var' (var name = value)
+export fn main() {
+    let s = 5
+}

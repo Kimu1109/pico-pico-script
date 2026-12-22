@@ -1,6 +1,7 @@
 [package]
 name = "ppstools"
 version = "0.0.0"
+license = "MIT"
 edition = "2021"
 description = "pico-pico-script bytecode tools: opcode table, .ppb module format, ppsasm, ppsdis, ppstest"
 publish = false

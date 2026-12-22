@@ -35,6 +35,14 @@ impl Diag {
     }
 }
 
+impl Diag {
+    /// `file:line:col: warning: msg`（`lint` の警告）
+    pub fn render_warning<S: AsRef<str>>(&self, files: &[S]) -> String {
+        let file = files.get(self.pos.file as usize).map_or("?", |f| f.as_ref());
+        format!("{file}:{}:{}: warning: {}", self.pos.line, self.pos.col, self.msg)
+    }
+}
+
 impl fmt::Display for Diag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}:{}: error: {}", self.pos.line, self.pos.col, self.msg)

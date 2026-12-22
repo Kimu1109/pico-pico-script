@@ -1,6 +1,7 @@
 [package]
 name = "pps-bind-test"
 version = "0.0.0"
+license = "MIT"
 edition = "2021"
 description = "pico-pico-script: Rust natives for the e2e tests (linked into pps_run)"
 publish = false

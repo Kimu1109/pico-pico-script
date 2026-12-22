@@ -13,6 +13,7 @@ pub mod emit;
 pub mod interrupt;
 pub mod json;
 pub mod lexer;
+pub mod lint;
 pub mod lsp;
 pub mod parser;
 pub mod project;
@@ -104,6 +105,24 @@ fn analyze_on_this_thread<S: AsRef<str>>(srcs: &[S], max_errors: usize) -> (Resu
     } else {
         (Err(errors), analysis)
     }
+}
+
+/// 警告（使われない変数・到達しない文）を集める。構文のエラーがあれば空（先にエラーを直す）。`pos.file` は `srcs` の添字
+pub fn warnings<S: AsRef<str>>(srcs: &[S]) -> Vec<Diag> {
+    let mut decls = Vec::new();
+    for (i, src) in srcs.iter().enumerate() {
+        match lexer::lex_file(src.as_ref(), i as u16) {
+            Ok(toks) => {
+                let (d, e) = parser::parse_recover(toks, 1);
+                if !e.is_empty() {
+                    return Vec::new();
+                }
+                decls.extend(d);
+            }
+            Err(_) => return Vec::new(),
+        }
+    }
+    lint::lint(&decls)
 }
 
 /// `--disasm` の出力（関数名・ネイティブ名・エクスポート名つき）

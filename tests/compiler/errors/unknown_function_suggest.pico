@@ -1,0 +1,6 @@
+// 綴りの近い関数があれば「もしかして」を添える
+// error: 5:13: unknown function 'compte' (did you mean 'compute'?)
+fn compute(a: i32) -> i32 { return a }
+export fn main() {
+    var x = compte(1)
+}

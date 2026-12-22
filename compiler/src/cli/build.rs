@@ -75,6 +75,9 @@ pub fn compile_files(inputs: &[String], output: Option<&str>, dis: bool, debug: 
             return ExitCode::from(1);
         }
     };
+    for w in crate::warnings(&srcs) {
+        eprintln!("{}", w.render_warning(inputs));
+    }
     if let Some(o) = output {
         if let Err(e) = std::fs::write(&o, out.module.to_bytes()) {
             eprintln!("{o}: {e}");

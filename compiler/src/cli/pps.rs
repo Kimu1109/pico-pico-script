@@ -175,13 +175,18 @@ pub fn find_pps_run() -> Option<PathBuf> {
 }
 
 fn run(args: &[String]) -> ExitCode {
-    const U: &str = "run <in.pico>... | <module.ppb> [--export NAME] [-- pps_run options...]";
+    const U: &str = "run <in.pico>... | <module.ppb> [--export NAME] [--task NAME]... [--rounds N] [-- pps_run options...]";
     let (mut inputs, mut export, mut opts) = (Vec::new(), None::<String>, Vec::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--export" => match it.next() {
                 Some(e) => export = Some(e.clone()),
+                None => return usage(U),
+            },
+            // タスクを動かす（pps_run の --task・--rounds と同じ。`--` の後ろに書かなくてよい）
+            f @ ("--task" | "--rounds") => match it.next() {
+                Some(v) => opts.extend([f.to_string(), v.clone()]),
                 None => return usage(U),
             },
             "--" => {

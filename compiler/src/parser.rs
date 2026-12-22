@@ -505,6 +505,12 @@ impl Parser {
 
     fn stmt(&mut self) -> Res<Stmt> {
         let pos = self.pos();
+        // 他の言語の癖で `let x = ...`・`int x`・`auto x` と書いたときは、`var` を案内する
+        if let Tok::Ident(w) = self.peek() {
+            if matches!(w.as_str(), "let" | "auto" | "int") && matches!(self.peek_at(1), Tok::Ident(_)) {
+                return err(pos, format!("'{w}' is not a keyword in pico-pico-script: declare a variable with 'var' (var name = value)"));
+            }
+        }
         let kind = match self.peek() {
             Tok::Kw(Kw::Var) => {
                 self.next();

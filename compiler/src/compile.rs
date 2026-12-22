@@ -1688,6 +1688,17 @@ impl<'a> Compiler<'a> {
             let (_, ty) = self.check(a, want.as_ref())?;
             let te = self.ty_to_te(&ty, a.pos);
             if !unify(&p.ty, &te, &generics, &mut binds) {
+// 裸の型パラメーターがすでに決まっていれば、その型を添える
+                if let Some(bound) = want.as_ref() {
+                    return err(
+                        a.pos,
+                        format!(
+                            "mismatched types for a type parameter of '{n}': expected {} (from an earlier argument), found {}",
+                            self.tn(bound),
+                            self.tn(&ty)
+                        ),
+                    );
+                }
                 return err(a.pos, format!("mismatched types for a type parameter of '{n}': found {}", self.tn(&ty)));
             }
         }
@@ -2349,6 +2360,34 @@ impl<'a> Compiler<'a> {
     // ---- 言語サーバー用の記録（DESIGN.md §5.1）----
 
     /// 名前を引き、使った位置を記録する
+    /// 綴りの近い名前があれば ` (did you mean 'x'?)` を返す（ローカル・グローバル・関数など。距離が近いものだけ）
+    fn suggest(&self, n: &str) -> String {
+        let mut best: Option<(usize, String)> = None;
+        let mut cand = |c: &str| {
+            if n.chars().count() < 3 || c == n || c.starts_with("pps_") {
+                return;
+            }
+            let d = edit_distance(n, c);
+            if d <= (n.chars().count() / 3).max(1) && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                best = Some((d, c.to_string()));
+            }
+        };
+        if !self.const_ctx {
+            if let Some(fx) = &self.fx {
+                for l in fx.scopes.iter().flatten() {
+                    cand(&l.name);
+                }
+            }
+        }
+        for k in self.syms.keys() {
+            cand(k);
+        }
+        match best {
+            Some((_, c)) => format!(" (did you mean '{c}'?)"),
+            None => String::new(),
+        }
+    }
+
     fn lookup_at(&self, n: &str, pos: Pos) -> Option<Found> {
         let f = self.lookup(n);
         match &f {
@@ -2608,7 +2647,7 @@ impl<'a> Compiler<'a> {
             }
             ExprKind::Paren(x) => self.check(x, hint),
             ExprKind::Ident(n) => match self.lookup_at(n, e.pos) {
-                None => err(e.pos, format!("unknown name '{n}'")),
+                None => err(e.pos, format!("unknown name '{n}'{}", self.suggest(n))),
                 Some(Found::Local(s, t @ (Ty::Slice(..) | Ty::Result(..)))) => {
                     Ok((TE::Pair(Box::new(TE::Local(s)), Box::new(TE::Local(s + 1))), t))
                 }
@@ -3241,7 +3280,7 @@ impl<'a> Compiler<'a> {
                 (self.funcs[i].params.clone(), self.funcs[i].ret.clone(), Ok(i))
             }
             Some(Found::Sym(Sym::Extern(i))) => (self.externs[i].params.clone(), self.externs[i].ret.clone(), Err(i)),
-            None => return err(pos, format!("unknown function '{n}'")),
+            None => return err(pos, format!("unknown function '{n}'{}", self.suggest(n))),
             Some(_) => return err(pos, format!("'{n}' is not a function")),
         };
         if args.len() != params.len() {
@@ -3752,7 +3791,7 @@ impl<'a> Compiler<'a> {
                 Ok((p, el))
             }
             ExprKind::Ident(n) => match self.lookup_at(n, e.pos) {
-                None => err(e.pos, format!("unknown name '{n}'")),
+                None => err(e.pos, format!("unknown name '{n}'{}", self.suggest(n))),
                 Some(Found::Sym(Sym::Global(_))) if self.const_ctx => err(e.pos, format!("'{n}' is not a constant")),
                 Some(Found::Sym(Sym::Global(i))) => match (&self.globals[i].loc, &self.globals[i].ty) {
                     (GLoc::Mem(off), Some(t)) => Ok((Place::stat(*off), t.clone())),
@@ -3811,7 +3850,7 @@ impl<'a> Compiler<'a> {
         match &e.kind {
             ExprKind::Paren(x) => self.lvalue(x),
             ExprKind::Ident(n) => match self.lookup_at(n, e.pos) {
-                None => err(e.pos, format!("unknown name '{n}'")),
+                None => err(e.pos, format!("unknown name '{n}'{}", self.suggest(n))),
                 Some(Found::Local(s, _)) if self.local_ro(s) => err(e.pos, format!("cannot assign to loop variable '{n}'")),
                 Some(Found::Local(s, t)) => Ok(LV::Local(s, t)),
                 Some(Found::Frame(off, t)) => Ok(LV::Mem(Place::frame(off), t)),
@@ -6043,4 +6082,28 @@ fn type_names<'e>(t: &'e TypeExpr, out: &mut Vec<&'e str>) {
             r.iter().for_each(|x| type_names(x, out));
         }
     }
+}
+
+
+/// 2 つの名前の編集距離（挿入・削除・置換・隣どうしの入れ替えを 1 とする）
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=b.len() {
+        d[0][j] = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let c = usize::from(a[i - 1] != b[j - 1]);
+            d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + c);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[a.len()][b.len()]
 }

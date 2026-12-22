@@ -1,0 +1,6 @@
+# VM の Flash（text）の基準値。bench/check_size.sh が、測った値がこれより +MARGIN バイト以上増えたら失敗にする。
+# 意図して増やしたときは、bench/README.md に理由を書いたうえで、この値を測り直した値に更新する。
+MARGIN 300
+LIMIT 16384
+M33_NOF32 5587
+M33_F32_FPU 5847

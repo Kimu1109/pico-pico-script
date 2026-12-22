@@ -1,5 +1,5 @@
 // 同じ型パラメーターに別の型が来た
-// error: 8:20: mismatched types for a type parameter of 'pick': found u16
+// error: 8:20: mismatched types for a type parameter of 'pick': expected u8 (from an earlier argument), found u16
 
 fn pick<T>(a: T, b: T) -> T { return a }
 fn f() -> u8 {
