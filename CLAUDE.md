@@ -119,4 +119,4 @@ build-fuzz/tests/fuzz_load -max_total_time=60 tests/fuzz/corpus
 sh compiler/fuzz/seed.sh && cargo +nightly fuzz run --fuzz-dir compiler/fuzz -O compile -- -max_total_time=60
 ```
 
-CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（VM 5分、コンパイラ 3 ターゲット各 1 分）、Rust、バインドのサイズ計測（ARM）、Rust の整形と clippy、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）、VS Code の拡張（文法のテストと .vsix）、プレイグラウンド（wasm のビルドと Node のテスト）を回します。RP2350 の UF2 と .vsix は成果物として残ります。
+CI（`.github/workflows/ci.yml`）は、gcc/clang × f32 あり／なし × computed goto あり／なしの8構成と、最適化ビルド、サニタイザ、TRUSTED、ファジング（VM 5分、コンパイラ 3 ターゲット各 1 分）、Rust、バインドのサイズ計測（ARM）、Rust の整形と clippy、NuttX（sim での selftest と pps bench、RP2350 向けのビルド）、Lua との比較（measure_lua.sh）、VS Code の拡張（文法のテストと .vsix）、プレイグラウンド（wasm のビルドと Node のテスト）を回します。RP2350 の UF2 と .vsix は成果物として残ります。長いファジングは `.github/workflows/fuzz-nightly.yml` が毎日回します（手動でも始められる）。

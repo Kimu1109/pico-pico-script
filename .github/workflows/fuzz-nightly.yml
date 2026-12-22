@@ -1,0 +1,73 @@
+# 夜間の長いファジング（CI の fuzz・compiler-fuzz は push ごとの短い確認。tests/fuzz/README.md）。
+# 見つけた入力（コーパス）はキャッシュに残して、次の晩はその続きから探す。落ちた入力は成果物に残る。
+name: fuzz-nightly
+
+on:
+  schedule:
+    - cron: "0 18 * * *" # 毎日 03:00 JST
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 1 ターゲットあたりの秒数
+        default: "1800"
+
+env:
+  SECONDS_PER_TARGET: ${{ inputs.seconds || '1800' }}
+
+jobs:
+  vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: install libFuzzer for the default clang
+        run: |
+          v=$(clang -dumpversion | cut -d. -f1)
+          sudo apt-get update -qq && sudo apt-get install -y -qq libclang-rt-$v-dev
+      - uses: actions/cache@v4
+        with:
+          path: fz
+          key: fuzz-corpus-vm-${{ github.run_id }}
+          restore-keys: fuzz-corpus-vm-
+      - run: cmake -S . -B build -DCMAKE_C_COMPILER=clang -DPPS_FUZZ=ON -DPPS_BUILD_TOOLS=OFF
+      - run: cmake --build build --target fuzz_load
+      - name: fuzz
+        run: |
+          mkdir -p fz && cp tests/fuzz/corpus/* fz/
+          build/tests/fuzz_load -fork=2 -max_total_time="$SECONDS_PER_TARGET" -artifact_prefix=./ fz
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-crashes-vm
+          path: |
+            crash-*
+            leak-*
+            timeout-*
+            oom-*
+
+  compiler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [compile, compile_multi, lsp]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "compiler/fuzz -> target"
+      - run: cargo install cargo-fuzz --locked
+      - uses: actions/cache@v4
+        with:
+          path: compiler/fuzz/corpus
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      - run: sh compiler/fuzz/seed.sh
+      - run: cargo +nightly fuzz run --fuzz-dir compiler/fuzz -O ${{ matrix.target }} -- -max_total_time="$SECONDS_PER_TARGET" -max_len=8192
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-crashes-${{ matrix.target }}
+          path: compiler/fuzz/artifacts/

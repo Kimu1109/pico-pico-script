@@ -20,6 +20,10 @@ mkdir -p /tmp/fz && cp tests/fuzz/corpus/* /tmp/fz/
 build-fuzz/tests/fuzz_load -fork=3 -max_total_time=1800 /tmp/fz
 ```
 
+## 夜間の実行
+
+`.github/workflows/fuzz-nightly.yml` が毎日 03:00（JST）に、VM の `fuzz_load` とコンパイラの 3 ターゲットを 1 つあたり 30 分回します（Actions の画面から手で始めることもでき、秒数を変えられます）。見つけた入力はキャッシュに残して次の晩に続け、落ちた入力は成果物（artifact）に残ります。
+
 ## コーパス
 
 `corpus/` は、`tests/vm/*.ppsa` から作ったモジュールを種にファジングし、`-merge=1` で小さくしたものです。
