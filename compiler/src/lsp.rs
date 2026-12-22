@@ -70,6 +70,7 @@ impl Server {
                         ("referencesProvider", Json::Bool(true)),
                         ("renameProvider", Json::obj([("prepareProvider", Json::Bool(true))])),
                         ("documentSymbolProvider", Json::Bool(true)),
+                        ("documentFormattingProvider", Json::Bool(true)),
                     ]),
                 ),
                 (
@@ -166,6 +167,10 @@ impl Server {
                     ("error", Json::obj([("code", Json::num(-32803)), ("message", Json::str(msg))])),
                 ])),
             },
+            "textDocument/formatting" => {
+                let r = self.formatting(params);
+                out.push(reply(r));
+            }
             "textDocument/documentSymbol" => {
                 let r = self.document_symbols(params);
                 out.push(reply(r));
@@ -184,6 +189,24 @@ impl Server {
             _ => {}
         }
         (out, Step::Continue)
+    }
+
+    /// 文書全体を `pps fmt` と同じ形にする編集。整形しても同じ、または字句のエラーなら編集なし
+    fn formatting(&self, params: &Json) -> Json {
+        let uri = params.at("textDocument.uri").as_str().unwrap_or("");
+        let edits = self.docs.get(&uri_to_path(uri)).and_then(|(_, text)| {
+            let new = crate::fmt::format(text).ok()?;
+            if new == *text {
+                return None;
+            }
+            let lines = text.split('\n').count() - 1;
+            let last = text.rsplit('\n').next().unwrap_or("").encode_utf16().count();
+            let pos =
+                |l: usize, c: usize| Json::obj([("line", Json::num(l as f64)), ("character", Json::num(c as f64))]);
+            let range = Json::obj([("start", pos(0, 0)), ("end", pos(lines, last))]);
+            Some(Json::obj([("range", range), ("newText", Json::str(new))]))
+        });
+        Json::Arr(edits.into_iter().collect())
     }
 
     fn uri_of(&self, p: &Path) -> String {

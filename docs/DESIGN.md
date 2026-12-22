@@ -765,6 +765,7 @@ PC の道具を1つのコマンド `pps`（Rust、クレート `ppsc` のバイ�
 | --- | --- |
 | `pps build <in.pico>... [-o out.ppb] [-g] [--disasm] [--max-errors N]` | コンパイル（`ppsc` と同じ）。`-o` を省くと、最初の入力の拡張子を `.ppb` にしたファイル |
 | `pps check <in.pico>... [--max-errors N]` | 型検査だけ（何も書かない） |
+| `pps fmt [--check] <in.pico>... \| -` | 整形して上書き（`--check` は直さず、整形されていなければ終了コード 1。`-` は標準入力から標準出力へ）。字下げ（かっこの深さ × 4）・行末の空白・余分な空行・`=` `==` `&&` などと `,` `{` の空白だけを直し、行の折り返しはしない。整形の前後で字句の並びが同じことを確かめる（`compiler/src/fmt.rs`）。言語サーバーの整形（`textDocument/formatting`）も同じ |
 | `pps run <in.pico>... [--export NAME] [--task NAME]... [--rounds N] [-- オプション...]` | `-g` でコンパイルして（一時ディレクトリに書く）、C の VM のホスト `pps_run` で export fn NAME（既定 `main`）を呼ぶ。`.ppb` を1つ渡せばそのまま実行。`--task`・`--rounds` は `pps_run` にそのまま渡す（§10.13 の 6）。`--` の後ろは `pps_run` のオプション（`--set` など）。終了コードは `pps_run` のもの |
 | `pps upload <in.pico>... \| <module.ppb> [--port PORT \| --exec CMD] [--run [EXPORT]] [--save PATH]` | 実機の NSH に送る（P14、下の「実機への転送」） |
 | `pps dis`・`pps asm`・`pps bind` | `ppsdis`・`ppsasm`・`ppsbind` と同じ |

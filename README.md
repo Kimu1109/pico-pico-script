@@ -93,8 +93,8 @@ C・C++・Rust の関数を、表を引くだけの仕組みでつなげます�
 
 ### 道具
 
-`pps`（build・check・run・upload・dis・asm・bind）での統合されたCLI  
-言語サーバー `pps lsp` と VS Code の拡張  
+`pps`（build・check・fmt・run・upload・dis・asm・bind）での統合されたCLI  
+言語サーバー `pps lsp` と VS Code の拡張、整形 `pps fmt`  
 `pps upload` で、書き込み済みの実機（NuttX）に、スクリプトだけを USB シリアルで送って実行できます。UF2 を作り直す必要はありません。
 
 ### Lua 5.4 との比較

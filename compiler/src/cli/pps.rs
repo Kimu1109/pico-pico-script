@@ -20,6 +20,7 @@ commands:
   build <in.pico>... [-o out.ppb] [-g] [--disasm] [--max-errors N]
                                                     compile (-o defaults to the first input with .ppb)
   check <in.pico>... [--max-errors N]               type-check only (at most N errors, default 20, 0 = no limit)
+  fmt [--check] <in.pico>... | -                   format in place (--check: only report; -: stdin to stdout)
   run <in.pico|module.ppb>... [--export NAME] [-- pps_run options...]
                                                     compile with -g and run with pps_run
   upload <in.pico|module.ppb>... [--port PORT | --exec CMD] [--run [EXPORT]] [--save PATH]
@@ -41,6 +42,7 @@ pub fn main(prog: &str, args: &[String]) -> ExitCode {
     match cmd.as_str() {
         "build" => build(rest),
         "check" => check(rest),
+        "fmt" => fmt_files(rest),
         "run" => run(rest),
         "upload" => super::upload::main(rest),
         "dis" => ppstools::cli::dis::main(&format!("{prog} dis"), rest),
@@ -60,6 +62,57 @@ pub fn main(prog: &str, args: &[String]) -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// `pps fmt [--check] FILE...`（`-` は標準入力を整形して標準出力へ）
+fn fmt_files(args: &[String]) -> ExitCode {
+    const U: &str = "fmt [--check] <in.pico>... | -";
+    let (mut check, mut inputs) = (false, Vec::new());
+    for a in args {
+        match a.as_str() {
+            "--check" => check = true,
+            "-" => inputs.push(a.clone()),
+            s if s.starts_with('-') => return usage(U),
+            s => inputs.push(s.to_string()),
+        }
+    }
+    if inputs.is_empty() {
+        return usage(U);
+    }
+    let mut code = ExitCode::SUCCESS;
+    for f in &inputs {
+        let src = if f == "-" { std::io::read_to_string(std::io::stdin()) } else { std::fs::read_to_string(f) };
+        let src = match src {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("{f}: {e}");
+                code = ExitCode::from(1);
+                continue;
+            }
+        };
+        let out = match crate::fmt::format(&src) {
+            Ok(o) => o,
+            Err(d) => {
+                eprintln!("{}", d.render(std::slice::from_ref(f)));
+                code = ExitCode::from(1);
+                continue;
+            }
+        };
+        if check {
+            if out != src {
+                eprintln!("{f}: not formatted (run `pps fmt {f}`)");
+                code = ExitCode::from(1);
+            }
+        } else if f == "-" {
+            print!("{out}");
+        } else if out != src {
+            if let Err(e) = std::fs::write(f, out) {
+                eprintln!("{f}: {e}");
+                code = ExitCode::from(1);
+            }
+        }
+    }
+    code
 }
 
 fn usage(line: &str) -> ExitCode {

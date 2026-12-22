@@ -7,6 +7,10 @@ use libfuzzer_sys::fuzz_target;
 fuzz_target!(|data: &[u8]| {
     let src = String::from_utf8_lossy(data).into_owned();
     ppsc_fuzz::on_big_stack(move || {
+        // pps fmt：字句が読めるソースは、内部エラーを出さず、2 回目は変わらない
+        if let Ok(once) = ppsc::fmt::format(&src) {
+            assert_eq!(ppsc::fmt::format(&once).expect("formatted source must format"), once, "fmt is not idempotent");
+        }
         let one = ppsc::compile_sources_all_on_this_thread(&[&src], 1);
         let many = ppsc::compile_sources_all_on_this_thread(&[&src], 20);
         match (&one, &many) {

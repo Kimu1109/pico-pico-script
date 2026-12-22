@@ -88,6 +88,24 @@ EOT
 "$PPS" check "$W/warn.pico" 2> "$W/warn.txt" || fail "check with warnings must succeed"
 grep -q "warn.pico:2:9: warning: unused variable 'unused'" "$W/warn.txt" || fail "warning: unused: $(cat "$W/warn.txt")"
 grep -q "warn.pico:4:5: warning: unreachable code" "$W/warn.txt" || fail "warning: unreachable: $(cat "$W/warn.txt")"
+# fmt：字下げと空白を直す。--check は直さず 1 で終わる。コンパイル結果は変わらない
+cat > "$W/fm.pico" <<EOT
+export fn main(){
+var x=1
+      if x==1{
+x+=2
+}
+}
+EOT
+"$PPS" fmt --check "$W/fm.pico" 2>/dev/null && fail "fmt --check must fail for unformatted input"
+"$PPS" build "$W/fm.pico" -o "$W/fm1.ppb" || fail "fmt: build before"
+"$PPS" fmt "$W/fm.pico" || fail "pps fmt"
+"$PPS" fmt --check "$W/fm.pico" || fail "fmt --check after fmt"
+grep -qx '    if x == 1 {' "$W/fm.pico" || fail "fmt: indent: $(cat "$W/fm.pico")"
+"$PPS" build "$W/fm.pico" -o "$W/fm2.ppb" || fail "fmt: build after"
+cmp "$W/fm1.ppb" "$W/fm2.ppb" || fail "fmt changed the program"
+got=$(printf 'fn f( ){}\n' | "$PPS" fmt -) || fail "fmt -"
+[ "$got" = 'fn f( ) {}' ] || fail "fmt -: $got"
 # match r { Ok(v) => ... } の v・e は、使わなくても警告しない
 cat > "$W/bind.pico" <<EOT
 fn f(a: i32) -> Result<i32, u8> {

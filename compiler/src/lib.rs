@@ -9,6 +9,7 @@ pub mod cli;
 pub mod compile;
 pub mod diag;
 pub mod emit;
+pub mod fmt;
 pub mod generic;
 pub mod interrupt;
 pub mod json;
