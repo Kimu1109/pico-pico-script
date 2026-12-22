@@ -1052,6 +1052,11 @@ VM の C API は増やしません（`vm/src` は変えない）。ポート共�
 | P20 | ボードの入出力の共通の宣言（§10.9 の案 3） | `std/gpio.pico`・`i2c`・`spi`・`uart`・`adc`・`pwm` とポートの実装（NuttX は Kconfig で周辺機器ごと）、posix の偽の機器での e2e、NuttX の RP2350 向けのビルド、プレイグラウンドの GPIO の例があり、実機で確かめる手順を `vm/port/nuttx/README.md` に書く |
 | P21 | 走り続けるスクリプトを止める（§6.4、§10.10） | `pps_request_stop`・`pps_stop_requested`・`PPS_E_STOPPED` に `tests/vm/stop.ppsa`（後ろへの `JMP_S`・`JNZ`・`BR_*`・`TSWITCH` と `CALL` で止まる）と `tests/unit/test_api.c`（`pps_call` の外の要求・止めたあとに続けて呼べる・`pps_load` で消える）のテストがある。`pps_run` の SIGINT・`pps upload` の Ctrl-C（端末つきの偽の NSH）に ctest がある。NuttX の `pps` に Ctrl-C（`CONFIG_TTY_SIGINT`）をつなぎ、実機の確認の手順を `vm/port/nuttx/README.md` に書く。VM の Flash の増分と、3 つの処理の速さを `bench/README.md` に記録（§1 の目標の内） |
 | P22 | 割り込み・イベントからスクリプトの関数を呼ぶ（§6.5、§10.11） | 部品 `vm/port/event` に e2e（`event_timer`・`event_gpio`・`event_queue`：タイマー・周期の遅れの畳み込み・`cancel`・ピンの変化・満杯の数）、`tools.event_sigint`（ループの Ctrl-C）、`nuttx.host_event`（NuttX ポートのホスト版でタイマー）、プレイグラウンドのテスト（ボタンとタイマー）がある。`std/event.pico` のグルーと NuttX の表の作り直しを `event.bind_up_to_date`・`nuttx.natives_event_up_to_date` が検査する。VM 本体は変えない（`pps_vm` の Flash・RAM は P21 のまま）。部品の大きさを `bench/README.md` に記録し、実機（GPIO 14 の割り込み）の確認の手順を `vm/port/nuttx/README.md` に書く |
+| P23・P24 | ジェネリクスと構造体の演算子、`Vec`・`Map`（§4.13、§10.13 の 1・2） | `generics`・`collections` の e2e、型エラーのゴールデン、`docs.language` の例のコンパイル。VM は変えない |
+| P25 | 文字列の関数の追加（§10.13 の 3） | `std/str.pico` の `field_at`・`glob_match`・`replace_byte` の e2e。VM は変えない |
+| P26 | `Result<T, E>` と `?`（§4.12、§10.13 の 4） | `result` の e2e、型エラー（`?` の置き場所・`E` の不一致）のゴールデン。VM は変えない |
+| P27 | 状態を持つコールバック（§10.13 の 5） | 参照をフィールド・要素に置ける e2e と型エラーのゴールデン。VM は変えない |
+| P28 | スタックなしのタスク（`task`・`yield`、§10.13 の 6） | opcode `YIELD`（0x70）と `pps_opcodes.h`・`spec/bytecode.md` を同じコミットで直し、`tasks` の e2e、`pps_task_init`・`pps_task_run` のテスト、`pps_run --task` がある。VM の Flash は x86-64 で +766 B、ARM（M33、f32 なし）は 5,587 B で §1 の目標内（`bench/README.md`）。NuttX の `pps` コマンドの task 対応は未実装 |
 
 P6 は2段階で進め、段階ごとに実機で測ります（測り方と結果は `bench/README.md`）。P5 で、遅い理由が命令の数（レジスタ型の Lua の約2倍）と、`-Os` で振り分けが1か所にまとめられることだと分かったためです。
 
@@ -2016,14 +2021,14 @@ export task blink() {            // 引数・戻り値なし。ホストが pps_
   `YIELD` で `locals` をタスクのバッファへ退避して値スタックを空に戻して `pps_task_run` から戻る。再開は退避した `locals` を値スタックに戻して `pc` から続ける
   （切り替えの費用はタスクの `n_locals` に比例）。`pps_request_stop` は今までどおり（タスクの中の後ろへの分岐と `CALL` で止まる）。
   複数のタスクを回すのはホストの仕事（ラウンドロビンの 5 行の例を `docs/porting.md` に書く）。PC の `pps_run` は `--task NAME`（何度でも）と `--rounds N` で回す。NuttX の `pps` に全部の `export task` を回すコマンドを足すのは、必要になってからにする（今回は入れない）。
-- **RAM**：1 タスクにつき 8 B ＋ 4 B × `n_locals`（値スタックは共有で、タスク専用のスタックはない）。**Flash**：VM で 200〜350 B の見込み（`YIELD`・保存・再開・検証器の規則）。`pps_vm` は変わらない見込み。
+- **RAM**：1 タスクにつき 8 B ＋ 4 B × `n_locals`（値スタックは共有で、タスク専用のスタックはない）。**Flash**：VM で 200〜350 B の見込みでしたが、実装後は x86-64 の `-Os` で +766 B でした（`YIELD`・保存・再開・検証器の規則。`bench/README.md`）。`pps_vm` は変わらず 112 B。
 - **互換**：既存のモジュールと API は変わらない。`.ppd`・バックトレースは変えない（task も 1 つの関数として扱う）。
 - **見送り**：`yield` が関数の呼び出しをまたぐこと（スタックを持つコルーチン）、`yield` が値を渡すこと（Lua の `coroutine.yield(x)`・`resume`）、タスクの優先度・スリープ（ホスト側で作る）。
 - **割り込み・イベント（P22）との関係**：イベントのハンドラは今までどおり（`main` が戻った後のホストのループが呼ぶ）。タスクは「待ちながら複数の仕事を進める」ためのもの。
 
 **確認すること**
 
-- 全体：順番（P27 → P25 → P26 → P23＋P24 → P28）でよいか。1〜5 は VM を変えない、6 だけ VM とモジュールを変える（version 4）という分け方でよいか。
+- 全体：順番（P27 → P25 → P26 → P23＋P24 → P28）でよいか。1〜5 は VM を変えない、6 だけ VM とモジュールを変える（version は 3 のまま）という分け方でよいか。
 - 1：ジェネリクスは単相化・制約なし・`const N: u32` つき、演算子の上書きは `==`・比較・`[]` の読み取りだけ（算術は見送り）でよいか。
 - 2：`Map` は線形探索（キーは整数・enum と `str`）でよいか。
 - 3：パターンの一致は `*`・`?` の glob と分割のカーソルまでで、Lua のパターン・`gsub` は入れないでよいか。
