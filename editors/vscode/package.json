@@ -2,7 +2,7 @@
   "name": "pico-pico-script",
   "displayName": "pico-pico-script",
   "description": "Syntax highlighting and language server (pps lsp) for pico-pico-script (.pico)",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "license": "MIT",
   "publisher": "pico-pico-script",
   "private": true,

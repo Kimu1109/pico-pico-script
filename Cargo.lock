@@ -4,29 +4,29 @@ version = 4
 
 [[package]]
 name = "pps-bind-test"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "pps-native",
 ]
 
 [[package]]
 name = "pps-native"
-version = "0.0.0"
+version = "1.0.0"
 
 [[package]]
 name = "ppsc"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "ppstools",
 ]
 
 [[package]]
 name = "ppsc-wasm"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "ppsc",
 ]
 
 [[package]]
 name = "ppstools"
-version = "0.0.0"
+version = "1.0.0"

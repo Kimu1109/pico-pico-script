@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(pico-pico-script C)
+project(pico-pico-script VERSION 1.0.0 LANGUAGES C)
 
 option(PPS_ENABLE_F32          "f32 命令を有効にする"                         ON)
 option(PPS_TRUSTED_BYTECODE    "ロード時検証（spec §6 手順5・6）を省く"        OFF)
