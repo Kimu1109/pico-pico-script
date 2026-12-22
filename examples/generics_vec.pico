@@ -1,0 +1,29 @@
+// with: ../std/std.pico
+// with: ../std/collections.pico
+// ジェネリクスと固定長の Vec・Map（std/collections.pico）。満杯や範囲外でもトラップせず、失敗を返す。
+// expect: len=3 sum=60
+// expect: full: false
+// expect: bad index: -1
+// expect: key 7 -> 100
+// expect: larger: 9
+var items: Vec<i32, 3>
+var table: Map<u32, i32, 4>
+
+fn larger<T>(a: T, b: T) -> T {
+    if a > b { return a }
+    return b
+}
+
+export fn main() {
+    vec_push(&mut items, 10)
+    vec_push(&mut items, 20)
+    vec_push(&mut items, 30)
+    var sum = 0
+    for i in 0..items.len { sum += items.data[i] }
+    println("len=", vec_len(&items), " sum=", sum)
+    println("full: ", vec_push(&mut items, 40))
+    println("bad index: ", unwrap_or(vec_get(&items, -1), -1))
+    map_set(&mut table, 7, 100)
+    println("key 7 -> ", unwrap_or(map_get(&table, 7), 0))
+    println("larger: ", larger(9, 3))
+}

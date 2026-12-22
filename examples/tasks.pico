@@ -1,0 +1,34 @@
+// with: ../std/std.pico
+// スタックなしのタスク（task・yield）。pps_run が 2 つのタスクを交互に少しずつ動かす。
+// yield でいったん止まり、次は続きから走る（ローカル変数は保たれる）。
+// ---- ctest の examples.* が確かめること ----
+// args: --task fast --task slow
+// expect: fast 0
+// expect: slow 0
+// expect: fast 1
+// expect: fast 2
+// expect: slow 1
+// expect: fast done
+// expect: slow done
+
+export fn main() {
+}
+
+// 毎回 yield する
+export task fast() {
+    for i in 0..3 {
+        println("fast ", i)
+        yield
+    }
+    println("fast done")
+}
+
+// 2 回 yield するごとに 1 つ進む
+export task slow() {
+    for i in 0..2 {
+        println("slow ", i)
+        yield
+        yield
+    }
+    println("slow done")
+}

@@ -42,7 +42,7 @@ fn vec_pop<T, const N: u32>(_v: &mut Vec<T, N>) -> Result<T, CollErr> {
 }
 
 fn vec_get<T, const N: u32>(_v: &Vec<T, N>, _i: i32) -> Result<T, CollErr> {
-    if _i >= _v.len {
+    if _i < 0 || _i >= _v.len {
         return Err(CollErr.OutOfRange)
     }
     return Ok(_v.data[_i])
@@ -50,7 +50,7 @@ fn vec_get<T, const N: u32>(_v: &Vec<T, N>, _i: i32) -> Result<T, CollErr> {
 
 // i 番目を書き換える（0 <= i < len）。範囲外なら false
 fn vec_set<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32, _x: T) -> bool {
-    if _i >= _v.len {
+    if _i < 0 || _i >= _v.len {
         return false
     }
     _v.data[_i] = _x
@@ -59,7 +59,7 @@ fn vec_set<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32, _x: T) -> bool {
 
 // i 番目を取り除き、後ろを前へ詰める。範囲外なら false
 fn vec_remove_at<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32) -> bool {
-    if _i >= _v.len {
+    if _i < 0 || _i >= _v.len {
         return false
     }
     var _k = _i
@@ -73,7 +73,7 @@ fn vec_remove_at<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32) -> bool {
 
 // i 番目に差し込み、後ろをずらす（0 <= i <= len）。満杯か範囲外なら false
 fn vec_insert<T, const N: u32>(_v: &mut Vec<T, N>, _i: i32, _x: T) -> bool {
-    if _i > _v.len || _v.len >= N {
+    if _i < 0 || _i > _v.len || _v.len >= N {
         return false
     }
     var _k = _v.len

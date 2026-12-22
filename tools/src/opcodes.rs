@@ -62,8 +62,8 @@ mod tests {
 
     #[test]
     fn counts_match_spec() {
-        // spec/bytecode.md §1：コア 91 個、f32 10 個
-        assert_eq!(OPCODES.iter().filter(|o| !o.f32).count(), 91);
+        // spec/bytecode.md §1：コア 92 個、f32 10 個
+        assert_eq!(OPCODES.iter().filter(|o| !o.f32).count(), 92);
         assert_eq!(OPCODES.iter().filter(|o| o.f32).count(), 10);
     }
 
@@ -80,6 +80,6 @@ mod tests {
     fn lookup() {
         assert_eq!(by_name("tswitch").unwrap().code, op::TSWITCH);
         assert_eq!(by_code(0x48).unwrap().name, "CALL");
-        assert!(by_code(0x70).is_none());
+        assert!(by_code(0x71).is_none());
     }
 }

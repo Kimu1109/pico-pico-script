@@ -1,0 +1,32 @@
+// with: ../std/std.pico
+// Result と ?：失敗を値で返す。Err ならその場で同じ Err を返す。
+// expect: ok: 30
+// expect: no device
+// expect: timeout
+enum Fault: u8 { NoDevice, Timeout }
+
+fn read_temp(addr: i32) -> Result<i32, Fault> {
+    if addr == 0 { return Err(Fault.NoDevice) }
+    if addr > 100 { return Err(Fault.Timeout) }
+    return Ok(addr * 10)
+}
+
+fn average(a: i32, b: i32) -> Result<i32, Fault> {
+    var x = read_temp(a)?
+    return Ok((x + read_temp(b)?) / 2)
+}
+
+fn show(r: Result<i32, Fault>) {
+    match r {
+        Ok(v) => println("ok: ", v)
+        Err(e) => {
+            if e == Fault.NoDevice { println("no device") } else { println("timeout") }
+        }
+    }
+}
+
+export fn main() {
+    show(average(2, 4))
+    show(average(0, 4))
+    show(average(2, 500))
+}

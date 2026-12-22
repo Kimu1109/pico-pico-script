@@ -1,0 +1,18 @@
+// Vec に負の添字を渡してもトラップせず、失敗を返す
+// with: ../../std/std.pico
+// with: ../../std/collections.pico
+// expect: get err
+// expect: set false
+// expect: insert false
+// expect: remove false
+// expect: len 1
+var v: Vec<i32, 4>
+
+export fn main() {
+    vec_push(&mut v, 1)
+    if is_err(vec_get(&v, -1)) { println("get err") } else { println("get ok") }
+    if vec_set(&mut v, -1, 5) { println("set true") } else { println("set false") }
+    if vec_insert(&mut v, -1, 5) { println("insert true") } else { println("insert false") }
+    if vec_remove_at(&mut v, -1) { println("remove true") } else { println("remove false") }
+    println("len ", v.len)
+}
