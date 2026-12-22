@@ -91,7 +91,7 @@ grep -q "warn.pico:4:5: warning: unreachable code" "$W/warn.txt" || fail "warnin
 # fmt：字下げと空白を直す。--check は直さず 1 で終わる。コンパイル結果は変わらない
 cat > "$W/fm.pico" <<EOT
 export fn main(){
-var x=1
+ var x=1
       if x==1{
 x+=2
 }

@@ -286,12 +286,26 @@ fn completion() {
 }
 
 #[test]
+fn formatting_returns_one_edit_for_the_whole_document() {
+    let mut f = Fixture::new("formatting");
+    f.open("main.pico", "export fn main(){\n  var x=1\n}\n");
+    let r = f.request(
+        "textDocument/formatting",
+        Json::obj([("textDocument", Json::obj([("uri", Json::str(f.uri("main.pico")))]))]),
+    );
+    let edit = &r.as_arr()[0];
+    assert_eq!(edit.at("newText").as_str(), Some("export fn main() {\n    var x = 1\n}\n"));
+    assert_eq!(edit.at("range.start.line").as_i64(), Some(0));
+    assert_eq!(edit.at("range.end.line").as_i64(), Some(3));
+}
+
+#[test]
 fn shutdown_and_unknown() {
     let mut f = Fixture::new("shutdown");
     let out = f.send(Json::obj([
         ("jsonrpc", Json::str("2.0")),
         ("id", Json::num(99)),
-        ("method", Json::str("textDocument/formatting")),
+        ("method", Json::str("textDocument/semanticTokens/full")),
         ("params", Json::obj::<&str>([])),
     ]));
     assert_eq!(out[0].at("error.code").as_i64(), Some(-32601));

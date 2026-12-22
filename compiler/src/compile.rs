@@ -2449,7 +2449,8 @@ impl<'a> Compiler<'a> {
                 return;
             }
             let d = edit_distance(n, c);
-            if d <= (n.chars().count() / 3).max(1) && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
+            // 同じ距離なら名前の順で先のものにする（syms は HashMap なので、見た順に任せると実行ごとに変わる）
+            if d <= (n.chars().count() / 3).max(1) && best.as_ref().is_none_or(|(bd, bc)| (d, c) < (*bd, bc.as_str())) {
                 best = Some((d, c.to_string()));
             }
         };

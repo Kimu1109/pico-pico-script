@@ -1,0 +1,7 @@
+// 同じ近さの候補が複数あるときは、名前の順で先のものにする（実行ごとに変わらない）
+// error: 6:5: unknown name 'item' (did you mean 'itea'?)
+var itez: i32
+var itea: i32
+export fn main() {
+    item = 1
+}
