@@ -113,8 +113,8 @@ RAM は PC での計測で、ループ・ネイティブ呼び出しとも pps �
 
 ### 実機での動作
 
-Pico 2 W では、セルフテスト・`pps upload`・GPIO・UART1 を開く・ADC が動くことを確かめています。  
-Windows での `pps upload`、SPI・UART・I2C を配線しての動作、PWM の波形、Ctrl-C での停止、割り込み・イベント（GPIO の割り込み）、署名の検証、`pps multi`（複数のスクリプトの同時実行）は、まだ実機で確かめていません。Cortex-M0+ はビルドだけで、実機では確かめていません。
+Pico 2 W では、セルフテスト・`pps upload`・GPIO・UART1 を開く・ADC・NSH の Ctrl-C での停止・`pps multi`（3 本の同時実行）が動くことを確かめています。  
+Windows での `pps upload`、SPI・UART・I2C を配線しての動作、PWM の波形、PC の `pps upload` からの Ctrl-C、割り込み・イベント（GPIO の割り込み）、署名の検証、`pps multi` でのトラップやイベントは、まだ実機で確かめていません。Cortex-M0+ はビルドだけで、実機では確かめていません。
 
 ## 版と互換性
 

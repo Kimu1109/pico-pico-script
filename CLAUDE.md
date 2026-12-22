@@ -48,8 +48,8 @@ bench/       Flash・RAM・速さの計測と Lua との比較
 ## 状態
 
 DESIGN.md §8 のフェーズは P0〜P30 まで済み（P29 は案 K：署名つきのモジュール `.ppbs` と `std/time.pico` の `Time64`。P30 は案 N：NuttX の `pps multi` で複数のスクリプトを同時に動かす）。案 L（§10.13。Lua から置き換えるときに足りない機能）は P23〜P28（ジェネリクス・Vec と Map・文字列・Result と `?`・状態を持つコールバック・スタックなしのタスク `task`/`yield`）まで実装済み。NuttX の `pps` コマンドの task 対応は未実装。残りの案と「後で決めるもの」は DESIGN.md §9・§10 を見ること。
-実機（Pico 2 W）で確かめたのは、セルフテスト・`pps upload`・GPIO・UART1 を開く・ADC（2026-12-20、`bench/README.md`）。
-Windows での `pps upload`、SPI・UART・I2C の配線の確認、PWM の波形は未確認。
+実機（Pico 2 W）で確かめたのは、セルフテスト・`pps upload`・GPIO・UART1 を開く・ADC（2026-12-20）と、NSH の Ctrl-C での停止・`pps multi`（2026-12-22）（`bench/README.md`）。
+Windows での `pps upload`、PC の `pps upload` からの Ctrl-C、SPI・UART・I2C の配線の確認、PWM の波形は未確認。
 
 ## コマンド
 

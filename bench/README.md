@@ -726,6 +726,22 @@ P21（止める要求）の後ろ向きの分岐の検査を含めて、差は 1
 仕様を変えずに命令数を大きく減らせる所は見つかりませんでした。命令を足す案（`x += 式` を 1 命令にするなど）は、仕様の変更と実機での計測が要るので、今回は入れていません。
 実機（RP2350）での時間は P7 の後に測り直していません。
 
+### 実機での確認：Ctrl-C と pps multi（2026-12-22）
+
+同じ Pico 2 W で確かめました。CI の `pps-rp2350-usbnsh-hal.uf2` を `reboot` ではなく BOOTSEL で書き込み、PC から `pps upload … --save` で
+`/tmp` に置いたスクリプトを、シリアル（115200 bps、`/dev/ttyACM0`）の NSH から動かしました。
+
+- **5e402a7 より前の UF2（run 51066271136）**：`pps selftest` は 51 件 PASS・0 failed・1 SKIP。`pps multi /tmp/spin.ppb /tmp/a.ppb /tmp/b.ppb` は
+  `spinning` と `a 0 end`〜`a 4 end`・`b 0 end`〜`b 4 end` が行の途中で混ざらずに出た（最後に `b read -1`。2 番目の本は入力を読めない）。
+  ただし **Ctrl-C（0x03）が効かず**、`pps` 単独でも、NSH の `sleep 30` でも止まらなかった。`kill -2 PID` では `trap: STOPPED at pc=11` で止まり、
+  Ctrl-D（0x04）でも止まって `echo $?` が 130 だった。原因は NuttX の `TTY_SIGINT_CHAR` の既定：`SERIAL_CONSOLE` が無いと 0x04 になり、
+  usbnsh（CDC/ACM のコンソール）では Ctrl-C が割り込み文字でなかった。
+- **直した 5e402a7（`build.sh` が `TTY_SIGINT_CHAR` を 0x03 にする。run 51083015926）**：`pps selftest` は同じく 51 件 PASS。`pps multi` の出力も同じで、
+  実行中に Ctrl-C を押すと `/tmp/spin.ppb: trap: STOPPED at pc=11` が出て `nsh>` に戻り、`echo $?` は 130。もう一度 `multi` を動かして止めても同じで、
+  `ps` に `pps` のタスクは残らない。
+- 書き込み直後の `pps upload` が `pps recv: error: bad header` になったことがあった（再起動の直後。数十秒待って送り直すと通る）。
+- まだ確かめていないこと：PC の `pps upload` からの Ctrl-C（`pps upload tests/tools/spin.pico`）、トラップする本・`std/event.pico` を使う本を含む `pps multi`。
+
 ## 署名の検証（vm/port/sign、P29、2026-12-21）
 
 VM 本体（`vm/src`）は変えていないので、VM の Flash・RAM・速さは 変わりません。部品 `vm/port/sign`（SHA-512 と Ed25519 の検証、入れ物の読み取り）は、

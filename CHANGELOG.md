@@ -16,5 +16,5 @@
 
 まだ実機で確かめていないことと、未対応のこと：
 
-- Windows での `pps upload`、SPI・UART・I2C の配線、PWM の波形、Ctrl-C での停止、割り込み・イベント、署名の検証、`pps multi`、Cortex-M0+
+- Windows での `pps upload`、SPI・UART・I2C の配線、PWM の波形、PC の `pps upload` からの Ctrl-C、割り込み・イベント、署名の検証、`pps multi` のトラップ・イベントを含む動き、Cortex-M0+
 - NuttX の `pps` コマンドとプレイグラウンドは `task` に未対応

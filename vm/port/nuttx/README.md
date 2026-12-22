@@ -131,7 +131,7 @@ nsh> pps multi /tmp/blink.ppb /tmp/sensor.ppb      # FILE:EXPORT で呼ぶ関数
 
 #### 実機で pps multi を確かめる手順
 
-実機での確認はまだです（NuttX の sim と PC のホスト版で確かめています）。
+実機（Pico 2 W）での確認は 2026-12-22 に済みました（結果は `bench/README.md`）。トラップする本・イベントを使う本は、NuttX の sim と PC のホスト版でだけ確かめています。
 
 1. `sh vm/port/nuttx/build.sh rp2350 usbnsh` の UF2 を書き込み、`nsh> pps info` の `instances: 4` を確かめます。
 2. PC で `pps upload tests/tools/spin.pico --save /tmp/spin.ppb`、`pps upload tests/tools/multi/a.pico --save /tmp/a.ppb`、
@@ -162,7 +162,8 @@ PC の `ctest`（`tools.pps_upload`・`tools.pps_run_sigint`）は、端末つ�
    PC から `pps upload tests/tools/spin.pico --save /tmp/spin.ppb` で送ります。
 3. 端末（`picocom -b 115200 /dev/ttyACM0`）をつなぎ、`nsh> pps /tmp/spin.ppb` を実行します。`spinning` が出たあと、**Ctrl-C** を押します。
    期待する結果：`trap: STOPPED at pc=N` が出て `nsh>` に戻ります（`echo $?` で 130）。止まらないときは、`nsh> pps info`・
-   `.config` の `CONFIG_TTY_SIGINT` と `CONFIG_TTY_SIGINT_CHAR`（既定 0x03）を確かめ、結果を報告してください。
+   `.config` の `CONFIG_TTY_SIGINT` と `CONFIG_TTY_SIGINT_CHAR` を確かめ、結果を報告してください。NuttX の既定は `SERIAL_CONSOLE` が無いと 0x04（Ctrl-D）で、
+   usbnsh では Ctrl-C が効きませんでした（2026-12-22 に実機で確認）。`build.sh` は 0x03 に固定します。
 4. 端末を閉じ、PC で `pps upload tests/tools/spin.pico` を実行します。`spinning` が出たあと PC で **Ctrl-C** を押します。
    期待する結果：`trap: STOPPED at pc=N` と `  at main (tests/tools/spin.pico:7:9)` が出て、`pps upload` が終了コード 130 で終わります。
    そのあと `nsh>` で `pps selftest` が走る（ボードが固まっていない）ことも確かめてください。

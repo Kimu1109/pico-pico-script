@@ -1188,7 +1188,7 @@ posix の偽の機器（e2e の `hal_*`）、NuttX の `pps_hal_nuttx.c`（Kconf
 
 P21 は完了条件を満たしました（2026-12-21）。`pps_request_stop`・`pps_stop_requested`・`PPS_E_STOPPED`（§6.4）を足し、`tests/vm/stop.ppsa`・
 `tests/unit/test_api.c`・`tools.pps_run_sigint`・`tools.pps_upload` の Ctrl-C のテスト（端末つきの偽の NSH `tests/tools/fake_nsh_tty.py`）が通ります。
-NuttX の `pps` の Ctrl-C（`CONFIG_TTY_SIGINT`）は PC のホスト版（`pps_nuttx_host`）でビルドを確かめただけで、**実機（RP2350）では未確認**です
+NuttX の `pps` の Ctrl-C（`CONFIG_TTY_SIGINT`）は PC のホスト版（`pps_nuttx_host`）でビルドを確かめただけで、実機（RP2350）では、2026-12-22 に NSH の Ctrl-C で止まることを確かめました（`bench/README.md`。usbnsh では `TTY_SIGINT_CHAR` を 0x03 にする必要があった）。PC の `pps upload` からの Ctrl-C は**未確認**です
 （手順は `vm/port/nuttx/README.md`）。VM の Flash は x86-64 の `-Os` で +399 B（見込みより大きい。ARM は未測定）、速さは PC では変わりません（`bench/README.md`）。
 止まったときの表示は `trap: STOPPED at pc=N`（トラップと同じ形）です。
 
