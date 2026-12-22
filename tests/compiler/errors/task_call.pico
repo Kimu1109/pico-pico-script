@@ -1,0 +1,8 @@
+// error: 7:5: 't' is a task: it cannot be called or used as a value (the host runs it)
+export task t() {
+    yield
+}
+
+export fn main() {
+    t()
+}

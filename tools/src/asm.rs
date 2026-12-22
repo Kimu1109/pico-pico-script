@@ -155,6 +155,7 @@ struct FuncSrc {
     n_ret: u8,
     max_stack: Option<u8>,
     frame_size: u16,
+    task: bool,
     items: Vec<(usize, Item)>,
     line: usize,
 }
@@ -283,6 +284,7 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                     n_ret: int_in(&args[3], ln, 0, 255, "n_ret")? as u8,
                     max_stack: None,
                     frame_size: 0,
+                    task: false,
                     items: Vec::new(),
                     line: ln,
                 });
@@ -300,6 +302,11 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                 let v = int_in(&args[0], ln, 0, 0xFFFF, ".frame")? as u16;
                 let Some(f) = funcs.last_mut() else { return err(ln, ".frame outside of a function") };
                 f.frame_size = v;
+            }
+            ".task" => {
+                nargs(0)?;
+                let Some(f) = funcs.last_mut() else { return err(ln, ".task outside of a function") };
+                f.task = true;
             }
             ".max_stack" => {
                 nargs(1)?;
@@ -337,6 +344,7 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
                 n_ret: 0,
                 max_stack: None,
                 frame_size: 0,
+                task: false,
                 items: vec![(0, Item::Instr { info: opcodes::by_code(op::RET).unwrap(), args: vec![] })],
                 line: 0,
             },
@@ -497,6 +505,7 @@ pub fn assemble(src: &str) -> Result<Assembled, AsmError> {
             max_stack: 0,
             n_ret: f.n_ret,
             frame_size: f.frame_size,
+            task: f.task,
         });
     }
 

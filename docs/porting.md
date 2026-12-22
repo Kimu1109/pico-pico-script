@@ -210,6 +210,31 @@ static const pps_event_port port = { now_ms, sleep_ms, lock, unlock, gpio_watch,
   自分で待ちを作る環境（ブラウザなど）は `pps_event_step` を `sleep_ms` の代わりに呼びます（`web/vm/host.c`）。
 - 実装の例：posix は `vm/port/posix/events.c`（スレッドなし）、NuttX は `vm/port/nuttx/pps_events_nuttx.c`（`GPIOC_REGISTER` のシグナル）。
 
+### タスクを回す（`task`・`yield`）
+
+スクリプトの `export task`（言語ガイド §14）は、ホストが `pps_task_run` で少しずつ動かします。1 つのタスクにつき `pps_task` と、ローカル用のバッファ（タスクの `n_locals` セル以上）を静的に置き、次のラウンドロビンで回します。
+
+```c
+static uint32_t cells[2][16];
+static pps_task tasks[2];
+int32_t f[2] = { pps_find_export(&vm, "blink"), pps_find_export(&vm, "other") };
+for (int i = 0; i < 2; i++) pps_task_init(&vm, &tasks[i], (uint16_t)f[i], cells[i], 16);   /* task でない・バッファ不足は PPS_E_BADMOD */
+for (;;) {
+    int live = 0;
+    for (int i = 0; i < 2; i++) {
+        if (tasks[i].state == PPS_TASK_DONE) continue;
+        if (pps_task_run(&vm, &tasks[i]) != PPS_OK) { /* トラップ（pps_trap_pc が使える）。そのタスクは DONE */ continue; }
+        live++;
+    }
+    if (!live) break;
+    sleep_ms(1);   /* 好きな待ち方でよい */
+}
+```
+
+- `pps_task_run` は次の `yield` か task の終わりまで進めて戻ります。`pps_call` や `CALLI` で task を動かすことはできません（`PPS_E_BADMOD`・`PPS_E_BOUNDS`）。
+- 中断のたびに、ローカルを `pps_task` のバッファへ退避し、再開で積み直します（`n_locals` セルぶんのコピー）。値スタックは全部のタスクで共有です。
+- 実装の例：`vm/port/posix/pps_run.c` の `run_tasks`（`--task NAME`・`--rounds N`）。
+
 ## 7. 安全性
 
 - 検証（`PPS_TRUSTED_BYTECODE` なし）を通ったモジュールは、どう動いてもホストのメモリを壊しません。

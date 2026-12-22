@@ -187,6 +187,8 @@ pub enum StmtKind {
     /// LABEL: while・for・loop（ラベル付きのループ。DESIGN.md §4.10）
     Labeled(String, Pos, Box<Stmt>),
     Return(Option<Expr>),
+    /// yield（task の本体の中だけ。DESIGN.md §10.13 の 6）
+    Yield,
     Block(Block),
 }
 
@@ -224,7 +226,7 @@ pub enum DeclKind {
     /// enum NAME[: REPR] { A, B = expr, ... }
     Enum { repr: Option<TypeExpr>, variants: Vec<(String, Pos, Option<Expr>)> },
     Extern { params: Vec<Param>, ret: Option<TypeExpr> },
-    Fn { params: Vec<Param>, ret: Option<TypeExpr>, body: Block, export: bool },
+    Fn { params: Vec<Param>, ret: Option<TypeExpr>, body: Block, export: bool, task: bool },
 }
 
 #[derive(Clone, Debug)]

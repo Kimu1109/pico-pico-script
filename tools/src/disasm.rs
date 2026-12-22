@@ -78,6 +78,9 @@ pub fn disassemble_with(m: &Module, names: &Names, func_names: &[String]) -> Str
         if f.frame_size != 0 {
             let _ = write!(s, " frame={}", f.frame_size);
         }
+        if f.task {
+            s.push_str(" task");
+        }
         if let Some(n) = func_names.get(i) {
             let _ = write!(s, "    ; {n}");
             if !exported.is_empty() {

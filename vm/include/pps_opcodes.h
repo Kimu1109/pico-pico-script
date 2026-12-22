@@ -127,7 +127,9 @@ typedef enum {
     X(BR_GT_U,  0x88, PPS_OPD_REL8,   2, 0)         \
     X(BR_GE_U,  0x89, PPS_OPD_REL8,   2, 0)         \
     /* 0x90 ローカルの ref からの読み出し */       \
-    X(LDF32,    0x90, PPS_OPD_U8_U8,  0, 1)
+    X(LDF32,    0x90, PPS_OPD_U8_U8,  0, 1)          \
+    /* 0x70 タスクの切り替え（DESIGN.md §10.13 の 6）。task の関数の中だけ、深さ 0 */ \
+    X(YIELD,    0x70, PPS_OPD_NONE,   0, 0)
 
 /* PPS_ENABLE_F32 が有効なビルドでのみ実行可能 */
 #define PPS_OPCODES_F32(X)                          \
@@ -144,7 +146,6 @@ typedef enum {
 
 #define PPS_OPCODES_ALL(X) PPS_OPCODES_CORE(X) PPS_OPCODES_F32(X)
 
-/* 0x70 SUSPEND は予約。v0 では未定義命令としてロード時に拒否する。 */
 
 typedef enum {
 #define PPS_X_ENUM(name, code, opd, pops, pushes) PPS_OP_##name = code,

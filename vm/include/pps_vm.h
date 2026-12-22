@@ -139,6 +139,28 @@ int         pps_stop_requested(const pps_vm *vm);  /* 要求が出ていて、�
 /* FNV-1a 32bit（offset basis 2166136261、prime 16777619） */
 uint32_t    pps_fnv1a(const char *s);
 
+/* ---- タスク（DESIGN.md §10.13 の 6）：`task` 宣言の関数を、yield ごとに切り替えて動かす ----
+ * 値スタック・呼び出しスタックはタスクで共有する（yield の時点で値スタックは空）。タスクが持つのは、
+ * 再開の位置とローカル変数だけで、ローカルの置き場（n_locals セル以上）はホストが静的に渡す。 */
+#define PPS_TASK_READY   0u  /* 起動した。まだ走っていない */
+#define PPS_TASK_YIELDED 1u  /* yield で止まっている */
+#define PPS_TASK_DONE    2u  /* 戻った、またはトラップで止まった（もう走らない） */
+
+typedef struct {
+    uint32_t  pc;        /* 再開の位置（コード領域内のオフセット） */
+    uint32_t *locals;    /* ローカル変数の置き場（ホストが渡す） */
+    uint16_t  cap;       /* locals のセル数 */
+    uint16_t  func;
+    uint8_t   state;     /* PPS_TASK_* */
+    uint8_t   n_locals;
+} pps_task;
+
+/* func（task の関数）を起動できる状態にする。func が task でなければ、cap が足りなければ PPS_E_BADMOD */
+pps_status  pps_task_init(pps_vm *vm, pps_task *t, uint16_t func, uint32_t *locals, uint16_t cap);
+/* 次の yield か戻りまで進める。PPS_OK のとき t->state で、止まったか終わったかが分かる。
+ * トラップなら pps_call と同じコードを返し（pps_trap_pc などが使える）、t->state は DONE になる */
+pps_status  pps_task_run(pps_vm *vm, pps_task *t);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,0 +1,5 @@
+// error: 4:5: 'yield' is only allowed directly in the body of a task
+export fn main() {
+    var x = 1
+    yield
+}

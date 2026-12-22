@@ -159,7 +159,7 @@ fn stmt(s: &mut Stmt, m: &Map) {
         }
         StmtKind::Labeled(_, _, s) => stmt(s, m),
         StmtKind::Return(Some(e)) => expr(e, m),
-        StmtKind::Return(None) | StmtKind::Break(_) | StmtKind::Continue(_) => {}
+        StmtKind::Return(None) | StmtKind::Yield | StmtKind::Break(_) | StmtKind::Continue(_) => {}
     }
 }
 

@@ -1,0 +1,32 @@
+// P28（DESIGN.md §10.13 の 6）：スタックなしのタスク。pps_run が 2 つのタスクをラウンドロビンで動かす
+// args: --task a --task b
+// with: ../../std/std.pico
+// expect: start
+// expect: a 0
+// expect: b 100
+// expect: a 1
+// expect: b 101
+// expect: a 2
+// expect: b 102
+// expect: a done
+
+export fn main() {
+    println("start")
+}
+
+export task a() {
+    for i in 0..3 {
+        println("a ", i)
+        yield
+    }
+    println("a done")
+}
+
+export task b() {
+    var n = 100
+    while n < 103 {
+        println("b ", n)
+        n += 1
+        yield
+    }
+}

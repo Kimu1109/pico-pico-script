@@ -1,0 +1,41 @@
+; タスク（DESIGN.md §10.13 の 6）：YIELD で切り替え、ローカルが保たれ、ラウンドロビンで動く
+.native print_i32 1 0
+
+.func main 0 1 0 export
+    PUSH_0
+    CALLN print_i32
+    RET
+
+.func ta 0 2 0 export
+.task
+    PUSH_I8 10
+    STL 0
+    LDL0
+    CALLN print_i32      ; 10
+    YIELD
+    INCL 0, 1
+    LDL0
+    CALLN print_i32      ; 11
+    YIELD
+    LDL0
+    ADDI8 5
+    CALLN print_i32      ; 16
+    RET
+
+.func tb 0 1 0 export
+.task
+    PUSH_I8 20
+    CALLN print_i32      ; 20
+    YIELD
+    PUSH_I8 21
+    CALLN print_i32      ; 21
+    RET
+
+; entry: main
+; vm-args: --task ta --task tb
+; expect: 0
+; expect: 10
+; expect: 20
+; expect: 11
+; expect: 21
+; expect: 16

@@ -140,7 +140,11 @@ static pps_status check_module(pps_vm *vm, const uint8_t *m, uint32_t size)
     /* 手順3：関数表 */
     for (i = 0; i < n_funcs; i++) {
         const uint8_t *f = pps_func_entry(vm, i);
-        if (pps_rd32(f) >= code_size || f[5] < f[4] || f[7] > 2u || pps_rd16(f + 10) != 0u) {
+        if (pps_rd32(f) >= code_size || f[5] < f[4] || f[7] > 2u || (pps_rd16(f + 10) & ~1u) != 0u) {
+            return PPS_E_BADMOD;
+        }
+        /* task（reserved のビット 0）は引数・戻り値・フレーム領域を持たない。関数 0 は task にできない */
+        if ((f[10] & 1u) != 0u && (i == 0u || f[4] != 0u || f[7] != 0u || pps_func_frame(f) != 0u)) {
             return PPS_E_BADMOD;
         }
         if (i == 0u && (f[4] != 0u || f[7] != 0u)) {

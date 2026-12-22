@@ -474,6 +474,8 @@ struct FnCtx {
     next: u32,
     max: u32,
     ret: Option<Ty>,
+    /// task の本体か（yield を書ける）
+    task: bool,
     /// (break 先, continue 先, ラベル)
     loops: Vec<(usize, usize, Option<String>)>,
     /// 次に始めるループのラベル（`LABEL: while ...`。DESIGN.md §4.10）
@@ -742,6 +744,8 @@ fn compile_analyze_once(decls: &[Decl], max_errors: usize) -> (Result<Output, Ve
     let a = c.analysis();
     let needs = std::mem::take(&mut c.needs);
     let r = match r {
+        // 具体化が足りないときは、結果は捨ててやり直す（文の途中で止まって使った関数の記録が欠けるので、番号を詰める 2 回目は試さない）
+        Ok(out) if !needs.is_empty() => Ok(out),
         Ok(out) => match c.dce_map() {
             // 使われない関数・グローバル変数・const があれば、番号を詰めてもう一度コンパイルする（解析結果は 1 回目のもの：
             // 使われない関数の中のホバーなども出せる）
@@ -1077,8 +1081,9 @@ impl<'a> Compiler<'a> {
                     (f.params.iter().map(Ty::cells).sum::<u32>() as u8, f.ret.as_ref().map_or(0, Ty::cells) as u8)
                 }
             };
+            let is_task = matches!(k.checked_sub(1).and_then(|k| order[k]), Some(i) if matches!(decls[self.funcs[i].decl].kind, DeclKind::Fn { task: true, .. }));
             let off = m.code.len() as u32;
-            m.funcs.push(Func { code_off: off, n_args, n_locals: n_locals[k], max_stack: 0, n_ret, frame_size: frames[k] });
+            m.funcs.push(Func { code_off: off, n_args, n_locals: n_locals[k], max_stack: 0, n_ret, frame_size: frames[k], task: is_task });
             m.code.extend_from_slice(code);
             lines.extend(ls.iter().map(|&(pc, pos)| (off + pc, pos)));
         }
@@ -1649,6 +1654,15 @@ impl<'a> Compiler<'a> {
             ),
             Ty::Result(a, b) => TypeExpr::Generic("Result".into(), vec![self.ty_to_te(a, pos), self.ty_to_te(b, pos)], pos),
         }
+    }
+
+    /// task は呼び出し・関数の値にできない（ホストが pps_task_run で動かす）
+    fn not_task(&self, i: usize, pos: Pos) -> Res<()> {
+        let d = &self.decls[self.funcs[i].decl];
+        if matches!(d.kind, DeclKind::Fn { task: true, .. }) {
+            return err(pos, format!("'{}' is a task: it cannot be called or used as a value (the host runs it)", d.name));
+        }
+        Ok(())
     }
 
     /// ジェネリクスの関数の呼び出し：引数の型から型の引数を決め、具体化した関数の呼び出しにする（DESIGN.md §10.13）
@@ -2621,6 +2635,7 @@ impl<'a> Compiler<'a> {
                     Sym::Func(i) => {
                         // 関数の値（関数番号の定数。DESIGN.md §4.7）
                         self.func_sig(i)?;
+                        self.not_task(i, e.pos)?;
                         self.note_use(i);
                         let f = &self.funcs[i];
                         let t = Ty::Fn(f.params.clone(), f.ret.clone().map(Box::new));
@@ -3222,6 +3237,7 @@ impl<'a> Compiler<'a> {
             }
             Some(Found::Sym(Sym::Func(i))) => {
                 self.func_sig(i)?;
+                self.not_task(i, pos)?;
                 (self.funcs[i].params.clone(), self.funcs[i].ret.clone(), Ok(i))
             }
             Some(Found::Sym(Sym::Extern(i))) => (self.externs[i].params.clone(), self.externs[i].ret.clone(), Err(i)),
@@ -3865,8 +3881,9 @@ impl<'a> Compiler<'a> {
         origins: HashMap<Pos, Origin>,
     ) -> Res<(Code, u8, u16)> {
         let d = &self.decls[self.funcs[fi].decl];
-        let DeclKind::Fn { params, body, .. } = &d.kind else { unreachable!() };
+        let DeclKind::Fn { params, body, task, .. } = &d.kind else { unreachable!() };
         let mut fx = FnCtx::new(&d.name, self.funcs[fi].ret.clone());
+        fx.task = *task;
         fx.site_on = site_on;
         fx.origins = origins;
         self.fx = Some(fx);
@@ -3897,6 +3914,9 @@ impl<'a> Compiler<'a> {
         let fx = self.fx.as_mut().unwrap();
         if fx.temp_overflow {
             return err(d.pos, "too many local variables (max 255 including parameters and temporaries)");
+        }
+        if fx.task && fx.frame_size != 0 {
+            return err(d.pos, "a task cannot have local arrays or structs (its locals are saved at each yield)");
         }
         let code = fx.em.encode_lines().map_err(|m| Diag::new(d.pos, m))?;
         Ok((code, fx.max as u8, fx.frame_size as u16))
@@ -4585,6 +4605,12 @@ impl<'a> Compiler<'a> {
                         return err(s.pos, format!("function '{name}' must return a value of type {}", self.tn(&t)))
                     }
                 }
+            }
+            StmtKind::Yield => {
+                if !self.fx.as_ref().unwrap().task {
+                    return err(s.pos, "'yield' is only allowed directly in the body of a task");
+                }
+                self.em().op(op::YIELD);
             }
             StmtKind::Block(b) => self.block(b)?,
         }
@@ -5865,6 +5891,7 @@ impl FnCtx {
             next: 0,
             max: 0,
             ret,
+            task: false,
             loops: Vec::new(),
             next_label: None,
             em: Emitter::default(),

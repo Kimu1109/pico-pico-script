@@ -58,6 +58,7 @@ loop:                          ; コードラベル（関数内で有効）
 | `.bytes LABEL B...` | ROM の生バイト列 |
 | `.func NAME NARGS NLOCALS NRET [export]` | 関数を始める。`export` を付けると同名でエクスポートする |
 | `.export NAME [FUNC]` | エクスポート（FUNC を省略すると NAME と同じ関数） |
+| `.task` | 直前の `.func` をタスクにする（関数表の reserved の bit 0。引数・戻り値・フレーム領域なし。`YIELD` が使える。spec/bytecode.md §2） |
 | `.max_stack N` | 関数の max_stack を指定する（省略時は抽象実行で求め、スタックの誤りはエラーにする） |
 | `.byte B...` | コードに生バイトを置く（壊れたモジュールのテスト用。`.max_stack` と組み合わせる） |
 

@@ -137,11 +137,11 @@
         },
         {
           "name": "keyword.control.pico",
-          "match": "\\b(if|else|while|loop|for|in|break|continue|return|match)\\b"
+          "match": "\\b(if|else|while|loop|for|in|break|continue|return|match|yield)\\b"
         },
         {
           "name": "storage.modifier.pico",
-          "match": "\\b(extern|export|mut)\\b"
+          "match": "\\b(extern|export|mut|task)\\b"
         },
         {
           "name": "storage.type.pico",

@@ -9,7 +9,7 @@
 
 module      = { NL } { decl ( NL | EOF ) { NL } } ;
 
-decl        = const_decl | var_decl | 'export' var_decl | struct_decl | enum_decl | extern_decl | fn_decl ;
+decl        = const_decl | var_decl | 'export' var_decl | struct_decl | enum_decl | extern_decl | fn_decl | task_decl ;
 const_decl  = 'const' IDENT [ ':' type ] '=' expr ;
 var_decl    = 'var' IDENT [ ':' type ] [ '=' expr ] ;          (* 型か初期化式のどちらかが必須 *)
 struct_decl = 'struct' IDENT [ generics ] '{' { NL } [ field { ( ',' | NL ) { NL } field } [ ',' ] { NL } ] '}' ;
@@ -17,7 +17,8 @@ field       = IDENT ':' type ;
 enum_decl   = 'enum' IDENT [ ':' type ] '{' { NL } [ variant { ( ',' | NL ) { NL } variant } [ ',' ] { NL } ] '}' ;
 variant     = IDENT [ '=' expr ] ;                             (* 値は整数の定数式。省略すると直前 + 1（先頭は 0） *)
 extern_decl = 'extern' 'fn' IDENT signature ;
-fn_decl     = [ 'export' ] 'fn' IDENT [ generics ] signature block ;   (* generics があると export にはできない *)
+fn_decl     = [ 'export' ] 'fn' IDENT [ generics ] signature block ;
+task_decl   = [ 'export' ] 'task' IDENT '(' ')' block ;   (* yield は task の本体の中だけ *)   (* generics があると export にはできない *)
 generics    = '<' gparam { ',' gparam } '>' ;                  (* DESIGN.md §10.13 *)
 gparam      = IDENT | 'const' IDENT ':' 'u32' ;
 signature   = '(' [ param { ',' param } [ ',' ] ] ')' [ '->' type ] ;
@@ -39,6 +40,7 @@ stmt        = var_decl
             | 'break' [ IDENT ]
             | 'continue' [ IDENT ]
             | 'return' [ expr ]
+            | 'yield'
             | block
             | expr [ assign_op expr ] ;                        (* 代入、または関数呼び出しの文 *)
 if_stmt     = 'if' head block [ { NL } 'else' ( if_stmt | block ) ] ;

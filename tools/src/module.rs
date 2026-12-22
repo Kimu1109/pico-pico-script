@@ -82,6 +82,8 @@ pub struct Func {
     pub n_ret: u8,
     /// フレーム領域のバイト数（ローカルの集約型。spec/bytecode.md §2）
     pub frame_size: u16,
+    /// task の関数（関数表の reserved のビット 0。DESIGN.md §10.13 の 6）
+    pub task: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,7 +162,7 @@ impl Module {
             out.push(f.max_stack);
             out.push(f.n_ret);
             out.extend_from_slice(&f.frame_size.to_le_bytes());
-            out.extend_from_slice(&[0, 0]);
+            out.extend_from_slice(&(f.task as u16).to_le_bytes());
         }
         out.extend_from_slice(&self.rom);
         out.extend_from_slice(&self.code);
@@ -217,6 +219,7 @@ impl Module {
                 max_stack: b[o + 6],
                 n_ret: b[o + 7],
                 frame_size: rd16(b, o + 8),
+                task: rd16(b, o + 10) & 1 != 0,
             });
             o += FUNC_SIZE;
         }
@@ -268,7 +271,7 @@ mod tests {
             natives: vec![Native { name_hash: 1, n_args: 2, n_ret: 1, sig: 0x1234 }],
             exports: vec![Export { name_hash: 7, func: 0 }],
             gexports: vec![GExport { name_hash: 9, off: 0x12345, size: 0x10004 }],
-            funcs: vec![Func { code_off: 0, n_args: 0, n_locals: 1, max_stack: 2, n_ret: 0, frame_size: 0x1234 }],
+            funcs: vec![Func { code_off: 0, n_args: 0, n_locals: 1, max_stack: 2, n_ret: 0, frame_size: 0x1234, task: false }],
             rom: vec![1, 0, b'x', 0],
             code: vec![0x4A],
             ..Default::default()

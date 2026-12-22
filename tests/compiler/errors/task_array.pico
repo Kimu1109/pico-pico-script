@@ -1,0 +1,5 @@
+// error: 2:13: a task cannot have local arrays or structs (its locals are saved at each yield)
+export task t() {
+    var a: [i32; 4] = [1, 2, 3, 4]
+    yield
+}

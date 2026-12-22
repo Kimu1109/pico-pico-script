@@ -1,0 +1,4 @@
+// error: 2:14: a task takes no parameters, returns nothing and cannot be generic
+export task t(n: i32) {
+    yield
+}

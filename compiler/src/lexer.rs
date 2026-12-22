@@ -43,6 +43,8 @@ pub enum Kw {
     For,
     In,
     Mut,
+    Task,
+    Yield,
 }
 
 pub const KEYWORDS: &[(&str, Kw)] = &[
@@ -67,6 +69,8 @@ pub const KEYWORDS: &[(&str, Kw)] = &[
     ("for", Kw::For),
     ("in", Kw::In),
     ("mut", Kw::Mut),
+    ("task", Kw::Task),
+    ("yield", Kw::Yield),
 ];
 
 /// 長いものから順に並べる（最長一致）

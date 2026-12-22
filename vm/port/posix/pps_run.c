@@ -6,6 +6,9 @@
  *     --verify-buf N   検証用の作業領域を N バイトにする（既定 64KB、最大も 64KB）
  *     --set NAME=V     ロードの後（__init の後）、呼ぶ前に export var NAME の先頭 4 バイトに V（i32・u32）を書く
  *     --get NAME       呼んだ後に export var NAME のバイトを 16 進で表示する（"NAME: 01 02 ..."）
+ *     --task NAME      main の後で、export task NAME を起動してラウンドロビンで動かす（8 個まで。DESIGN.md §10.13 の 6）。
+ *                      main がなければ、タスクだけを動かす。すべて終わるか --rounds N 周で止まる
+ *     --rounds N       --task の周回の上限（既定 100000。足りなくなっても正常終了）
  *     --ppd FILE       デバッグ情報（spec/debug.md）。省略時は module.ppb の隣の module.ppd があれば読む
  *   トラップしたときは、トラップの位置と呼び出し元（バックトレース）を .ppd でソースの位置にして表示する。
  *   pps_run --features                VM のビルド構成を表示する（例："f32 vm"）
@@ -147,6 +150,44 @@ static int parse_size(const char *s, uint32_t max, uint32_t *out)
 }
 
 #define MAX_GVARS 8u
+#define MAX_TASKS 8u
+#define TASK_CELLS 64u
+
+/* --task：export task をラウンドロビンで動かす。すべて終わるか rounds 周で戻る */
+static pps_status run_tasks(pps_vm *vm, const char *const *names, unsigned n, uint32_t rounds)
+{
+    static pps_task tasks[MAX_TASKS];
+    static uint32_t locals[MAX_TASKS][TASK_CELLS];
+    unsigned k;
+    uint32_t r;
+
+    for (k = 0; k < n; k++) {
+        int32_t f = pps_find_export(vm, names[k]);
+        pps_status st = f < 0 ? PPS_E_BADMOD : pps_task_init(vm, &tasks[k], (uint16_t)f, locals[k], TASK_CELLS);
+        if (st != PPS_OK) {
+            fprintf(stderr, "task not found: %s\n", names[k]);
+            return st;
+        }
+    }
+    for (r = 0; r < rounds; r++) {
+        unsigned alive = 0;
+        for (k = 0; k < n; k++) {
+            pps_status st;
+            if (tasks[k].state == PPS_TASK_DONE) {
+                continue;
+            }
+            st = pps_task_run(vm, &tasks[k]);
+            if (st != PPS_OK) {
+                return st;
+            }
+            alive += tasks[k].state != PPS_TASK_DONE;
+        }
+        if (alive == 0u) {
+            break;
+        }
+    }
+    return PPS_OK;
+}
 
 /* --set NAME=V：export var（§6.2 の pps_find_global）の先頭 4 バイトにリトルエンディアンで書く */
 static int set_global(pps_vm *v, const char *arg)
@@ -205,7 +246,9 @@ int main(int argc, char **argv)
 {
     const char *sets[MAX_GVARS];
     const char *gets[MAX_GVARS];
-    unsigned n_sets = 0, n_gets = 0, k;
+    const char *task_names[MAX_TASKS];
+    unsigned n_sets = 0, n_gets = 0, n_tasks = 0, k;
+    uint32_t rounds = 100000u;
     pps_config cfg;
     pps_status st;
     uint8_t *mod;
@@ -255,6 +298,11 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--ppd") == 0) {
             ppd_path = argv[i + 1];
             ok = 1;
+        } else if (strcmp(argv[i], "--task") == 0 && n_tasks < MAX_TASKS) {
+            task_names[n_tasks++] = argv[i + 1];
+            ok = 1;
+        } else if (strcmp(argv[i], "--rounds") == 0) {
+            ok = parse_size(argv[i + 1], 1000000000u, &rounds);
         } else if (strcmp(argv[i], "--get") == 0 && n_gets < MAX_GVARS) {
             gets[n_gets++] = argv[i + 1];
             ok = 1;
@@ -329,14 +377,17 @@ int main(int argc, char **argv)
         }
     }
     func = pps_find_export(&vm, entry);
-    if (func < 0) {
+    if (func < 0 && n_tasks == 0u) {
         fprintf(stderr, "export not found: %s\n", entry);
         ppd_free(dbg);
         free(mod);
         return 1;
     }
     signal(SIGINT, on_sigint);
-    st = pps_call(&vm, (uint16_t)func, NULL, 0, &ret, 1);
+    st = func < 0 ? PPS_OK : pps_call(&vm, (uint16_t)func, NULL, 0, &ret, 1);
+    if (st == PPS_OK && n_tasks > 0u) {
+        st = run_tasks(&vm, task_names, n_tasks, rounds);
+    }
 #ifdef PPS_RUN_EVENT
     if (st == PPS_OK && pps_event_active() != 0u) {
         /* main が戻った後は、登録したハンドラをイベントのループが呼ぶ（DESIGN.md §10.11） */

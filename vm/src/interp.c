@@ -156,7 +156,7 @@ static inline void pps_push_frame(uint8_t *fr, uint32_t ret_pc, uint32_t fp, uin
 /* トラップ：命令の先頭は ip - 1（オペランドを読んでも ip を進める前に呼ぶこと） */
 #define TRAP(status) do { st = (status); goto trap; } while (0)
 
-static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_ret, uint32_t mtop)
+static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_ret, uint32_t mtop, pps_task *task)
 {
 #ifdef PPS_USE_COMPUTED_GOTO
     static const void *const pps_dispatch[256] = {
@@ -173,7 +173,7 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
     uint32_t *const stack = vm->cfg.stack;
     uint8_t *const frames = vm->cfg.frames;
     const uint8_t *fe = pps_func_entry(vm, func);
-    const uint8_t *ip = code + pps_rd32(fe);
+    const uint8_t *ip = code + (task != NULL ? task->pc : pps_rd32(fe));
     uint32_t *fp = stack;
     uint32_t *sp = stack + fe[5];
     uint32_t nf = 1u; /* ホストのフレーム（pps_call が積んだ） */
@@ -460,7 +460,7 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
             }
             callee = a;
             g = pps_func_entry(vm, callee);
-            if (g[4] != ip[0] || g[7] != ip[1]) {
+            if (g[4] != ip[0] || g[7] != ip[1] || (g[10] & 1u) != 0u) {
                 TRAP(PPS_E_BOUNDS);
             }
             goto do_call; /* CALL と同じくオペランドは 2 バイト */
@@ -509,6 +509,21 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
             }
             ip += 1;
         } NEXT;
+        CASE(YIELD) {
+            /* task のローカルを退避して、pps_task_run から戻る（値スタックは空。検証器が深さ 0 を保証する） */
+            uint32_t k;
+            if (task == NULL) {
+                TRAP(PPS_E_BADMOD);
+            }
+            for (k = 0; k < task->n_locals; k++) {
+                task->locals[k] = fp[k];
+            }
+            task->pc = (uint32_t)(ip - code);
+            task->state = PPS_TASK_YIELDED;
+            vm->sp = 0u;
+            vm->n_frames = 0u;
+            return PPS_OK;
+        }
         CASE(RET) {
             has_ret = 0;
             goto do_ret;
@@ -751,6 +766,9 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
                 }
                 vm->sp = 0u;
                 vm->n_frames = 0u;
+                if (task != NULL) {
+                    task->state = PPS_TASK_DONE;
+                }
                 return PPS_OK;
             }
             if (has_ret != 0) {
@@ -769,6 +787,9 @@ static pps_status pps_run(pps_vm *vm, uint32_t func, uint32_t *ret, uint32_t n_r
         vm->stop = 0u;
         st = PPS_E_STOPPED;
     trap:
+        if (task != NULL) {
+            task->state = PPS_TASK_DONE;
+        }
         vm->trap_pc = (uint32_t)(ip - 1 - code);
         vm->sp = 0u;
         vm->n_frames = (uint16_t)nf; /* バックトレース用に深さを残す（spec/debug.md §2） */
@@ -787,7 +808,7 @@ pps_status pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_a
         return PPS_E_BADMOD;
     }
     f = pps_func_entry(vm, func);
-    if (f[4] != n_args || (n_args != 0u && args == NULL)) {
+    if (f[4] != n_args || (n_args != 0u && args == NULL) || (f[10] & 1u) != 0u) {
         return PPS_E_BADMOD;
     }
     vm->sp = 0u;
@@ -808,5 +829,56 @@ pps_status pps_call(pps_vm *vm, uint16_t func, const uint32_t *args, uint8_t n_a
         vm->cfg.stack[i] = 0u;
     }
     pps_push_frame(vm->cfg.frames, PPS_HOST_RET, 0u, func);
-    return pps_run(vm, func, ret, n_ret, vm->cfg.ram_size - fs);
+    return pps_run(vm, func, ret, n_ret, vm->cfg.ram_size - fs, NULL);
+}
+
+pps_status pps_task_init(pps_vm *vm, pps_task *t, uint16_t func, uint32_t *locals, uint16_t cap)
+{
+    const uint8_t *f;
+    uint32_t i;
+
+    if ((vm->state & PPS_ST_LOADED) == 0u || func >= vm->n_funcs || t == NULL) {
+        return PPS_E_BADMOD;
+    }
+    f = pps_func_entry(vm, func);
+    if ((f[10] & 1u) == 0u || f[5] > cap || (f[5] != 0u && locals == NULL)) {
+        return PPS_E_BADMOD;
+    }
+    for (i = 0; i < f[5]; i++) {
+        locals[i] = 0u;
+    }
+    t->pc = pps_rd32(f);
+    t->locals = locals;
+    t->cap = cap;
+    t->func = func;
+    t->n_locals = f[5];
+    t->state = PPS_TASK_READY;
+    return PPS_OK;
+}
+
+pps_status pps_task_run(pps_vm *vm, pps_task *t)
+{
+    const uint8_t *f;
+    uint32_t i;
+
+    if ((vm->state & PPS_ST_LOADED) == 0u || (vm->state & PPS_ST_IN_NATIVE) != 0u || t == NULL ||
+        t->func >= vm->n_funcs || t->state > PPS_TASK_DONE) {
+        return PPS_E_BADMOD;
+    }
+    if (t->state == PPS_TASK_DONE) {
+        return PPS_OK;
+    }
+    f = pps_func_entry(vm, t->func);
+    vm->sp = 0u;
+    vm->n_frames = 0u;
+    if ((uint32_t)f[5] + f[6] > vm->cfg.stack_cells) {
+        vm->trap_pc = t->pc;
+        t->state = PPS_TASK_DONE;
+        return PPS_E_STACK;
+    }
+    for (i = 0; i < t->n_locals; i++) {
+        vm->cfg.stack[i] = t->locals[i];
+    }
+    pps_push_frame(vm->cfg.frames, PPS_HOST_RET, 0u, t->func);
+    return pps_run(vm, t->func, NULL, 0u, vm->cfg.ram_size, t);
 }

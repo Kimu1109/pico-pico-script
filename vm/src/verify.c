@@ -120,7 +120,10 @@ static int operand_ok(const pps_vm *vm, const uint8_t *f, const uint8_t *p)
     case PPS_OP_LADDR:
         return pps_rd16(p + 1) < pps_func_frame(f);
     case PPS_OP_CALL:
-        return pps_rd16(p + 1) < vm->n_funcs;
+        /* 呼び先は task ではない（task は pps_task_run だけで動く） */
+        return pps_rd16(p + 1) < vm->n_funcs && (pps_func_entry(vm, pps_rd16(p + 1))[10] & 1u) == 0u;
+    case PPS_OP_YIELD:
+        return (f[10] & 1u) != 0u;
     case PPS_OP_CALLN:
         return p[1] < vm->n_mod_natives;
     case PPS_OP_CALLI:
@@ -269,6 +272,9 @@ static pps_status verify_func(const pps_vm *vm, const uint8_t *f)
             }
             if (op == PPS_OP_TRAP) {
                 continue;
+            }
+            if (op == PPS_OP_YIELD && d != 0u) {
+                return PPS_E_BADMOD;
             }
             for (k = 0; jump_target(c, pc, ilen, k, &t); k++) {
                 if (!set_depth(buf, pc, (uint32_t)t, nd, &changed)) {

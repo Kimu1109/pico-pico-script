@@ -40,7 +40,7 @@ pub fn parse_recover(toks: Vec<Token>, max: usize) -> (Vec<Decl>, Vec<Diag>) {
 
 /// トップレベルにだけ書ける予約語（エラーの後、ここから読み直す）
 fn top_kw(t: &Tok) -> bool {
-    matches!(t, Tok::Kw(Kw::Fn | Kw::Var | Kw::Const | Kw::Struct | Kw::Enum | Kw::Extern | Kw::Export))
+    matches!(t, Tok::Kw(Kw::Fn | Kw::Var | Kw::Const | Kw::Struct | Kw::Enum | Kw::Extern | Kw::Export | Kw::Task))
 }
 
 struct Parser {
@@ -274,7 +274,7 @@ impl Parser {
                 let (params, ret) = self.signature()?;
                 Ok(Decl { name, pos, kind: DeclKind::Extern { params, ret }, generics: Vec::new(), inst: None })
             }
-            Tok::Kw(Kw::Export) | Tok::Kw(Kw::Fn) => {
+            Tok::Kw(Kw::Export) | Tok::Kw(Kw::Fn) | Tok::Kw(Kw::Task) => {
                 let export = self.is_kw(Kw::Export);
                 if export {
                     self.next();
@@ -283,16 +283,21 @@ impl Parser {
                         let (name, pos, ty, init) = self.var_rest()?;
                         return Ok(Decl { name, pos, kind: DeclKind::Var { ty, init, export: true }, generics: Vec::new(), inst: None });
                     }
-                    if !self.is_kw(Kw::Fn) {
-                        return self.unexpected("'fn' or 'var'");
+                    if !self.is_kw(Kw::Fn) && !self.is_kw(Kw::Task) {
+                        return self.unexpected("'fn', 'task' or 'var'");
                     }
                 }
+                let task = self.is_kw(Kw::Task);
                 self.next();
                 let (name, pos) = self.ident()?;
                 let generics = self.generics()?;
+                let sig_pos = self.pos();
                 let (params, ret) = self.signature()?;
+                if task && (!params.is_empty() || ret.is_some() || !generics.is_empty()) {
+                    return err(sig_pos, "a task takes no parameters, returns nothing and cannot be generic");
+                }
                 let body = self.block()?;
-                Ok(Decl { name, pos, kind: DeclKind::Fn { params, ret, body, export }, generics, inst: None })
+                Ok(Decl { name, pos, kind: DeclKind::Fn { params, ret, body, export, task }, generics, inst: None })
             }
             _ => err(pos, format!("expected a declaration, found {}", describe(self.peek()))),
         }
@@ -612,6 +617,10 @@ impl Parser {
                 self.depth -= 1;
                 StmtKind::Labeled(name, pos, Box::new(s?))
             }
+            Tok::Kw(Kw::Yield) => {
+                self.next();
+                StmtKind::Yield
+            }
             Tok::Kw(Kw::Return) => {
                 self.next();
                 if matches!(self.peek(), Tok::Newline | Tok::Eof | Tok::P("}")) {
@@ -621,7 +630,7 @@ impl Parser {
                 }
             }
             Tok::P("{") => StmtKind::Block(self.block()?),
-            Tok::Kw(k @ (Kw::Const | Kw::Fn | Kw::Struct | Kw::Enum | Kw::Extern | Kw::Export)) => {
+            Tok::Kw(k @ (Kw::Const | Kw::Fn | Kw::Struct | Kw::Enum | Kw::Extern | Kw::Export | Kw::Task)) => {
                 return err(pos, format!("'{}' is only allowed at the top level", format!("{k:?}").to_lowercase()));
             }
             _ => {

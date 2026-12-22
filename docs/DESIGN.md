@@ -26,7 +26,7 @@
 - 動的型、ハッシュテーブル、クロージャ、GC
 - 64bit 整数、ヒープを使う文字列の連結（文字列は読み出し専用のバイト列。§4.8）
 - ポインタ型とヒープ確保（`ALLOC` 命令は VM に実装するが、コンパイラは出力しない）。参照（§4.7）はグローバル・ROM・ローカルの集約型（§4.9）しか指さず、ヒープは使わない
-- 例外処理、コルーチン（`SUSPEND` は予約のみ）
+- 例外処理、スタックを持つコルーチン（かわりにスタックなしのタスク。§10.13 の 6）
 
 ## 2. 全体構成
 
@@ -1984,7 +1984,7 @@ var p = map_get(&table, 7)           // 値を返す（見つからないとき�
   ハッシュは入れない（RAM と Flash を増やすわりに、N が小さいと速くならない）。
 - Lua のテーブルの「配列にも辞書にもなる」ことと、要素を実行中に増やすことは、設計上できません（上限を超えたら `false` か Err を返す）。
 
-#### 6. コルーチン相当の軽いタスク（P28、最後。2026-12-21 に仕様を具体化。**この節の形で再確認待ち**）
+#### 6. コルーチン相当の軽いタスク（P28、最後。2026-12-22 に了承・実装済み。C の API と `std/task.pico` は下の実装の形に直した）
 
 案 K の 5 で見送った `SUSPEND` を、ユーザーの意向を受けて作り直す案です。スタックを持つ本物のコルーチンではなく、
 **タスクの本体の中だけで `yield` できる「スタックなし」のタスク**にします。VM の変更が小さく、RAM の使い方が静的に決まるためです。
@@ -1995,7 +1995,8 @@ export task blink() {            // 引数・戻り値なし。ホストが pps_
     loop {
         led_toggle()
         n += 1
-        wait_ms(500)             // std/task.pico：yield を使って待つ（下）
+        var t0 = millis()
+        while millis() - t0 < 500 { yield }   // 待ちながら譲る（yield は task の本体の中でしか書けないので、wait_ms のような関数にはできない）
     }
 }
 ```
@@ -2003,17 +2004,18 @@ export task blink() {            // 引数・戻り値なし。ホストが pps_
 - **言語**：`task NAME() { ... }`（`export task` も）。`yield` は文で、**task の本体の直下**（`if`・ループの中はよい）にだけ書ける。task から呼ぶ普通の関数の中には書けない
   （そこで止まると、呼び出し元のフレームごと保存する必要があるため）。`yield` の時点で式の途中の値はない（文なので）。
   task は普通の関数から呼べず（`CALL` の対象にならない）、ローカルの配列・構造体（フレーム領域）は持てない（コンパイラのエラー。グローバルに置く）。
-  `std/task.pico`（pico）：`fn wait_ms(ms: u32)`（`millis()` が `ms` 進むまで `yield`）、`fn wait_until(...)` などは書かず、条件待ちは `while !cond() { yield }` と書く。
+  待つ関数は作れない（`yield` は task の本体にだけ書けるため）ので `std/task.pico` は作らず、条件待ちは `while !cond() { yield }` と書く。
+  `return` は task を終わらせる（`RET`。state は DONE）。
 - **VM**：opcode 0x70 `YIELD`（予約から外す。オペランドなし、値スタックの深さ 0）。関数表の `reserved`（今は 0）のビット 0 を「task」の印にする。
   検証器：`YIELD` は task の関数の中だけで、その時点の深さは 0。task は `CALL`・`CALLI` の対象にならず、`n_args = n_ret = 0`・`frame_size = 0`。
   module の version は **3 のまま**（task を使わないモジュールは今までどおり読める。task のあるモジュールを古い VM は `reserved` の検査で拒否する）。
-- **C の API**（`pps_vm.h`）：ホストが静的に確保する `pps_task { uint32_t pc; uint16_t func; uint8_t state; uint8_t n_locals; uint32_t locals[]; }`
-  （`locals` の長さは `pps_task_init` で渡すバッファの大きさ。task の `n_locals` ぶん）。
-  `pps_status pps_task_start(pps_vm *vm, pps_task *t, uint32_t cells, uint16_t func)` ／ `pps_status pps_task_run(pps_vm *vm, pps_task *t)`（次の `YIELD`・戻りまで進める。
+- **C の API**（`pps_vm.h`）：ホストが静的に確保する `pps_task { uint32_t pc; uint32_t *locals; uint16_t cap; uint16_t func; uint8_t state; uint8_t n_locals; }`
+  （`locals` はホストが渡すバッファで、`cap` はそのセル数。task の `n_locals` 以上が要る）。
+  `pps_status pps_task_init(pps_vm *vm, pps_task *t, uint16_t func, uint32_t *locals, uint16_t cap)` ／ `pps_status pps_task_run(pps_vm *vm, pps_task *t)`（次の `YIELD`・戻りまで進める。
   `PPS_OK` で `t->state` が `PPS_TASK_YIELDED`・`PPS_TASK_DONE`、トラップなら今までどおりのコードと `pps_trap_pc`）。
   `YIELD` で `locals` をタスクのバッファへ退避して値スタックを空に戻して `pps_task_run` から戻る。再開は退避した `locals` を値スタックに戻して `pc` から続ける
   （切り替えの費用はタスクの `n_locals` に比例）。`pps_request_stop` は今までどおり（タスクの中の後ろへの分岐と `CALL` で止まる）。
-  複数のタスクを回すのはホストの仕事（ラウンドロビンの 5 行の例を `docs/porting.md` に書く）。NuttX の `pps` に、スクリプトの `export task` を全部起動して回すコマンド `pps run --tasks` を足す。
+  複数のタスクを回すのはホストの仕事（ラウンドロビンの 5 行の例を `docs/porting.md` に書く）。PC の `pps_run` は `--task NAME`（何度でも）と `--rounds N` で回す。NuttX の `pps` に全部の `export task` を回すコマンドを足すのは、必要になってからにする（今回は入れない）。
 - **RAM**：1 タスクにつき 8 B ＋ 4 B × `n_locals`（値スタックは共有で、タスク専用のスタックはない）。**Flash**：VM で 200〜350 B の見込み（`YIELD`・保存・再開・検証器の規則）。`pps_vm` は変わらない見込み。
 - **互換**：既存のモジュールと API は変わらない。`.ppd`・バックトレースは変えない（task も 1 つの関数として扱う）。
 - **見送り**：`yield` が関数の呼び出しをまたぐこと（スタックを持つコルーチン）、`yield` が値を渡すこと（Lua の `coroutine.yield(x)`・`resume`）、タスクの優先度・スリープ（ホスト側で作る）。

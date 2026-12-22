@@ -1,0 +1,58 @@
+; requires: !trusted
+; task の規則：YIELD は task の中の深さ 0 だけ、task は CALL の対象にならず、引数・戻り値・フレーム領域を持たない
+; 関数：0 = __init, 1 = main, 2 = helper, 3 = t（task）。関数表は 12 バイトずつ
+.func main 0 1 0 export
+mn:
+    NOP
+call:
+    CALL helper
+    RET
+
+.func helper 0 1 0
+    RET
+
+.func t 0 1 0
+.task
+pre:
+    NOP
+y:
+    YIELD
+    RET
+
+; 正しいモジュール
+; entry: main
+
+; task でない関数の YIELD
+; entry: main
+; patch: mn 0x70
+; load: BADMOD
+
+; task の YIELD は深さ 0 だけ（PUSH_0 を入れる）
+; entry: main
+; patch: pre 0x08
+; load: BADMOD
+
+; CALL の呼び先が task
+; entry: main
+; patch: call+1 3 0
+; load: BADMOD
+
+; task が引数を持つ
+; entry: main
+; patch: funcs+36+4 1
+; load: BADMOD
+
+; task が戻り値を持つ
+; entry: main
+; patch: funcs+36+7 1
+; load: BADMOD
+
+; reserved のビット 1 以上
+; entry: main
+; patch: funcs+36+10 3
+; load: BADMOD
+
+; 関数 0（__init）は task にできない
+; entry: main
+; patch: funcs+10 1
+; load: BADMOD

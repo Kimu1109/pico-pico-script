@@ -32,14 +32,14 @@ static void test_opcodes(void)
     unsigned char seen[256];
     size_t i;
 
-    /* spec/bytecode.md §1：コア 89 個、f32 10 個 */
-    CHECK((0 PPS_OPCODES_CORE(COUNT)) == 91);
+    /* spec/bytecode.md §1：コア 90 個（YIELD を含む）、f32 10 個 */
+    CHECK((0 PPS_OPCODES_CORE(COUNT)) == 92);
     CHECK((0 PPS_OPCODES_F32(COUNT)) == 10);
 
     memset(seen, 0, sizeof(seen));
     for (i = 0; i < sizeof(core) / sizeof(core[0]); i++) {
-        /* 0x6_ は f32、0x7_ は予約（コルーチン）。0x80 以降はスーパー命令 */
-        CHECK((core[i] >= 0x00 && core[i] <= 0x5F) || (core[i] >= 0x80 && core[i] <= 0xFF));
+        /* 0x6_ は f32、0x70 は YIELD。0x80 以降はスーパー命令 */
+        CHECK((core[i] >= 0x00 && core[i] <= 0x5F) || core[i] == 0x70 || (core[i] >= 0x80 && core[i] <= 0xFF));
         CHECK(!seen[core[i]]);
         seen[core[i]] = 1;
     }
@@ -48,7 +48,7 @@ static void test_opcodes(void)
         CHECK(!seen[f32[i]]);
         seen[f32[i]] = 1;
     }
-    CHECK(!seen[0x70]); /* SUSPEND は予約 */
+    CHECK(seen[0x70]);  /* YIELD（task の切り替え） */
 
     CHECK(pps_operand_len(PPS_OPD_NONE) == 0);
     CHECK(pps_operand_len(PPS_OPD_I32) == 4);
